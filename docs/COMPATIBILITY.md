@@ -1,6 +1,6 @@
 # Android compatibility and evidence
 
-Version 0.3.0 has two builds. Both require API 24 and target API 35. Hardware
+Version 0.3.1 has two builds. Both require API 24 and target API 35. Hardware
 features are optional; missing microphones, cameras or BLE peripheral support
 produce explicit unavailable states. A successful install does not prove every
 feature on that device.
@@ -12,13 +12,16 @@ feature on that device.
 
 The default build contains two 64-bit cryptography extensions with 4 KiB ELF
 alignment. It must not be described as 16 KiB compatible. The modern build's
-146 native ELF files pass the 16 KiB load-segment check, and the APK passes
+148 native ELF files pass the 16 KiB load-segment check, and the APK passes
 `zipalign -c -P 16 4`. Its runtime was also exercised on an actual 16 KiB emulator.
 
 ## 0.3.0 validation matrix
 
 The dated [validation summary](VALIDATION-RESULTS.md) records the results
 and remaining work. The test procedures are in [VALIDATION.md](VALIDATION.md).
+0.3.1 updates the Python and OpenSSL runtime and was rerun on the three ARM64
+emulators below; hardware rows are from 0.3.0. [Device reports](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)
+for 0.3.1 are welcome.
 
 | Environment | Runtime coverage | Hardware-specific coverage |
 |---|---|---|
@@ -53,6 +56,6 @@ is not a supported setup procedure and is not counted as fresh 0.3 pairing.
 - No 72-hour soak result is claimed. Android 16/17 behavior and a target-SDK
   upgrade are not validated by the API-35 run. Newer emulator images do exist.
 - The Gradle release build type remains unsigned unless private release-signing
-  variables are supplied. Published [0.3.0 downloads](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.0)
-  use the debug build type and the same development certificate as published 0.2.
+  variables are supplied. Published [0.3.1 downloads](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1)
+  use the debug build type and the same development certificate as published 0.2 and 0.3.0.
   No store submission or production signing is claimed.

@@ -32,6 +32,11 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w ai.muse.gadgeteverywhere.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+Packaged cryptography is checked against upstream's pairing vector and a complete
+Noise handshake, and the loaded CA list must not contain a compromised root. Rerun
+these on the device after any Chaquopy, cryptography or OpenSSL change; host tests
+use a different OpenSSL.
+
 The test creates silent WAV, OCR and QR fixtures beneath the app's workspace. It
 validates playback, pause, seek, queue advance, stop, rendering, scenes, unavailable
 hardware errors and three rapid service stop/start cycles. BLE advertise/release
@@ -44,6 +49,7 @@ Optional instrument arguments:
 |---|---|---|
 | `-e castHost RECEIVER_IP` | Discover receivers; play a short public W3Schools sample; verify pause/resume/current volume/stop; speak a short Chinese test phrase | Your selected real Cast test receiver |
 | `-e cameraFixture true` | Capture the emulator's synthetic scene; grant CAMERA before the run and revoke it afterward | Emulator fixture only, not a real camera |
+| `-e tlsHost api.muse.ai` | Open one verified TLS connection with the packaged CA list; sends no credentials | Network reachability and trust only |
 | `-e cloud true` | Enable actual account traffic and verify connected state | Separate supervised run, never unattended credential-sensitive regression |
 
 For camera tests, run `adb shell pm grant ai.muse.gadgeteverywhere android.permission.CAMERA`
@@ -67,6 +73,8 @@ including native extensions inside Chaquopy asset archives:
 ./gradlew -PmodernRuntime=true :app:assembleDebug
 python3 scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk --require-16k
 ```
+
+The same script rejects either build if a packaged CA list contains a compromised root.
 
 Also run `zipalign -c -P 16 4` from Android build-tools on that APK, then install on
 an actual 16 KiB emulator/device and confirm `adb shell getconf PAGE_SIZE` is 16384.

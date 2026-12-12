@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased — 0.3 development
+## 0.3.1 — 2026-12-12
+
+**Security update. Please install it over 0.2 or 0.3.0.**
+
+- Stop trusting `emSign ECC Root CA - G3` (CVE-2026-144304). Private keys of
+  intermediates under that root leaked, so on an intercepted network 0.2 and
+  0.3.0 could accept a forged server certificate, including for the Muse link.
+  Updating in place also replaces the CA list already on the device.
+- Update Chaquopy 17.0.0 → 17.2.0 and certifi 2026.7.22 → 2026.11.20. This moves
+  Python to 3.11.17/3.13.16 and OpenSSL from 3.0.18 to 3.5.9.
+- Fail the APK check, in CI for both builds, when a compromised root is packaged.
+- Add device tests for upstream's pairing vector, a Noise handshake and the
+  loaded CA list, run on ARM64 emulators.
+
+App features and the upstream SDK version are unchanged. Remaining native
+dependency advisories are listed in `docs/SECURITY.md`. Running it on a
+Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
+## 0.3.0 — 2026-10-05, native controls for Android hardware
 
 - Add native message cards, media playback/queues, TTS, visible voice/camera flows,
   bundled OCR/barcodes, sensors, Cast discovery, local scenes, events and optional
@@ -20,8 +38,8 @@
 - Refresh README visuals, add a Traditional Chinese guide, device/feature issue
   forms, a conduct policy and a practical community launch pack.
 
-These source changes are not a published 0.3 release. Production signing,
-physical phone/tablet and integration coverage, and a 72-hour soak remain open.
+Published APKs use development signing. Production signing, physical
+phone/tablet and integration coverage, and a 72-hour soak remain open.
 
 ## 0.2.0 — one APK for every Android device
 

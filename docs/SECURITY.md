@@ -21,7 +21,13 @@ Cleartext HTTP is enabled for explicitly chosen LAN media/Home Assistant endpoin
 
 No accessibility service, notification-listener access, screen recording, root, broad storage permission, or arbitrary app-screen scraping is added. A default shell command returns an error; it cannot be enabled remotely through this command interface.
 
-## Dependency audit, 2026-10-04
+## Certificate authorities
+
+Python connections, including the Muse link, trust the CA list packaged in the APK, not Android's. It changes only when the app is updated.
+
+Published 0.2 and 0.3.0 trust `emSign ECC Root CA - G3`. Private keys of intermediates under that root leaked ([CVE-2026-144304](https://osv.dev/vulnerability/PYSEC-2026-4320)), so someone able to intercept the network could impersonate a server, including the Muse service. **Update to 0.3.1**, which ships Chaquopy 17.2.0 and certifi 2026.11.20 without that root. An in-place update also replaces the list already extracted on the device. `scripts/check_apk.py` now rejects an APK containing a compromised root, and CI runs it on both builds.
+
+## Dependency audit, 2026-12-12
 
 The audit is **not clean**. `pip-audit` reports 11 entries representing seven
 unique advisories for `cryptography==42.0.8`. The Android wheel index currently
@@ -35,14 +41,19 @@ See the [Chaquopy package index](https://chaquo.com/pypi-13.1/cryptography/).
 | [GHSA-m959-cc7f-wv43](https://github.com/pyca/cryptography/security/advisories/GHSA-m959-cc7f-wv43), [GHSA-jwv3-5hgf-82ww](https://github.com/pyca/cryptography/security/advisories/GHSA-jwv3-5hgf-82ww), [GHSA-m2h6-j472-rp4c](https://github.com/pyca/cryptography/security/advisories/GHSA-m2h6-j472-rp4c) | Concern PyCA's X.509 verifier. Application/SDK paths do not call that verifier; HTTPS uses Python `ssl` or Android TLS. This is reachability analysis, not a patched dependency. |
 | [GHSA-79v4-65xg-pq4g](https://github.com/pyca/cryptography/security/advisories/GHSA-79v4-65xg-pq4g), [GHSA-h4gh-qq45-vh27](https://github.com/pyca/cryptography/security/advisories/GHSA-h4gh-qq45-vh27), [GHSA-537c-gmf6-5ccf](https://github.com/pyca/cryptography/security/advisories/GHSA-537c-gmf6-5ccf) | Describe OpenSSL bundled in PyCA's PyPI wheels. Chaquopy builds its own wheels, so the Python package version alone cannot resolve these findings. Actual packaged OpenSSL versions are reported by `device.capabilities.runtime`; native OpenSSL advisories require separate review. |
 
-The tested modern runtime reports Python 3.13.9; the default runtime reports
-Python 3.11.14. Both report OpenSSL 3.0.18 for `ssl` and cryptography. OpenSSL's
-[3.0 advisory list](https://openssl-library.org/news/vulnerabilities-3.0/index.html)
-includes later fixes: for example CVE-2026-34180 affects versions before 3.0.21.
-No evidence of an Android backport of those fixes was obtained, so these native
-dependencies remain unresolved. A maintained Android build of current cryptography/OpenSSL, followed
-by all ABI, pairing, Noise and TLS regression tests, remains a release-hardening
-requirement. Findings have not been globally ignored or relabeled as passes.
+The tested modern runtime reports Python 3.13.16; the default runtime reports
+Python 3.11.17. Both report OpenSSL 3.5.9 for `ssl` and cryptography, replacing
+3.0.18 in 0.3.0. The cryptography 42.0.8 wheels were compiled against OpenSSL 3.0
+and now run on 3.5.9; device tests cover the pairing and Noise operations the SDK
+uses, on ARM64 only.
+OpenSSL 3.5.9 is not current either. The
+[3.5 advisory list](https://openssl-library.org/news/vulnerabilities-3.5/index.html)
+shows later fixes in 3.5.10, released 2026-12-01; those listed on 2026-12-12 are
+all rated Low. Chaquopy 17.2.0 does not include them, so these native
+dependencies remain unresolved. A maintained Android build of current
+cryptography/OpenSSL, followed by all ABI, pairing, Noise and TLS regression
+tests, remains a release-hardening requirement. Findings have not been globally
+ignored or relabeled as passes.
 
 The old zeroconf 0.39.4 dependency was replaced with 0.149.16. Its pure-Python
 wheel uses the upstream build option and contains no modified runtime source;

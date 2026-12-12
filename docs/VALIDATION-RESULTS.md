@@ -1,4 +1,21 @@
-# Validation summary — 0.3.0
+# Validation summary
+
+## 0.3.1 — 2026-12-12
+
+This update changes the packaged Python, OpenSSL and CA list, not app features. Checks used ARM64 emulators without Muse account credentials.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression | 197 passed; overlay and upstream SDK tests |
+| Builds and lint | Debug, instrumentation APK and unsigned release built for both variants; 0 lint errors, 19 warnings and 2 baseline warnings |
+| Packaged CA lists | Neither build contains the compromised root; the same check rejects the published 0.2 and 0.3.0 APKs |
+| Modern native packaging | All 148 packaged native ELF libraries met 16 KiB alignment; zipalign passed |
+| In-place update from the published 0.3.0 APKs | API 24 and 35 (universal) and API 35 with 16 KiB pages (modern): update installed, synthetic app data kept and the extracted CA list replaced |
+| Device tests on the same three emulators | 6 executed and passed, 3 skipped (BLE, cloud, camera) per run. Includes the upstream pairing vector, a Noise handshake and a verified TLS connection to `api.muse.ai` |
+
+Hardware, pairing, cloud and Cast results are from 0.3.0, below. [Share a device report](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) to extend the 0.3.1 coverage.
+
+## 0.3.0
 
 Results were collected on 2026-10-04, with copy/artwork and release-package checks on 2026-10-05. This is a maintainer-reported summary. CI provides independently inspectable build results; private account sessions and raw device captures are not distributed. [Reproduce the checks](VALIDATION.md) · [Compatibility](COMPATIBILITY.md) · [Security limits](SECURITY.md).
 
