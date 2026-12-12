@@ -2,5 +2,5 @@
 plugins {
     // AGP 9 has built-in Kotlin (KGP 2.2.10); the kotlin.android plugin must NOT be applied.
     id("com.android.application") version "9.2.1" apply false
-    id("com.chaquo.python") version "17.0.0" apply false
+    id("com.chaquo.python") version "17.2.0" apply false
 }

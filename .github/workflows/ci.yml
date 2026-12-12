@@ -17,7 +17,7 @@ jobs:
         run: |
           python3 scripts/check_public.py
           python3 scripts/check_docs.py
-          python3 -m unittest discover -s scripts -p test_public.py
+          python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Scan the published tree for credentials
         env:
           GITLEAKS_VERSION: 8.30.1
@@ -72,6 +72,9 @@ jobs:
 
       - name: Compile and lint Android runtime
         run: ./gradlew -PmodernRuntime=${{ matrix.modern }} :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug --no-daemon
+
+      - name: Verify packaged trust store
+        run: python scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk
 
       - name: Verify modern native alignment
         if: matrix.modern == 'true'

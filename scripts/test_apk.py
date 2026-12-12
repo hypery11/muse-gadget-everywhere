@@ -1,0 +1,84 @@
+"""Black-box tests for the APK trust-store check, using synthetic packages."""
+import io
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+# The real public root, so the test fails if the recorded fingerprint is wrong.
+EMSIGN_ECC_G3 = """\
+-----BEGIN CERTIFICATE-----
+MIICTjCCAdOgAwIBAgIKPPYHqWhwDtqLhDAKBggqhkjOPQQDAzBrMQswCQYDVQQG
+EwJJTjETMBEGA1UECxMKZW1TaWduIFBLSTElMCMGA1UEChMcZU11ZGhyYSBUZWNo
+bm9sb2dpZXMgTGltaXRlZDEgMB4GA1UEAxMXZW1TaWduIEVDQyBSb290IENBIC0g
+RzMwHhcNMTgwMjE4MTgzMDAwWhcNNDMwMjE4MTgzMDAwWjBrMQswCQYDVQQGEwJJ
+TjETMBEGA1UECxMKZW1TaWduIFBLSTElMCMGA1UEChMcZU11ZGhyYSBUZWNobm9s
+b2dpZXMgTGltaXRlZDEgMB4GA1UEAxMXZW1TaWduIEVDQyBSb290IENBIC0gRzMw
+djAQBgcqhkjOPQIBBgUrgQQAIgNiAAQjpQy4LRL1KPOxst3iAhKAnjlfSU2fySU0
+WXTsuwYc58Byr+iuL+FBVIcUqEqy6HyC5ltqtdyzdc6LBtCGI79G1Y4PPwT01xyS
+fvalY8L1X44uT6EYGQIrMgqCZH0Wk9GjQjBAMB0GA1UdDgQWBBR8XQKEE9TMipuB
+zhccLikenEhjQjAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0TAQH/BAUwAwEB/zAKBggq
+hkjOPQQDAwNpADBmAjEAvvNhzwIQHWSVB7gYboiFBS+DCBeQyh+KTOgNG3qxrdWB
+CUfvO6wIBHxcmbHtRwfSAjEAnbpV/KlK6O3t5nYBQnvI+GDZjVGLVTv7jHvrZQnD
++JbNR6iC8hZVdyR+EhCVBCyj
+-----END CERTIFICATE-----
+"""
+# Any other certificate body: the check compares fingerprints, not contents.
+OTHER_ROOT = """\
+-----BEGIN CERTIFICATE-----
+c3ludGhldGljIGNlcnRpZmljYXRlIGJvZHk=
+-----END CERTIFICATE-----
+"""
+
+
+def elf64():
+    """A minimal 64-bit library with one 16 KiB-aligned load segment."""
+    header = b'\x7fELF' + bytes([2, 1, 1]) + bytes(9) + struct.pack(
+        '<HHIQQQIHHHHHH', 3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    return header + struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, 0, 0, 16384)
+
+
+def archive(files):
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, 'w') as package:
+        for name, data in files.items():
+            package.writestr(name, data)
+    return content.getvalue()
+
+
+class TrustStoreTest(unittest.TestCase):
+    def check(self, files):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = pathlib.Path(directory, 'app.apk')
+            apk.write_bytes(archive({'lib/arm64-v8a/libfixture.so': elf64(), **files}))
+            return subprocess.run(
+                [sys.executable, pathlib.Path(__file__).with_name('check_apk.py'), apk],
+                capture_output=True, text=True)
+
+    def test_unaffected_roots_are_accepted(self):
+        result = self.check({'assets/chaquopy/cacert.pem': OTHER_ROOT})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_compromised_root_in_the_runtime_bundle_is_rejected(self):
+        result = self.check({'assets/chaquopy/cacert.pem': OTHER_ROOT + EMSIGN_ECC_G3})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('emSign ECC Root CA - G3', result.stdout)
+
+    def test_compromised_root_in_a_nested_package_is_rejected(self):
+        requirements = archive({'certifi/cacert.pem': EMSIGN_ECC_G3})
+        result = self.check({
+            'assets/chaquopy/cacert.pem': OTHER_ROOT,
+            'assets/chaquopy/requirements-common.imy': requirements,
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('requirements-common.imy!certifi/cacert.pem', result.stdout)
+
+    def test_missing_bundle_is_not_reported_as_clean(self):
+        self.assertEqual(self.check({}).returncode, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

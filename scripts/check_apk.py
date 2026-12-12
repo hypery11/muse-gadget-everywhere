@@ -1,14 +1,26 @@
 #!/usr/bin/env python3
-"""Inspect all shipped ELF files, including Chaquopy's nested asset archives.
+"""Inspect shipped ELF files and CA bundles, including Chaquopy's nested archives.
 
 Usage: python3 scripts/check_apk.py app.apk [--require-16k]
 A passing static check is necessary, but does not replace a 16 KiB device test.
 """
 import argparse
+import base64
+import hashlib
 import io
 import json
+import re
 import struct
 import zipfile
+
+# SHA-256 of roots whose trust exposes leaked eMudhra intermediate keys
+# (CVE-2026-144304). Same list as the upstream SDK's COMPROMISED_ROOTS: Android
+# never updates these bundles, so an APK must not ship them.
+COMPROMISED_ROOTS = {
+    '86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b': 'emSign ECC Root CA - G3',
+    'd7a7a0fb5d7e2731d771e9484ebcdef71d5f0c3e0a2948782bc83ee0ea699ef4': 'Comodo AAA Services root',
+}
+CERTIFICATE = re.compile(rb'-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----', re.S)
 
 
 def inspect(name, data):
@@ -46,12 +58,32 @@ def scan(archive, prefix=''):
     return found
 
 
+def scan_roots(archive, prefix=''):
+    """Map each shipped CA bundle to the compromised roots it trusts."""
+    bundles={}
+    with zipfile.ZipFile(archive) as package:
+        for name in package.namelist():
+            if name.endswith('.pem'):
+                prints=[hashlib.sha256(base64.b64decode(body)).hexdigest()
+                        for body in CERTIFICATE.findall(package.read(name))]
+                if prints:bundles[prefix+name]=[COMPROMISED_ROOTS[v] for v in prints if v in COMPROMISED_ROOTS]
+            elif name.endswith('.imy'):
+                content=io.BytesIO(package.read(name))
+                if zipfile.is_zipfile(content):
+                    bundles.update(scan_roots(content,prefix+name+'!'))
+    return bundles
+
+
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('apk'); parser.add_argument('--require-16k',action='store_true')
     args=parser.parse_args()
     libraries=scan(args.apk)
     blocked=[v for v in libraries if v['bits']==64 and v['load_alignment']<16384]
-    print(json.dumps({'native_libraries':len(libraries),'alignment_16k':not blocked,'incompatible_64bit':blocked},indent=2))
-    if not libraries or args.require_16k and blocked:raise SystemExit(1)
+    bundles=scan_roots(args.apk)
+    compromised={name:roots for name,roots in bundles.items() if roots}
+    print(json.dumps({'native_libraries':len(libraries),'alignment_16k':not blocked,'incompatible_64bit':blocked,
+                      'ca_bundles':len(bundles),'compromised_roots':compromised},indent=2))
+    # No bundle at all means the layout changed and nothing was checked.
+    if not libraries or not bundles or compromised or args.require_16k and blocked:raise SystemExit(1)
 
 if __name__=='__main__':main()

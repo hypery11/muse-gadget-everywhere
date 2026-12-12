@@ -64,6 +64,28 @@ class RuntimeDeviceTest {
         eventually(30000) { Python.isStarted() && command("device.status").optBoolean("ok") }
     }
 
+    /** Calls one function of assets/crypto_checks.py; a failed assertion there fails the test. */
+    private fun packagedPython(function: String, vararg arguments: Any) {
+        Startup.ensurePython(context)
+        val builtins = Python.getInstance().getModule("builtins")
+        val scope = builtins.callAttr("dict")
+        builtins.callAttr("exec", asset("crypto_checks.py"), scope)
+        requireNotNull(scope.callAttr("get", function)).call(*arguments)
+    }
+    private fun asset(name: String) = instrumentation.context.assets.open(name).bufferedReader().use { it.readText() }
+
+    @Test fun packagedCryptoMatchesUpstreamPairingVector() = packagedPython("check_pairing", asset("link_pairing_v5.json"))
+
+    @Test fun packagedCryptoCompletesNoiseHandshake() = packagedPython("check_noise")
+
+    @Test fun packagedTrustStoreExcludesCompromisedRoot() = packagedPython("check_trust_store")
+
+    @Test fun packagedTrustStoreReachesHostWhenExplicitlyRequested() {
+        val host = InstrumentationRegistry.getArguments().getString("tlsHost")
+        org.junit.Assume.assumeTrue("network TLS verification is opt-in", host != null)
+        packagedPython("check_tls", host!!)
+    }
+
     @Test fun packagedRuntimeMediaScreenVisionAndLifecycle() {
         org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
         start()

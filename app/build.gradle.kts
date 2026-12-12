@@ -16,8 +16,8 @@ android {
         // startForegroundService) is runtime-gated in GadgetService.
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = if (modernRuntime) "0.3.0-modern" else "0.3.0"
+        versionCode = 4
+        versionName = if (modernRuntime) "0.3.1-modern" else "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // One APK for every Android device. Python 3.11 is the newest
@@ -28,6 +28,8 @@ android {
             abiFilters += if (modernRuntime) listOf("arm64-v8a", "x86_64") else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
     }
+    // Device tests reuse upstream's pairing vectors instead of copying them.
+    sourceSets.getByName("androidTest").assets.srcDir("../vendor/muse-gadget-sdk/linux/tests/vectors")
     // Release keys stay outside source control. Missing values produce an
     // explicitly unsigned APK, never a release signed with the debug key.
     val releaseStore = providers.environmentVariable("MUSE_RELEASE_STORE").orNull
