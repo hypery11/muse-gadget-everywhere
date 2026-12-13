@@ -22,6 +22,16 @@ real process timeout/output limits, event durability/expiry/retry/deduplication,
 scene boundaries, redirect refusal, and real loopback HTTP/WebSocket/MQTT protocol
 exchanges. Those integration fixtures do not prove a specific physical appliance.
 
+The SDK's own tests are written for Linux, where they also need `libopus0` and
+`pip install --no-deps ./vendor/muse-gadget-sdk/linux`, as in CI. On macOS a few of
+them fail on socket path length, file ownership and the system proxy; the overlay
+tests pass on both.
+
+`test_sdk.py` runs the app's service and pairing entry points against the SDK's own
+simulated Muse VM and phone: an earlier release's pairing connects and runs a
+command, and a new pairing completes the published handshake. It does not prove
+that the Muse service accepts them.
+
 ## Android regression tests
 
 With one test device selected in `ANDROID_SERIAL`:
@@ -33,9 +43,10 @@ adb shell am instrument -w ai.muse.gadgeteverywhere.test/androidx.test.runner.An
 ```
 
 Packaged cryptography is checked against upstream's pairing vector and a complete
-Noise handshake, and the loaded CA list must not contain a compromised root. Rerun
-these on the device after any Chaquopy, cryptography or OpenSSL change; host tests
-use a different OpenSSL.
+Noise handshake, the loaded CA list must not contain a compromised root, and the
+SDK's startup checks must pass with a pairing from an earlier release. Rerun these
+on the device after any SDK, Chaquopy, cryptography or OpenSSL change; host tests
+use a different OpenSSL and CA setup.
 
 The test creates silent WAV, OCR and QR fixtures beneath the app's workspace. It
 validates playback, pause, seek, queue advance, stop, rendering, scenes, unavailable
@@ -61,8 +72,7 @@ case. It waits for cooperative shutdown before returning.
 
 A test process can terminate while OAuth refresh is in flight. Keep cloud tests
 separate from stress loops; server and local token storage cannot be made atomic
-against abrupt process death. Normal service stop is cooperative and SDK-token
-reporting is cached across restarts.
+against abrupt process death. Normal service stop is cooperative.
 
 ## Packaging and soak checks
 

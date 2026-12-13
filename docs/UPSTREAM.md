@@ -5,24 +5,59 @@ Upstream (`facebookincubator/muse-gadget-sdk`) is a git submodule under
 `app/src/main/python/androidtv/` (compat shims, service/pairing entry
 points, `tv.*`) and `app/src/main/java/` (BLE transport, service, UI).
 
-## Updating the submodule
+Upstream publishes no versions of the Python SDK, so we pin a commit.
+
+## Keeping up
+
+- **Weekly:** the [`upstream` workflow](../.github/workflows/upstream.yml) runs
+  the tests and packages the app with the newest upstream commit. Its summary
+  lists what changed in the parts we use. If it fails, it opens an issue. It
+  never moves the pin.
+- **Every 2 to 4 weeks:** move the pin, even when nothing is broken. Small steps
+  are easier to review than 500 commits at once.
+- **The same day:** security fixes, and changes to the control stream, pairing or
+  token handling. An old client may stop connecting when the service changes.
+
+GitHub pauses scheduled workflows after 60 days without repository activity; the
+workflow can also be started by hand.
+
+## Moving the pin
 
 ```sh
 git submodule update --remote vendor/muse-gadget-sdk
+git -C vendor/muse-gadget-sdk log --oneline "$(git rev-parse HEAD:vendor/muse-gadget-sdk)..HEAD" -- linux/src protocols
 ```
 
 Then verify, in order, before committing the bump:
 
-1. `./gradlew :app:assembleDebug` (Chaquopy pip still resolves).
-2. Overlay tests: `PYTHONPATH=vendor/muse-gadget-sdk/linux/src:app/src/main/python python3 -m pytest app/src/main/python/androidtv/tests/ -q`.
-3. Run the isolated instrumentation suite and workspace roundtrip. Test actual
-   cloud registration separately; do not let test-runner shutdown interrupt a
-   production credential rotation. Pair with the phone app when needed.
-4. Verify default `system.run` denial, native media/card status and Cast actions.
-   Use trusted developer mode only when explicitly testing shell behavior.
+1. Overlay tests, including the SDK contract in `test_sdk.py`:
+   `PYTHONPATH=vendor/muse-gadget-sdk/linux/src:app/src/main/python python3 -m pytest app/src/main/python/androidtv/tests/ -q`.
+2. `./gradlew :app:assembleDebug` (Chaquopy pip still resolves), then the isolated
+   instrumentation suite. Chaquopy sets up certificates differently from a
+   desktop Python, so some breakage shows only on Android.
+3. Update the previous release in place with a saved pairing. A pairing the new
+   SDK refuses means every user has to pair again.
+4. Test actual cloud registration separately; do not let test-runner shutdown
+   interrupt a production credential rotation. Pair with the phone app when
+   pairing, identity or the saved record changed.
 5. Check `compat.py` against upstream `executor.py`: if upstream changed
-   `system_run` timeout/kill semantics or added file ops, mirror them.
+   `system_run` timeout/kill semantics or added file ops, mirror them. Verify
+   default `system.run` denial.
 
-If upstream renames modules we import (`executor`, `service`, `pairing`,
-`ble_setup`, `ble_framing`, `fileops`, `config`, `identity`, `network`,
-`muse_api`), adapt the overlay the same day; never pin-and-forget.
+## What we depend on
+
+Upstream supports the interfaces under "Building a gadget" in
+`linux/AGENTS.md`; everything else can change. Prefer those. These uses are
+internal, so look at them first when a bump fails:
+
+| We use | Where | Why |
+|---|---|---|
+| `pair._verify_and_save` | `pairing.py` | Saves every field the SDK expects in a pairing |
+| `pairing`, `ble_setup`, `ble_framing` | `pairing.py` | Android supplies its own Bluetooth transport |
+| `Service._stop`, `Service._current` | `service.py` | Connection state and event delivery |
+| `config._SDK_TOKEN` | `pairing.py` | Validates a pasted token |
+| `config.owner_lock` | `env.py` | Converts a pairing from 0.1 to 0.3 |
+| `executor.COMMAND_SPECS` and helpers | `commands.py`, `compat.py` | Base command descriptions and limits |
+
+The app creates the SDK's state directory itself. The SDK empties a directory it
+created when the device is unpaired, and the app's scenes are in there.

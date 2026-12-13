@@ -64,12 +64,12 @@ class RuntimeDeviceTest {
         eventually(30000) { Python.isStarted() && command("device.status").optBoolean("ok") }
     }
 
-    /** Calls one function of assets/crypto_checks.py; a failed assertion there fails the test. */
+    /** Calls one function of assets/runtime_checks.py; a failed assertion there fails the test. */
     private fun packagedPython(function: String, vararg arguments: Any) {
         Startup.ensurePython(context)
         val builtins = Python.getInstance().getModule("builtins")
         val scope = builtins.callAttr("dict")
-        builtins.callAttr("exec", asset("crypto_checks.py"), scope)
+        builtins.callAttr("exec", asset("runtime_checks.py"), scope)
         requireNotNull(scope.callAttr("get", function)).call(*arguments)
     }
     private fun asset(name: String) = instrumentation.context.assets.open(name).bufferedReader().use { it.readText() }
@@ -77,6 +77,8 @@ class RuntimeDeviceTest {
     @Test fun packagedCryptoMatchesUpstreamPairingVector() = packagedPython("check_pairing", asset("link_pairing_v5.json"))
 
     @Test fun packagedCryptoCompletesNoiseHandshake() = packagedPython("check_noise")
+
+    @Test fun packagedSdkStartsWithAPairingFromAnEarlierRelease() = packagedPython("check_sdk_start", context.filesDir.absolutePath)
 
     @Test fun packagedTrustStoreExcludesCompromisedRoot() = packagedPython("check_trust_store")
 

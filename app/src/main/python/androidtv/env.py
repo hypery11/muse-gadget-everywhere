@@ -11,7 +11,16 @@ import os
 
 
 def configure(files_dir: str, cache_dir: str | None = None) -> None:
-    os.environ["MUSEGADGET_STATE_DIR"] = os.path.join(files_dir, "musegadget")
+    state = os.path.join(files_dir, "musegadget")
+    os.environ["MUSEGADGET_STATE_DIR"] = state
+    # Unpairing empties a state directory the SDK made, and only drops the
+    # pairing from one it didn't. Ours also holds the device's scenes.
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    # Chaquopy loads its CA list by patching SSLContext, so OpenSSL's default
+    # paths name nothing. The SDK checks those paths and won't connect without one.
+    bundle = os.path.join(files_dir, "chaquopy", "cacert.pem")
+    if os.path.isfile(bundle):
+        os.environ["SSL_CERT_FILE"] = bundle
     if cache_dir is not None:
         os.environ["MUSEGADGET_SOCKET"] = os.path.join(cache_dir, "musegadget.sock")
     if not logging.getLogger().handlers:
@@ -19,3 +28,18 @@ def configure(files_dir: str, cache_dir: str | None = None) -> None:
             level=logging.INFO,
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
+
+
+def adopt_pairing() -> None:
+    """Give a pairing saved by 0.1 to 0.3 the node id its tokens were issued for.
+
+    Those releases always paired as "homelink-" plus the identity's suffix but
+    didn't store it, and the SDK now refuses a pairing that doesn't name its id.
+    """
+    from musegadget import config, identity
+
+    with config.owner_lock():
+        saved = config.load_json(config.PAIRING_FILE)
+        if saved is not None and "node_id" not in saved:
+            saved["node_id"] = f"homelink-{identity.load_or_create().suffix}"
+            config.save_json(config.PAIRING_FILE, saved)

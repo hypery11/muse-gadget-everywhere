@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Callable
 
 from androidtv.env import configure
 
@@ -31,16 +30,13 @@ def is_paired(files_dir: str) -> bool:
 def reset_pairing(files_dir: str) -> None:
     """Forget the Muse account binding, keep everything else.
 
-    Mirrors upstream ``cmd_unpair`` exactly (``config.delete_json`` on the
-    pairing file only): identity and SDK token survive, so the BLE name
-    stays stable across re-pairs and no token re-import is needed.
+    Same as upstream's ``cmd_unpair``: identity and SDK token survive, so the
+    BLE name stays stable across re-pairs and no token re-import is needed.
     """
     configure(files_dir)
     from musegadget import config
 
-    from androidtv.cloud import PAIRING_LOCK
-    with PAIRING_LOCK:
-        config.delete_json(config.PAIRING_FILE)
+    config.forget_owner()
 
 
 def save_sdk_token(files_dir: str, token: str) -> None:
@@ -141,44 +137,16 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
     import logging
 
     configure(files_dir)
-    from musegadget import __version__, config, identity, muse_api
-    from musegadget.ble_setup import Credentials, ProvisionFailed, SetupController
+    from musegadget import __version__, identity, network
+    from musegadget.ble_setup import SetupController
+    # Private, but a copy here would miss fields the SDK adds to the record.
+    from musegadget.pair import _verify_and_save
     from musegadget.pairing import PairingSession
 
     log = logging.getLogger("androidtv.pairing")
-
-    def verify_and_save(credentials: Credentials, commit: Callable[[Callable[[], bool]], bool]) -> None:
-        api_url = credentials.api_url if credentials.api_url.startswith("https://") else ""
-        api_url_v2 = credentials.api_url_v2 if credentials.api_url_v2.startswith("https://") else ""
-        vms, status = muse_api.fetch_vms_with_status(
-            credentials.access_token, muse_api.api_root(api_url_v2),
-        )
-        if not vms:
-            log.warning("device token check failed (HTTP %s, %d VMs)", status, len(vms))
-            raise ProvisionFailed("auth_failed")
-        record = {
-            "access_token": credentials.access_token,
-            "refresh_token": credentials.refresh_token,
-            "token_type": "device",
-            "username": credentials.username,
-            "api_url": api_url,
-            "api_url_v2": api_url_v2,
-            "noise_host": credentials.noise_host,
-            "access_token_saved_at": int(time.time()),
-        }
-
-        def save() -> bool:
-            config.save_json(config.PAIRING_FILE, record)
-            return True
-
-        if not commit(save):
-            raise ProvisionFailed("error_storage")
-
-    from musegadget import network as upstream_network
-
     ident = identity.load_or_create()
     pairing = PairingSession(
-        node_id=ident.node_id,
+        node_id=ident.setup_node_id,
         device_id=ident.device_id,
         mac=ident.mac,
         firmware_version=__version__,
@@ -192,8 +160,9 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
         identity=ident,
         version=__version__,
         transport=transport,
-        network=upstream_network,
-        provision=verify_and_save,
+        network=network,
+        provision=lambda credentials, commit: _verify_and_save(
+            credentials, commit, ident.setup_node_id, sdk_token),
         on_complete=completed.set,
     )
     transport.attach_controller(controller)

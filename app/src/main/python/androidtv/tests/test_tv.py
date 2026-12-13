@@ -430,12 +430,14 @@ def test_reset_pairing_keeps_identity_and_token(monkeypatch, tmp_path) -> None:
     files = tmp_path / "files"
     state = files / "musegadget"
     state.mkdir(parents=True)
-    (state / "identity.json").write_text('{"node_id": "x"}')
+    (state / "identity.json").write_text('{"mac": "02:00:00:00:00:01"}')
     (state / "pairing.json").write_text('{"access_token": "y"}')
     (state / "sdk_token").write_text("mgst_dummy")
     monkeypatch.setenv("MUSEGADGET_STATE_DIR", str(state))
     reset_pairing(str(files))
-    assert sorted(p.name for p in state.iterdir()) == ["identity.json", "sdk_token"]
+    assert not (state / "pairing.json").exists()
+    assert (state / "identity.json").read_text() == '{"mac": "02:00:00:00:00:01"}'
+    assert (state / "sdk_token").read_text() == "mgst_dummy"
 
 
 def test_file_roundtrip_in_process(tmp_path) -> None:

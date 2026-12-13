@@ -37,25 +37,23 @@ def invoke(command: str, params_json: str) -> str:
 
 
 def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None:
-    from androidtv.env import configure
+    from androidtv.env import adopt_pairing, configure
     configure(files_dir, cache_dir)
     from musegadget import config, identity
-    from androidtv.cloud import AndroidService as Service
+    from musegadget.service import Service
     from androidtv.compat import AndroidExecutor, android_account
+    from androidtv.guide import GUIDE, MODEL_ID, MODEL_NAME
     from androidtv.runtime import Runtime
-    import musegadget.executor as upstream_executor
 
+    adopt_pairing()
     runtime = Runtime(AndroidExecutor(android_account(files_dir), native), native)
-    # Preserve the dict reference imported by upstream service, without changing
-    # any vendor file or the homehub/Linux protocol identity.
-    upstream_executor.COMMAND_SPECS.clear()
-    upstream_executor.COMMAND_SPECS.update(runtime.specs())
     try:
         sdk_token = config.sdk_token()
     except ValueError:
         sdk_token = None
     service = Service(identity=identity.load_or_create(), executor=runtime,
-                      sdk_token=sdk_token, display_name=display_name)
+                      sdk_token=sdk_token, display_name=display_name,
+                      model_id=MODEL_ID, model_name=MODEL_NAME, guide=GUIDE)
     try:
         asyncio.run(_serve(service, runtime))
     finally:

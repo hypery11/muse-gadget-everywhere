@@ -37,7 +37,8 @@ class Runtime:
     def settings(self):
         return json.loads(str(self.native.settings())) if self.native is not None else {}
 
-    def specs(self):
+    def specs(self, **_device):
+        """The commands to register. The SDK passes the metadata it registers them with."""
         return catalog(self.executor.developer_enabled())
 
     def native_call(self, command, params):

@@ -1,8 +1,8 @@
 """Run by RuntimeDeviceTest inside the app's packaged Python, not on the host.
 
 The Android wheels of cryptography are linked to whichever OpenSSL Chaquopy
-ships, so host tests cannot show that pairing and Noise still work after an
-OpenSSL change.
+ships, and Chaquopy loads CA certificates its own way, so host tests cannot
+show that pairing, Noise and the SDK's startup checks work here.
 """
 import base64
 import hashlib
@@ -94,3 +94,45 @@ def check_tls(host):
     with socket.create_connection((host, 443), 15) as plain:
         with ssl.create_default_context().wrap_socket(plain, server_hostname=host) as secure:
             assert secure.getpeercert(), "no verified certificate"
+
+
+def check_sdk_start(files_dir):
+    """The SDK's startup checks with a pairing from 0.3, and the file locks it saves one with."""
+    import os
+    import shutil
+    from musegadget import config, identity, tls
+    from musegadget.service import Service
+    from androidtv.compat import AndroidExecutor, android_account
+    from androidtv.env import adopt_pairing, configure
+    from androidtv.guide import GUIDE, MODEL_ID, MODEL_NAME
+    from androidtv.runtime import Runtime
+
+    configure(files_dir)
+    assert tls.check_trust_store() == [], "the SDK refuses the packaged CA list"
+    tls.client_context()
+
+    real_state, root = os.environ["MUSEGADGET_STATE_DIR"], os.path.join(files_dir, "sdk-check")
+    shutil.rmtree(root, ignore_errors=True)
+    state = os.path.join(root, "musegadget")
+    os.makedirs(state)
+    os.environ["MUSEGADGET_STATE_DIR"] = state
+    runtime = None
+    try:
+        suffix = identity.load_or_create().suffix
+        config.save_json(config.PAIRING_FILE, {"access_token": "a", "refresh_token": "r", "access_token_saved_at": 1})
+        adopt_pairing()
+        assert config.pairing_problem(config.load_json(config.PAIRING_FILE)) is None
+        runtime = Runtime(AndroidExecutor(android_account(root)))
+        device = Service(identity.load_or_create(), runtime, model_id=MODEL_ID, model_name=MODEL_NAME,
+                         guide=GUIDE).describe()
+        assert device.node_id == "homelink-" + suffix
+        assert "screen.show" in device.commands and "system.run" not in device.commands
+        config.save_pairing({"access_token": "b", "refresh_token": "s", "node_id": "gadget-" + suffix})
+        assert os.path.exists(os.path.join(state, "runtime.sqlite")), "pairing again removed the scenes"
+        config.forget_owner()
+        assert config.load_json(config.PAIRING_FILE) is None
+    finally:
+        if runtime is not None:
+            runtime.close()
+        os.environ["MUSEGADGET_STATE_DIR"] = real_state
+        shutil.rmtree(root, ignore_errors=True)

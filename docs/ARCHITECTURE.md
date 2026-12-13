@@ -19,7 +19,7 @@ flowchart LR
     Runtime --> Store["Bounded SQLite\nevents · scenes · audit"]
 ```
 
-Pairing/cloud transport runs through the unchanged SDK and the Android-specific cloud adapter. `GadgetService` owns one in-process runtime. Native UI/media operations reach Android’s main looper; blocking Python, network, file and vision work runs off the UI thread.
+Pairing and cloud transport run through the unchanged SDK. `GadgetService` owns one in-process runtime. Native UI/media operations reach Android’s main looper; blocking Python, network, file and vision work runs off the UI thread.
 
 ## Read these files first
 
@@ -34,7 +34,8 @@ Pairing/cloud transport runs through the unchanged SDK and the Android-specific 
 | App-owned files and limits | [workspace.py](../app/src/main/python/androidtv/workspace.py) |
 | Home Assistant / MQTT | [integrations.py](../app/src/main/python/androidtv/integrations.py) |
 | BLE and pairing adaptation | [BleTransport.kt](../app/src/main/java/ai/muse/gadgeteverywhere/BleTransport.kt), [pairing.py](../app/src/main/python/androidtv/pairing.py) |
-| Upstream cloud adaptation | [cloud.py](../app/src/main/python/androidtv/cloud.py), [UPSTREAM.md](UPSTREAM.md) |
+| What the device tells Muse about itself | [guide.py](../app/src/main/python/androidtv/guide.py) |
+| SDK contract and updates | [test_sdk.py](../app/src/main/python/androidtv/tests/test_sdk.py), [UPSTREAM.md](UPSTREAM.md) |
 
 ## Small example: a local display command
 

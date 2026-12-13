@@ -1,5 +1,22 @@
 # Validation summary
 
+## 0.4.0-beta.1 — 2026-12-13
+
+This update moves the upstream SDK forward by two months. Checks used emulators, the SDK's simulated Muse and phone, synthetic pairings, and one Chromecast with Google TV paired to a Muse account.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression | 1,998 passed, 26 skipped on Linux; overlay and upstream SDK tests |
+| Pairing from an earlier release | Connects to the simulated Muse as the same device and runs a command |
+| New pairing | Completes the SDK's published handshake with the simulated phone and saves every field the service needs |
+| Builds and lint | Debug, instrumentation APK and unsigned release built for both variants; 0 lint errors; both packaged CA lists and the modern 16 KiB alignment passed |
+| In-place update from the published 0.3.1 APKs | API 24 and 35 (universal) and API 35 with 16 KiB pages (modern), offline: pairing converted, scene kept, service reached its connection step |
+| Device tests | API 24, 34 (TV), 35 and 35 with 16 KiB pages: 6 executed and passed, 4 skipped (BLE, cloud, camera, network TLS) per run |
+| Chromecast with Google TV, Android 14 (32-bit), universal | Paired with the Muse app on 0.3.1, then updated in place: the pairing was converted and the Muse service accepted it, registering within seconds; it reconnected on its own after a reboot. Tokens, identity and saved receivers were kept, and going back to 0.3.1 kept them too |
+| Device tests on that Chromecast | 7 passed, 2 skipped (cloud, camera), 1 failed: Cast discovery found no receivers in its 7-second scan, and 0.3.1 fails the same way on this device. Media, OCR, barcodes, scenes, screens, BLE advertising, rapid restarts and a TLS connection to `api.muse.ai` passed |
+
+New `gadget-` pairings and commands sent from Muse are what the test release is for. [Share a device report](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.3.1 — 2026-12-12
 
 This update changes the packaged Python, OpenSSL and CA list, not app features. Checks used ARM64 emulators without Muse account credentials.

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0-beta.1 — 2026-12-13
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Update the upstream SDK from October to 11 December 2026. The device now
+  connects through Muse's current Gadget API instead of the older control path.
+- Keep existing pairings: one made by an earlier version is converted on first
+  start. New pairings use a `gadget-` id and connect to the Muse you were using
+  in the phone app.
+- Tell Muse what this device is: it registers as an Android device, with a guide
+  to its commands and limits.
+- Follow the SDK's stricter checks on the CA list and on server addresses.
+- Reconnect about a second after a healthy connection drops.
+- Try the newest SDK every week in CI, without changing the released one.
+
+Scenes, settings and the SDK token are kept. Running it on a Chromecast, TV,
+tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.3.1 — 2026-12-12
 
 **Security update. Please install it over 0.2 or 0.3.0.**

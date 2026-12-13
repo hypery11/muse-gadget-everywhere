@@ -279,28 +279,6 @@ def test_home_assistant_real_websocket_auth_and_entity_filter():
     asyncio.run(scenario())
 
 
-def test_sdk_reporting_persists_across_restarts_without_extra_rotation(tmp_path,monkeypatch):
-    import asyncio
-    from types import SimpleNamespace
-    from musegadget import config
-    from musegadget.service import Service
-    from androidtv.cloud import AndroidService, REPORT_FILE
-    monkeypatch.setenv('MUSEGADGET_STATE_DIR',str(tmp_path))
-    calls=[]
-    async def refresh(self,pairing,force=False):
-        calls.append(self._sdk_token_report_attempted)
-        return {**pairing,'refresh_token':'rotated'}
-    monkeypatch.setattr(Service,'_maybe_refresh',refresh)
-    identity=SimpleNamespace(node_id='test-node')
-    service=AndroidService(identity,executor=None,sdk_token='synthetic-test')
-    asyncio.run(service._maybe_refresh({'refresh_token':'old'}))
-    assert config.load_json(REPORT_FILE) and calls==[False]
-    second=AndroidService(identity,executor=None,sdk_token='synthetic-test')
-    asyncio.run(second._maybe_refresh({'refresh_token':'rotated'}))
-    assert calls==[False,True]
-    assert 'synthetic-test' not in (tmp_path/REPORT_FILE).read_text()
-
-
 def test_pairing_token_private_atomic_and_reusable(tmp_path,monkeypatch):
     import stat
     from androidtv.pairing import save_sdk_token,get_sdk_token

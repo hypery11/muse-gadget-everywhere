@@ -102,6 +102,9 @@ jobs:
       - name: Python overlay tests
         if: matrix.modern == 'false'
         run: |
+          # The SDK's own tests need libopus and the installed package.
+          sudo apt-get update -qq && sudo apt-get install -y -qq libopus0
           python3.11 -m pip install -q pytest==8.3.4 cryptography==42.0.8 websockets==17.2 paho-mqtt==2.1.0
+          python3.11 -m pip install -q --no-deps ./vendor/muse-gadget-sdk/linux
           PYTHONPATH=app/src/main/python:vendor/muse-gadget-sdk/linux/src \
             python3.11 -m pytest app/src/main/python/androidtv/tests/ vendor/muse-gadget-sdk/linux/tests/ -q
