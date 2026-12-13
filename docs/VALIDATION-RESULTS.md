@@ -1,5 +1,17 @@
 # Validation summary
 
+## 0.4.0-beta.2 — 2026-12-13
+
+This update changes Cast discovery only.
+
+| Check | Result and scope |
+| --- | --- |
+| Cast discovery on a Chromecast with Google TV, Android 14 (32-bit), universal | Before the fix, the new device test found no receivers. After it, all three receivers on the network were found, and Cast playback, pause, resume and stop on the Chromecast itself passed, as did speech |
+| Device tests on that Chromecast | 9 passed, 2 skipped (cloud, camera); the Muse pairing was untouched |
+| Device tests on API 35 with 16 KiB pages (modern) | 6 passed, 5 skipped (BLE, Cast, cloud, camera, network TLS) |
+| Android 7.0 emulator | Discovery still resolves one service at a time and completed a scan; the device tests passed as in 0.4.0-beta.1 |
+| Builds and lint | Both variants built; 0 lint errors; both packaged CA lists, the modern 16 KiB alignment and zipalign passed |
+
 ## 0.4.0-beta.1 — 2026-12-13
 
 This update moves the upstream SDK forward by two months. Checks used emulators, the SDK's simulated Muse and phone, synthetic pairings, and one Chromecast with Google TV paired to a Muse account.
