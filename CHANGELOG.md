@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Find Cast receivers on Android 14 networks that also use IPv6. Android answered
+  before it had a receiver's IPv4 address, so the scan came back empty
+  ([#4](https://github.com/hypery11/muse-gadget-everywhere/issues/4)).
+
 ## 0.4.0-beta.1 — 2026-12-13
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

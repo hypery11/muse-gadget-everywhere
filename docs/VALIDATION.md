@@ -58,7 +58,7 @@ Optional instrument arguments:
 
 | Argument | Meaning | Scope |
 |---|---|---|
-| `-e castHost RECEIVER_IP` | Discover receivers; play a short public W3Schools sample; verify pause/resume/current volume/stop; speak a short Chinese test phrase | Your selected real Cast test receiver |
+| `-e castHost RECEIVER_IP` | Discovery must find that receiver; play a short public W3Schools sample; verify pause/resume/current volume/stop; speak a short Chinese test phrase | Your selected real Cast test receiver |
 | `-e cameraFixture true` | Capture the emulator's synthetic scene; grant CAMERA before the run and revoke it afterward | Emulator fixture only, not a real camera |
 | `-e tlsHost api.muse.ai` | Open one verified TLS connection with the packaged CA list; sends no credentials | Network reachability and trust only |
 | `-e cloud true` | Enable actual account traffic and verify connected state | Separate supervised run, never unattended credential-sensitive regression |

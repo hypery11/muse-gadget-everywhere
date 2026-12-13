@@ -230,6 +230,14 @@ class RuntimeDeviceTest {
         instrumentation.runOnMainSync { activity.finish() }
     }
 
+    @Test fun castDiscoveryFindsTheRequestedReceiver() {
+        val castHost = InstrumentationRegistry.getArguments().getString("castHost")
+        org.junit.Assume.assumeTrue("Cast discovery needs a receiver selected with castHost", castHost != null)
+        val devices = CastDiscovery.discover(context).getJSONArray("devices")
+        val hosts = (0 until devices.length()).map { devices.getJSONObject(it).getString("host") }
+        assertTrue("$castHost not among discovered receivers $hosts", castHost in hosts)
+    }
+
     @Test fun cloudRegistrationWhenExplicitlyRequested() {
         org.junit.Assume.assumeTrue("cloud verification is opt-in", InstrumentationRegistry.getArguments().getString("cloud") == "true")
         start()
