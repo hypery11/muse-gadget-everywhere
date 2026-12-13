@@ -1,0 +1,103 @@
+name: upstream
+
+# Tries the newest upstream SDK under the overlay. It never commits or merges:
+# a failure opens one issue, and the submodule is bumped by hand (docs/UPSTREAM.md).
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.bump.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Move the SDK to its newest commit
+        id: bump
+        run: |
+          sdk=vendor/muse-gadget-sdk
+          pinned=$(git -C $sdk rev-parse HEAD)
+          git -C $sdk fetch --quiet --unshallow origin main 2>/dev/null || git -C $sdk fetch --quiet origin main
+          latest=$(git -C $sdk rev-parse FETCH_HEAD)
+          git -C $sdk checkout --quiet "$latest"
+          echo "commit=$latest" >> "$GITHUB_OUTPUT"
+          {
+            echo "Pinned \`${pinned:0:8}\`, trying \`${latest:0:8}\`."
+            echo
+            echo "Changes to the SDK this app uses:"
+            echo
+            echo '```'
+            git -C $sdk log --oneline --no-decorate "$pinned..$latest" -- linux/src linux/pyproject.toml protocols
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Overlay and SDK tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libopus0
+          python -m pip install -q pytest==8.3.4 cryptography==42.0.8 websockets==17.2 paho-mqtt==2.1.0
+          python -m pip install -q --no-deps ./vendor/muse-gadget-sdk/linux
+          PYTHONPATH=app/src/main/python:vendor/muse-gadget-sdk/linux/src \
+            python -m pytest app/src/main/python/androidtv/tests/ vendor/muse-gadget-sdk/linux/tests/ -q
+
+      - name: Android SDK
+        if: always()
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - uses: gradle/actions/setup-gradle@v3
+        if: always()
+
+      - name: Package the app with it
+        if: always()
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+  # Separate, so nothing fetched from upstream runs with a token that can write.
+  report:
+    needs: try
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.try.outputs.commit }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The newest upstream SDK doesn't work with the overlay"
+          body="The weekly check failed with upstream commit ${COMMIT:-unknown}: $RUN
+
+          Released builds keep the pinned commit and are not affected. See docs/UPSTREAM.md for how to move it."
+          body=$(printf '%s\n' "$body" | sed 's/^ *//')
+          number=$(gh issue list --state open --limit 200 --json number,title \
+            --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
