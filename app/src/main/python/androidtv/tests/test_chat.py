@@ -1,0 +1,142 @@
+"""Chat tests: a fake local socket server and a fake session; no network."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+import threading
+import time
+
+import pytest
+
+sys.path.insert(0, "vendor/muse-gadget-sdk/linux/src")
+sys.path.insert(0, "app/src/main/python")
+
+from musegadget.link_client import MAX_IMAGE_BYTES  # noqa: E402
+
+from androidtv import chat, service  # noqa: E402
+
+
+@pytest.fixture
+def short_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # AF_UNIX paths are short on macOS
+    monkeypatch.setenv("MUSEGADGET_SOCKET", "s.sock")
+    return tmp_path
+
+
+def fake_server(reply: dict, seen: list):
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind("s.sock")
+    srv.listen(1)
+
+    def run():
+        conn, _ = srv.accept()
+        buf = b""
+        while not buf.endswith(b"\n"):
+            buf += conn.recv(65536)
+        seen.append(json.loads(buf))
+        conn.sendall(json.dumps(reply).encode() + b"\n")
+        conn.close()
+        srv.close()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+def test_send_relays_the_reply_from_muse(short_cwd):
+    seen: list = []
+    t = fake_server({"ok": True, "reply": "hello back"}, seen)
+    image = chat.image_payload(b"\x89PNG", "image/png", "a.png")
+    out = chat.send("hi", image=image, session_id="side-1", wait_s=30)
+    t.join(5)
+    assert out == {"ok": True, "reply": "hello back"}
+    assert seen == [{"message": "hi", "image": image, "session_id": "side-1", "wait": 30}]
+    assert json.loads(chat.send_json("x"))["ok"] is False  # server is gone now
+
+
+def test_send_without_a_registered_session_fails_fast(short_cwd):
+    started = time.monotonic()
+    out = chat.send("hi")
+    assert time.monotonic() - started < 15
+    assert out == {"ok": False, "error": "Not connected to Muse"}
+
+
+def test_send_maps_the_services_not_connected_error(short_cwd):
+    t = fake_server({"ok": False, "error": "not connected to the Muse"}, [])
+    assert chat.send("hi") == {"ok": False, "error": "Not connected to Muse"}
+    t.join(5)
+
+
+def test_image_payload_rejects_large_and_unknown_types():
+    with pytest.raises(ValueError):
+        chat.image_payload(b"x" * (MAX_IMAGE_BYTES + 1), "image/png", "a.png")
+    with pytest.raises(ValueError):
+        chat.image_payload(b"x", "image/heic", "a.heic")
+    assert chat.image_payload(b"x", "image/webp", "a.webp")["mime_type"] == "image/webp"
+
+
+class FakeSession:
+    def __init__(self, reply):
+        self.reply = reply
+        self.calls = []
+
+    @staticmethod
+    def _http_headers(headers=()):
+        return list(headers)
+
+    async def request(self, method, path, body=b"", **kw):
+        self.calls.append((method, path, body, kw))
+        return self.reply
+
+
+def patch_session(monkeypatch, session):
+    import asyncio
+
+    monkeypatch.setattr(service, "with_session",
+                        lambda fn, timeout: asyncio.run(fn(session)))
+
+
+def test_history_maps_a_403_to_unavailable(monkeypatch):
+    patch_session(monkeypatch, FakeSession({"ok": False, "status": 403, "response": None}))
+    assert chat.history() == {"ok": False, "status": 403,
+                              "error": "History isn't available to this device"}
+
+
+def test_history_parses_known_rows_and_skips_the_rest(monkeypatch):
+    rows = {"messages": [
+        {"role": "user", "text": "hi"},
+        {"event": "message.assistant", "payload": {"display_text": "hello"}},
+        {"role": "tool", "text": "x"}, 5, {"role": "user"},
+    ]}
+    s = FakeSession({"ok": True, "status": 200, "response": rows})
+    patch_session(monkeypatch, s)
+    assert chat.history(5) == {"ok": True, "messages": [
+        {"role": "user", "text": "hi"}, {"role": "assistant", "text": "hello"}]}
+    assert s.calls[0][:2] == ("GET", "/chat/history?limit=5")
+
+
+def test_history_when_not_connected(monkeypatch):
+    def boom(fn, timeout):
+        raise ConnectionError("Not connected to Muse")
+    monkeypatch.setattr(service, "with_session", boom)
+    out = chat.history()
+    assert out["ok"] is False and out["error"] == "Not connected to Muse"
+
+
+def test_upload_sanitizes_the_name(monkeypatch):
+    s = FakeSession({"ok": True, "status": 200, "response": {}})
+    patch_session(monkeypatch, s)
+    out = chat.upload("../../x.txt", b"data", "text/plain")
+    method, path, body, _ = s.calls[0]
+    assert (method, path) == ("POST", "/fs/upload")
+    assert b"gadget-data/x.txt" in body and b"../" not in body
+    assert b'name="overwrite"\r\n\r\nfalse' in body
+    assert b'name="create_parent"\r\n\r\ntrue' in body
+    assert out == {"ok": True, "path": "gadget-data/x.txt"}
+
+
+def test_upload_refuses_over_8_mib():
+    assert chat.upload("a", b"x" * (8 * 1024 * 1024 + 1), "text/plain")["ok"] is False

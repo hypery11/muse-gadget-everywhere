@@ -1,0 +1,195 @@
+"""Talk to the Muse from the device: send a message, read the history, upload a file.
+
+Kotlin calls the ``*_json`` functions from worker threads. ``send`` goes through
+upstream's local socket (the service answers at once with an error when it has no
+registered session); ``history`` and ``upload`` use the live session through
+``service.with_session``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+import uuid
+
+from musegadget import config
+from musegadget.link_client import MAX_IMAGE_BYTES
+
+from androidtv import service
+
+NOT_CONNECTED = "Not connected to Muse"
+HISTORY_UNAVAILABLE = "History isn't available to this device"
+CONNECT_TIMEOUT_S = 15
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+UPLOAD_DIR = "gadget-data"
+_IMAGE_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
+
+
+def _socket_request(request: dict, read_timeout: float) -> dict:
+    """One JSON line to the service's local socket, one JSON line back."""
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(CONNECT_TIMEOUT_S)
+            sock.connect(str(config.socket_path()))
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            sock.settimeout(read_timeout)
+            buf = bytearray()
+            while not buf.endswith(b"\n"):
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            sock.close()
+    except socket.timeout:
+        return {"ok": False, "error": "The Muse did not answer in time"}
+    except OSError:  # no socket file, refused, reset
+        return {"ok": False, "error": NOT_CONNECTED}
+    try:
+        reply = json.loads(buf)
+    except ValueError:
+        return {"ok": False, "error": "The service gave an unreadable reply"}
+    if not isinstance(reply, dict):
+        return {"ok": False, "error": "The service gave an unreadable reply"}
+    if reply.get("ok") is False and "not connected" in str(reply.get("error", "")).lower():
+        return {"ok": False, "error": NOT_CONNECTED}
+    return reply
+
+
+def image_payload(data: bytes, mime: str, filename: str) -> dict:
+    if mime not in _IMAGE_TYPES:
+        raise ValueError("images must be JPEG, PNG, GIF or WebP")
+    if not data:
+        raise ValueError("the image is empty")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("images must be 2 MiB or less")
+    import base64
+    return {"mime_type": mime, "data_base64": base64.b64encode(data).decode("ascii"),
+            "filename": filename}
+
+
+def send(message: str, image: dict | None = None, session_id: str | None = None,
+         wait_s: int = 120) -> dict:
+    request: dict = {"message": message, "wait": wait_s}
+    if image is not None:
+        request["image"] = image
+    if session_id:
+        request["session_id"] = session_id
+    return _socket_request(request, wait_s + CONNECT_TIMEOUT_S)
+
+
+def _history_rows(response) -> list:
+    """The list of rows in a history reply, wherever it sits."""
+    if isinstance(response, dict):
+        for key in ("messages", "items", "history", "events", "result"):
+            inner = _history_rows(response.get(key))
+            if inner:
+                return inner
+        return []
+    return response if isinstance(response, list) else []
+
+
+def parse_history(response) -> list[dict]:
+    """Rows to ``{"role", "text"}``; rows this does not understand are skipped.
+
+    Field names follow upstream's muse_turn.py and _text_bytes. Adjust here once
+    the real shape is known.
+    """
+    messages = []
+    for row in _history_rows(response):
+        if not isinstance(row, dict):
+            continue
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else row
+        role = payload.get("role") or row.get("role")
+        if not isinstance(role, str):
+            name = row.get("event")
+            role = name.rsplit(".", 1)[-1] if isinstance(name, str) else None
+        if role not in ("user", "assistant"):
+            continue
+        text = next((payload[key] for key in ("text", "display_text", "content")
+                     if isinstance(payload.get(key), str) and payload[key].strip()), None)
+        if text is None:
+            continue
+        messages.append({"role": role, "text": text})
+    return messages
+
+
+def history(limit: int = 20) -> dict:
+    limit = max(1, min(int(limit), 200))
+
+    async def call(session):
+        return await session.request("GET", f"/chat/history?limit={limit}",
+                                     headers=session._http_headers())
+
+    try:
+        reply = service.with_session(call, 30)
+    except (ConnectionError, TimeoutError) as exc:
+        return {"ok": False, "status": 0, "error": str(exc) or NOT_CONNECTED}
+    if not reply.get("ok"):
+        return {"ok": False, "status": reply.get("status", 0), "error": HISTORY_UNAVAILABLE}
+    return {"ok": True, "messages": parse_history(reply.get("response"))}
+
+
+def _safe_name(name: str) -> str:
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base).lstrip(".")
+    return base[:100] or "file"
+
+
+def _multipart(fields: dict, file_name: str, data: bytes, mime: str) -> tuple[bytes, str]:
+    boundary = uuid.uuid4().hex
+    out = bytearray()
+    for key, value in fields.items():
+        out += (f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n'
+                f"{value}\r\n").encode()
+    out += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+            f'filename="{file_name}"\r\nContent-Type: {mime}\r\n\r\n').encode()
+    out += data + f"\r\n--{boundary}--\r\n".encode()
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
+def upload(name: str, data: bytes, mime: str) -> dict:
+    if not data:
+        return {"ok": False, "error": "the file is empty"}
+    if len(data) > MAX_UPLOAD_BYTES:
+        return {"ok": False, "error": "files must be 8 MiB or less"}
+    safe = _safe_name(name)
+    path = f"{UPLOAD_DIR}/{safe}"
+    body, content_type = _multipart(
+        {"path": path, "overwrite": "false", "create_parent": "true"},
+        safe, data, mime or "application/octet-stream")
+
+    async def call(session):
+        from musegadget.link_client import Header
+        return await session.request(
+            "POST", "/fs/upload", body, timeout=120,
+            headers=session._http_headers([Header("Content-Type", content_type)]))
+
+    try:
+        reply = service.with_session(call, 130)
+    except (ConnectionError, TimeoutError) as exc:
+        return {"ok": False, "error": str(exc) or NOT_CONNECTED}
+    if not reply.get("ok"):
+        return {"ok": False, "status": reply.get("status", 0),
+                "error": f"The Muse refused the upload (HTTP {reply.get('status', 0)})"}
+    return {"ok": True, "path": path}
+
+
+def send_json(message: str, image_json: str | None = None, session_id: str | None = None,
+              wait_s: int = 120) -> str:
+    image = json.loads(image_json) if image_json else None
+    return json.dumps(send(message, image, session_id or None, int(wait_s)))
+
+
+def image_payload_json(data: bytes, mime: str, filename: str) -> str:
+    return json.dumps(image_payload(bytes(data), mime, filename))
+
+
+def history_json(limit: int = 20) -> str:
+    return json.dumps(history(int(limit)))
+
+
+def upload_json(name: str, data: bytes, mime: str) -> str:
+    return json.dumps(upload(name, bytes(data), mime))
