@@ -267,4 +267,22 @@
     <string name="doctor_proxy_set">Using the network proxy %1$s.</string>
     <string name="doctor_proxy_pac">This network uses a proxy script, which the app cannot follow.</string>
     <string name="doctor_proxy_pac_next">Use a manual proxy or no proxy on this network.</string>
+    <string name="share_label">Muse</string>
+    <string name="share_title_message">Send to Muse</string>
+    <string name="share_title_file">Save to Muse files</string>
+    <string name="share_save">Save to Muse files</string>
+    <string name="share_caption_hint">Add a note (optional)</string>
+    <string name="share_start_first">Start the service first</string>
+    <string name="share_open_app">Open the app</string>
+    <string name="share_nothing">Nothing to share was found in this request.</string>
+    <string name="share_too_large">This file is too large (8 MB max)</string>
+    <string name="share_unreadable">Can\'t read this file</string>
+    <string name="share_refused">Your Muse doesn\'t accept files from this device.</string>
+    <string name="share_upload_failed">Couldn\'t save: %1$s</string>
+    <string name="share_saved">Saved to your Muse files.</string>
+    <string name="share_sending">Sending...</string>
+    <string name="share_saving">Saving...</string>
+    <string name="share_file_line">%1$s (%2$s)</string>
+    <string name="share_photo_line">Photo ready to send</string>
+    <string name="share_size_unknown">size unknown</string>
 </resources>

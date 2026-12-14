@@ -277,6 +277,117 @@ class ParityDeviceTest {
             assertEquals("stub", reply); assertEquals(1, calls.get())
         } finally { ChatClient.sender = old }
     }
+
+    private class ShareStub(val uploadReply: org.json.JSONObject = org.json.JSONObject().put("ok", true)) : ChatSender {
+        val sends = java.util.concurrent.atomic.AtomicInteger()
+        val uploads = java.util.concurrent.atomic.AtomicInteger()
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+            sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "share reply")
+        }
+        override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject { uploads.incrementAndGet(); return uploadReply }
+        override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    private fun <T> withShare(stub: ChatSender, intent: Intent, running: Boolean? = null, body: (android.app.Activity) -> T): T {
+        val old = ChatClient.sender
+        ChatClient.sender = stub; ShareModel.reset()
+        if (running != null) ShareModel.serviceRunning = { running }
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ShareActivity>(intent.setClass(context, ShareActivity::class.java)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                return body(activity!!)
+            }
+        } finally { ChatClient.sender = old; ShareModel.reset() }
+    }
+    private fun click(activity: android.app.Activity, tag: String) =
+        instrumentation.runOnMainSync { activity.window.decorView.findViewWithTag<View>(tag).performClick() }
+
+    @Test fun shareTextWaitsForConfirmation() {
+        val stub = ShareStub()
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "[gadget test] shared words")
+        withShare(stub, intent, true) { activity ->
+            eventually { chatView(activity, "share_send") != null }
+            Thread.sleep(3000)
+            assertEquals(0, stub.sends.get()); assertEquals(0, stub.uploads.get())
+            assertNotNull(chatView(activity, "share_send"))
+            assertTrue(chatTexts(activity).any { it.contains("[gadget test] shared words") })
+            click(activity, "share_send")
+            eventually { chatTexts(activity).contains("share reply") }
+            assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun shareOtherFileOffersSaveToMuseFiles() {
+        val file = java.io.File(context.cacheDir, "doc.pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val intent = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+        withShare(ShareStub(), intent) { activity ->
+            eventually { chatTexts(activity).contains("Save to Muse files") }
+            assertFalse(chatTexts(activity).any { it.contains("Send to Muse") })
+            assertTrue(chatTexts(activity).any { it.contains("doc.pdf") })
+        }
+    }
+
+    @Test fun shareFileUploadsOnlyAfterTheButton() {
+        val file = java.io.File(context.cacheDir, "small.txt").apply { writeText("hi") }
+        val stub = ShareStub()
+        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+        withShare(stub, intent, true) { activity ->
+            eventually { chatView(activity, "share_save") != null }
+            Thread.sleep(1000); assertEquals(0, stub.uploads.get())
+            click(activity, "share_save")
+            eventually { stub.uploads.get() == 1 }
+        }
+    }
+
+    @Test fun shareTooLargeFileNeverUploads() {
+        val file = java.io.File(context.cacheDir, "huge.bin")
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(8L * 1024 * 1024 + 1) }
+        val stub = ShareStub()
+        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+        withShare(stub, intent, true) { activity ->
+            eventually { chatView(activity, "share_save") != null }
+            click(activity, "share_save")
+            eventually { chatTexts(activity).contains("This file is too large (8 MB max)") }
+            assertEquals(0, stub.uploads.get())
+        }
+    }
+
+    @Test fun shareRefusedUploadExplainsTheMuseDoesNotAcceptFiles() {
+        val file = java.io.File(context.cacheDir, "refused.bin").apply { writeBytes(byteArrayOf(9)) }
+        val stub = ShareStub(org.json.JSONObject().put("ok", false).put("status", 403).put("error", "The Muse refused the upload (HTTP 403)"))
+        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+        withShare(stub, intent, true) { activity ->
+            eventually { chatView(activity, "share_save") != null }
+            click(activity, "share_save")
+            eventually { chatTexts(activity).contains("Your Muse doesn't accept files from this device.") }
+        }
+    }
+
+    @Test fun shareWithoutServiceOffersToOpenTheApp() {
+        val stub = ShareStub()
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "[gadget test] x")
+        withShare(stub, intent, false) { activity ->
+            eventually { chatTexts(activity).contains("Start the service first") }
+            assertNotNull(chatView(activity, "share_open_app"))
+            assertEquals(0, stub.sends.get())
+        }
+    }
+
+    @Test fun shareBadIntentsShowAnErrorInsteadOfCrashing() {
+        val stub = ShareStub()
+        val bad = listOf(
+            Intent(Intent.ACTION_SEND).setType("text/plain"),
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "   "),
+            Intent(Intent.ACTION_SEND).setType("image/png"),
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(java.io.File(context.cacheDir, "a.txt"))),
+            Intent(Intent.ACTION_SEND))
+        for (intent in bad) withShare(stub, intent) { activity ->
+            eventually { chatTexts(activity).contains("Nothing to share was found in this request.") }
+            assertNull(chatView(activity, "share_send")); assertNull(chatView(activity, "share_save"))
+        }
+        assertEquals(0, stub.sends.get() + stub.uploads.get())
+    }
 }
 
 /** API 28+ calls live here: the test runner reflects over the test class, which must load on API 24. */
