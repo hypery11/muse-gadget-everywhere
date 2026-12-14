@@ -75,7 +75,7 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Custom commands in the upstream format | ✓ | Developer mode |
 | Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
 | Voice calls and voice notes | coming in 0.5.0-beta.2 | A microphone |
-| Remote control microphone | coming in 0.5.0-beta.2 | A remote with a working microphone |
+| Remote control microphone | being evaluated for 0.5.0-beta.2 | A remote with a working microphone; if the remote's microphone can't be used, an external USB or Bluetooth microphone works, with no promise yet |
 | Wake word | coming in 0.5.0-beta.3 | A microphone |
 | Video calls | coming in 0.5.0-beta.3 | A microphone and camera |
 

@@ -16,10 +16,10 @@ Choose **Muse** in the Android share menu to send text, a photo or a file from a
 Another app, or `adb`, can send one message to Muse with a broadcast. It is off by default. Turn it on in **Settings** (Allow other apps to message Muse); the same page shows the key and can make a new one.
 
 ```sh
-adb shell am broadcast -n ai.muse.gadgeteverywhere/.SendToMuseReceiver \
-  -a ai.muse.gadgeteverywhere.action.SEND_TO_MUSE \
-  --es key YOUR_KEY --es text "Turn the lights off"
+adb shell 'am broadcast -n ai.muse.gadgeteverywhere/.SendToMuseReceiver -a ai.muse.gadgeteverywhere.action.SEND_TO_MUSE --es key YOUR_KEY --es text "Turn the lights off" --ei wait_s 30'
 ```
+
+The single quotes keep your computer's shell from touching the command; the double quotes are for the shell on the device, which would otherwise split the message into separate words. Use `--es` for string extras (`key`, `text`, `session_id`, `image_uri`) and `--ei` for the number `wait_s`.
 
 Extras:
 
