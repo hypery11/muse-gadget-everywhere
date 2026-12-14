@@ -48,9 +48,16 @@ class VoiceActivity : Activity(), RecognitionListener {
         content.addView(Ui.primaryButton(this, getString(R.string.voice_send)).apply {
             setOnClickListener {
                 val text = transcript.text.toString().trim()
-                if (text.isNotEmpty()) LocalClient.execute(this@VoiceActivity, "events.emit", JSONObject()
-                    .put("type", "voice.text").put("data", JSONObject().put("text", text))
-                    .put("notify", true).put("ttl_s", 300)) { status.text = it.toString(2) }
+                if (text.isNotEmpty()) {
+                    isEnabled = false
+                    status.setText(R.string.chat_answering)
+                    ChatClient.send(this@VoiceActivity, text, null, null) { result ->
+                        isEnabled = true
+                        if (isDestroyed) return@send
+                        status.text = if (result.optBoolean("ok")) result.optString("reply").ifBlank { getString(R.string.chat_no_reply) }
+                                      else getString(R.string.chat_failed, result.optString("error", getString(R.string.err_no_detail)))
+                    }
+                }
             }
         })
         content.addView(Ui.secondaryButton(this, getString(R.string.voice_local_action)).apply {

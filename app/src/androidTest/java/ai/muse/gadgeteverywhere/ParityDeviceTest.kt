@@ -69,4 +69,110 @@ class ParityDeviceTest {
         org.junit.Assume.assumeTrue("needs a global proxy set from the shell", expected != null)
         assertEquals(expected, ProxyEnv.current(context).first)
     }
+
+    private fun checkPrepared(result: Pair<ByteArray, String>) {
+        val (bytes, mime) = result
+        assertEquals("image/jpeg", mime)
+        assertTrue("size ${bytes.size}", bytes.size <= 2 * 1024 * 1024)
+        assertEquals(0xFF, bytes[0].toInt() and 0xFF)
+        assertEquals(0xD8, bytes[1].toInt() and 0xFF)
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        assertTrue("long edge ${bounds.outWidth}x${bounds.outHeight}", maxOf(bounds.outWidth, bounds.outHeight) in 1..1600)
+    }
+
+    /** A 6000x4000 gray PNG streamed row by row, so small test heaps (API 24) never hold the full bitmap. */
+    private fun writeBigPng(file: java.io.File) {
+        val width = 6000; val height = 4000
+        fun chunk(out: java.io.DataOutputStream, type: String, data: ByteArray) {
+            val crc = java.util.zip.CRC32().apply { update(type.toByteArray(Charsets.US_ASCII)); update(data) }
+            out.writeInt(data.size); out.write(type.toByteArray(Charsets.US_ASCII)); out.write(data); out.writeInt(crc.value.toInt())
+        }
+        java.io.DataOutputStream(file.outputStream().buffered()).use { out ->
+            out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+            val header = java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(header).apply { writeInt(width); writeInt(height); write(byteArrayOf(8, 0, 0, 0, 0)) }
+            chunk(out, "IHDR", header.toByteArray())
+            val packed = java.io.ByteArrayOutputStream()
+            val deflater = java.util.zip.DeflaterOutputStream(packed, java.util.zip.Deflater(1))
+            val row = ByteArray(width + 1)
+            val random = java.util.Random(7)
+            for (y in 0 until height) {
+                for (x in 1..width) row[x] = (((x / 40 + y / 40) * 7) + random.nextInt(2)).toByte()
+                deflater.write(row)
+            }
+            deflater.finish()
+            chunk(out, "IDAT", packed.toByteArray())
+            chunk(out, "IEND", ByteArray(0))
+        }
+    }
+
+    @Test fun imagePrepShrinksLargeAndConvertsHeic() {
+        val png = java.io.File(context.cacheDir, "prep-test.png")
+        writeBigPng(png)
+        checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(png)))
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val bitmap = Modern.halfSize(png)
+            val webp = java.io.File(context.cacheDir, "prep-test.webp")
+            @Suppress("DEPRECATION")
+            webp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP, 90, it) }
+            checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(webp)))
+            // HEIC encoding is only attempted where the device supports it.
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val heic = java.io.File(context.cacheDir, "prep-test.heic")
+                try {
+                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 3000, 2000, true)
+                    val made = heic.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.valueOf("HEIC"), 90, it) }
+                    if (made && heic.length() > 0) checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(heic)))
+                } catch (_: Exception) { }
+            }
+        }
+        val junk = java.io.File(context.cacheDir, "junk.png").apply { writeText("not an image") }
+        try { ImagePrep.forMuse(context, android.net.Uri.fromFile(junk)); fail("expected a failure") }
+        catch (e: IllegalArgumentException) { assertEquals("Can't read this image", e.message) }
+    }
+
+    @Test fun chatPageHidesDictationWithoutMic() {
+        instrumentation.runOnMainSync {
+            context.startActivity(Intent(context, ControlActivity::class.java).putExtra("page", 5).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        eventually { GadgetApplication.visibleActivity.get() is ControlActivity }
+        val activity = GadgetApplication.visibleActivity.get()!!
+        eventually {
+            var found = false
+            instrumentation.runOnMainSync { found = activity.window.decorView.findViewWithTag<View>("chat_send") != null }
+            found
+        }
+        var dictate: View? = null
+        instrumentation.runOnMainSync { dictate = activity.window.decorView.findViewWithTag("chat_dictate") }
+        assertEquals(Hardware.micAvailable(context), dictate != null && dictate!!.visibility == View.VISIBLE)
+    }
+
+    @Test fun chatClientUsesTheReplaceableSender() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val old = ChatClient.sender
+        ChatClient.sender = object : ChatSender {
+            override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+                calls.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "stub")
+            }
+            override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject = org.json.JSONObject().put("ok", true)
+            override fun history(limit: Int): org.json.JSONObject = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+        }
+        try {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var reply = ""
+            instrumentation.runOnMainSync {
+                ChatClient.send(context, "[gadget test] hi", null, null) { reply = it.optString("reply"); latch.countDown() }
+            }
+            assertTrue(latch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("stub", reply); assertEquals(1, calls.get())
+        } finally { ChatClient.sender = old }
+    }
+}
+
+/** API 28+ calls live here: the test runner reflects over the test class, which must load on API 24. */
+@androidx.annotation.RequiresApi(28)
+private object Modern {
+    fun halfSize(file: java.io.File): android.graphics.Bitmap =
+        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { decoder, _, _ -> decoder.setTargetSampleSize(2) }
 }

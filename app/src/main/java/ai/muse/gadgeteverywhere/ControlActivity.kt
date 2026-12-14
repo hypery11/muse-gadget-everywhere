@@ -44,6 +44,7 @@ class ControlActivity : Activity() {
     private var details: TextView? = null
     private var lastResult: JSONObject? = null
     private var busy = false
+    private val chat by lazy { ChatPage(this) }
     private val commandButtons = mutableListOf<Button>()
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = object : Runnable {
@@ -54,7 +55,7 @@ class ControlActivity : Activity() {
     @android.annotation.SuppressLint("UseCompatLoadingForDrawables")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        page = state?.getInt("page") ?: 0
+        page = state?.getInt("page") ?: intent.getIntExtra("page", 0)
         message = state?.getString("message") ?: getString(R.string.demo_message)
         mediaUrl = state?.getString("url") ?: ""
         sceneName = state?.getString("sceneName") ?: ""
@@ -79,8 +80,8 @@ class ControlActivity : Activity() {
             orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             if (!wide) setPadding(0, dp(8), 0, 0)
         }
-        val labels = intArrayOf(R.string.nav_home, R.string.nav_display, R.string.nav_media, R.string.nav_scenes, R.string.nav_device)
-        val icons = intArrayOf(R.drawable.ic_home, R.drawable.ic_display, R.drawable.ic_media, R.drawable.ic_scenes, R.drawable.ic_device)
+        val labels = intArrayOf(R.string.nav_home, R.string.nav_display, R.string.nav_media, R.string.nav_scenes, R.string.nav_device, R.string.nav_chat)
+        val icons = intArrayOf(R.drawable.ic_home, R.drawable.ic_display, R.drawable.ic_media, R.drawable.ic_scenes, R.drawable.ic_device, R.drawable.ic_chat)
         labels.forEachIndexed { index, label ->
             val button = Ui.secondaryButton(this, getString(label)).apply {
                 tag = "nav_$index"
@@ -135,7 +136,8 @@ class ControlActivity : Activity() {
     @android.annotation.SuppressLint("UseCompatTextViewDrawableApis")
     private fun selectPage(index: Int) {
         rememberFields()
-        page = index.coerceIn(0, 4)
+        page = index.coerceIn(0, 5)
+        chat.detach()
         messageField = null; mediaField = null; nameField = null; intervalField = null
         homeState = null; homeHelp = null; serviceButton = null; castLabel = null; resultView = null; details = null
         commandButtons.clear(); content.removeAllViews()
@@ -144,8 +146,8 @@ class ControlActivity : Activity() {
             val color = getColor(if (i == page) R.color.accent else R.color.ink_dim)
             button.setTextColor(color); button.compoundDrawableTintList = ColorStateList.valueOf(color)
         }
-        when (page) { 0 -> home(); 1 -> display(); 2 -> media(); 3 -> scenes(); 4 -> device() }
-        if (page != 0) resultArea()
+        when (page) { 0 -> home(); 1 -> display(); 2 -> media(); 3 -> scenes(); 4 -> device(); 5 -> chat.build(content) }
+        if (page != 0 && page != 5) resultArea()
         updateConnection()
         scroll.post { scroll.scrollTo(0, 0) }
     }
@@ -346,10 +348,14 @@ class ControlActivity : Activity() {
         } }; dialog.show()
     }
     override fun onSaveInstanceState(out: Bundle) {
-        rememberFields(); out.putInt("page", page); out.putString("message", message); out.putString("url", mediaUrl)
+        rememberFields(); chat.detach(); out.putInt("page", page); out.putString("message", message); out.putString("url", mediaUrl)
         out.putString("sceneName", sceneName); out.putString("sceneInterval", sceneInterval)
         out.putString("cast", selectedCast); out.putString("castName", selectedCastName)
         super.onSaveInstanceState(out)
+    }
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        chat.onResult(request, result, data)
     }
     override fun onResume() { super.onResume(); handler.post(refresh) }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
