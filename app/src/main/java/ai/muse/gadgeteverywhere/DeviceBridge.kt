@@ -2,6 +2,7 @@ package ai.muse.gadgeteverywhere
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -193,7 +194,38 @@ class DeviceBridge(context: Context) {
             open(CameraActivity::class.java)
             JSONObject().put("state", "awaiting_user")
         }
+        "intent.send" -> sendIntent(params)
         else -> error("unsupported native command")
+    }
+
+    /** Developer mode only, and only on behalf of an Android custom command. Never logs data or extras. */
+    private fun sendIntent(params: JSONObject): JSONObject {
+        check(AppSettings.read(app).optBoolean("developer", false)) { "intent.send needs trusted developer mode" }
+        val action = params.getString("action")
+        require(action.isNotBlank() && action.length <= 256) { "invalid intent action" }
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (params.has("data")) {
+            val data = params.getString("data")
+            require(data.isNotEmpty() && data.length <= 4096) { "invalid intent data" }
+            intent.data = Uri.parse(data)
+        }
+        if (params.has("package")) intent.setPackage(params.getString("package").also { require(it.length in 1..256) { "invalid package" } })
+        params.optJSONObject("extras")?.let { extras ->
+            require(extras.length() <= 50) { "at most 50 extras" }
+            for (key in extras.keys()) {
+                val value = extras.get(key)
+                require(key.length in 1..128 && value is String && value.length <= 8192) { "extras must be text" }
+                intent.putExtra(key, value)
+            }
+        }
+        try {
+            app.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            error("no app can handle this intent")
+        } catch (_: SecurityException) {
+            error("no app can handle this intent")
+        }
+        return JSONObject().put("state", "dispatched")
     }
 
     private fun vision(params: JSONObject): JSONObject {

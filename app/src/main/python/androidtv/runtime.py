@@ -11,7 +11,8 @@ import logging
 from pathlib import Path
 
 from musegadget.executor import error, ok
-from androidtv.commands import SPECS, catalog, validate
+from androidtv import custom
+from androidtv.commands import INTERNAL, SPECS, catalog, validate
 from androidtv.events import EventStore
 from androidtv.integrations import HomeAssistant, MediaRedirect, Mqtt, http_url
 
@@ -29,6 +30,9 @@ class Runtime:
         self.mqtt = Mqtt(self.settings, self.emit)
         self.executor.developer_enabled = lambda: bool(self.settings().get("developer", False))
         self._device, self._noted = {}, set()
+        self.custom_dir = Path(self.executor.workspace.root) / "android-commands.d"
+        self.reconnect_delay = 1.5
+        self._custom, self._custom_admitted, self._custom_key, self._reserved = {}, {}, None, set()
         self.state = {"state": "starting"}
         self._locks = {"cast": threading.Lock(), "automation": threading.RLock(), "download": threading.Lock()}
         self._event_inputs = []
@@ -44,10 +48,11 @@ class Runtime:
     def specs(self, **device):
         """The commands to register. The SDK passes the metadata it registers them with.
 
-        Built-ins first, then developer drop-ins in name order, each only while
-        the encoded link.register still fits MAX_CONTROL_MESSAGE_BYTES. Calls
-        without metadata (request validation) reuse the last registration's, so
-        both agree on what is offered. Drop-ins that aren't offered can't run.
+        Built-ins first, then developer drop-ins in name order, then Android
+        custom commands in name order, each only while the encoded link.register
+        still fits MAX_CONTROL_MESSAGE_BYTES. Calls without metadata (request
+        validation) reuse the last registration's, so both agree on what is
+        offered. Commands that aren't offered can't run.
         """
         from musegadget import __version__
         from musegadget.link_client import (
@@ -57,9 +62,6 @@ class Runtime:
             self._device = device
         developer = self.executor.developer_enabled()
         specs = catalog(developer)
-        if not developer:
-            self.executor.drop_ins = {}
-            return specs
         meta = {"node_id": "", "display_name": "", "version": __version__, **self._device}
         description = DeviceDescription(commands=specs, **meta)
 
@@ -67,7 +69,7 @@ class Runtime:
             return len(encode_message(description.register_message("0" * REGISTER_ID_BYTES))) <= MAX_CONTROL_MESSAGE_BYTES
 
         admitted = {}
-        for name, command in sorted(self.executor._drop_ins.items()):
+        for name, command in sorted(self.executor._drop_ins.items()) if developer else ():
             if name in specs:
                 self._note_once(name, "collides with a built-in command; keeping the built-in")
                 continue
@@ -78,7 +80,58 @@ class Runtime:
                 del specs[name]
                 self._note_once(name, f"link.register would exceed {MAX_CONTROL_MESSAGE_BYTES} bytes")
         self.executor.drop_ins = admitted
+
+        reserved = set(specs)
+        key = (developer, frozenset(reserved))
+        if device or self._custom_key != key:
+            self._custom_key = key
+            self._custom = custom.load(self.custom_dir, developer, reserved)
+        self._custom_admitted = {}
+        for name, definition in sorted(self._custom.items()):
+            specs[name] = custom.command_spec(definition)
+            if fits():
+                self._custom_admitted[name] = definition
+            else:
+                del specs[name]
+                self._note_once(name, f"link.register would exceed {MAX_CONTROL_MESSAGE_BYTES} bytes")
+        self._reserved = reserved
         return specs
+
+    def _reload_custom(self):
+        self._custom_key = None
+
+    def _schedule_reconnect(self):
+        """Drop the session shortly after the reply, so Muse registers the new list."""
+        def go():
+            try:
+                from androidtv import service
+                service.reconnect()
+            except Exception:
+                log.warning("reconnect after a custom command change failed")
+        timer = threading.Timer(self.reconnect_delay, go)
+        timer.daemon = True
+        timer.start()
+
+    def _commands(self, command, params):
+        self.specs()
+        developer = self.executor.developer_enabled()
+        if command == "commands.list":
+            return ok({"commands": [
+                {"name": n, "description": d["description"][:200], "action": d["action"], "admitted": n in self._custom_admitted}
+                for n, d in sorted(self._custom.items())]})
+        try:
+            if command == "commands.put":
+                saved = custom.save(self.custom_dir, params["name"], params["definition"], developer, self._reserved)
+                self._reload_custom()
+                self._schedule_reconnect()
+                return ok({**saved, "note": "available after a short reconnect"})
+            deleted = custom.delete(self.custom_dir, params["name"])
+        except custom.InvalidDefinition as exc:
+            raise ValueError(str(exc)) from None
+        self._reload_custom()
+        if deleted:
+            self._schedule_reconnect()
+        return ok({"deleted": deleted})
 
     def _note_once(self, name, reason):
         if (name, reason) not in self._noted:
@@ -131,24 +184,27 @@ class Runtime:
             return {"id": rule["id"], "completed": len(results) == len(rule["actions"]) and all(r["ok"] for r in results),
                     "results": results}
 
-    def run(self, command, params, timeout_ms=None):
+    def run(self, command, params, timeout_ms=None, _internal=False):
         with self._lifecycle:
             if self._closing:
                 return error("runtime is stopping")
             self._active_commands += 1
         try:
-            return self._execute(command, params, timeout_ms)
+            return self._execute(command, params, timeout_ms, _internal)
         finally:
             with self._lifecycle:
                 self._active_commands -= 1
                 self._lifecycle.notify_all()
 
-    def _execute(self, command, params, timeout_ms=None):
+    def _execute(self, command, params, timeout_ms=None, internal=False):
         started = time.monotonic()
         try:
             if command == "system.run" and not self.executor.developer_enabled():
                 raise ValueError("system.run is disabled; enable trusted developer mode on the device")
-            validate(command, params, self.specs())
+            specs = self.specs()
+            if internal and command in INTERNAL and self.executor.developer_enabled():
+                specs = {**specs, **INTERNAL}
+            validate(command, params, specs)
             if timeout_ms is not None and (isinstance(timeout_ms, bool) or not isinstance(timeout_ms, (int, float)) or not math.isfinite(timeout_ms) or timeout_ms <= 0):
                 raise ValueError("timeout_ms must be positive")
             result = self._run(command, params, timeout_ms)
@@ -160,6 +216,12 @@ class Runtime:
         return result
 
     def _run(self, command, params, timeout_ms):
+        if command.startswith("commands."):
+            return self._commands(command, params)
+        if command in self._custom_admitted:
+            # Same rules as any caller: the target validates and applies local settings.
+            target, target_params = custom.expand(self._custom_admitted[command], params)
+            return self.run(target, target_params, timeout_ms, _internal=True)
         if command == "device.status":
             return ok({**self.state, "events": self.store.recent(), "commands": self.store.history()})
         if command == "device.capabilities":
@@ -225,7 +287,7 @@ class Runtime:
                 self._locks["cast"].release()
         if command == "media.cache":
             return ok(self.cache(params, timeout_ms))
-        if command in SPECS:
+        if command in SPECS or command in INTERNAL:
             return self.native_call(command, params)
         return self.executor.run(command, params, timeout_ms)
 

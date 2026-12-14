@@ -80,7 +80,27 @@ SPECS = {
 }
 
 
-def catalog(developer=False, drop_ins=None):
+# Run only on behalf of an Android custom command in developer mode; never offered to Muse.
+INTERNAL = {
+    "intent.send": spec("Developer mode: start an activity from an intent.",
+                        {"action": field("string", "Intent action.")},
+                        {"data": field("string", "URI."), "package": field("string", "Target package."),
+                         "extras": field("object", "String extras.")}),
+}
+
+SPECS.update({
+    "commands.list": spec("List the Android custom commands with their action and whether Muse can use each."),
+    "commands.put": spec("Create or replace an Android custom command. It appears after a short reconnect. "
+                         "Definition: {description, params: {name: {type: string|number|boolean, description, required}}, "
+                         "action: launch|url|scene|home|mqtt|speech|screen, args: {...} with {param} placeholders}.",
+                         {"name": field("string", "Command name: lowercase words joined by dots."),
+                          "definition": field("object", "The command definition.")}),
+    "commands.delete": spec("Delete an Android custom command. It disappears after a short reconnect.",
+                            {"name": field("string", "Command name.")}),
+})
+
+
+def catalog(developer=False):
     from androidtv.tv import TV_COMMAND_SPECS
     result = deepcopy({k: v for k, v in _BASE.items()
                        if k in ("system.run", "file.read", "file.write", "device.health")})
@@ -93,11 +113,6 @@ def catalog(developer=False, drop_ins=None):
     result["system.run"]["description"] = "TRUSTED DEVELOPER MODE ONLY: Android /system/bin/sh as app UID, with access to app credentials."
     if not developer:
         result.pop("system.run")
-    if developer and drop_ins:
-        # Upstream-format commands from commands.d. A built-in keeps its name.
-        for name, command in drop_ins.items():
-            if name not in result:
-                result[name] = deepcopy(command.spec)
     return result
 
 
