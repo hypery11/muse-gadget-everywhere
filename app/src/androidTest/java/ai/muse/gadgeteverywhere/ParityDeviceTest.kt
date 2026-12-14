@@ -621,6 +621,16 @@ class ParityDeviceTest {
         override fun onReceive(c: android.content.Context, i: Intent) { got.add(i.extras ?: android.os.Bundle()) }
     }
 
+    /** Runs [body], then [cleanup]. A cleanup failure after a failed body is attached to it as suppressed instead of replacing it. */
+    private fun <T> thenCleanUp(body: () -> T, cleanup: () -> Unit): T {
+        val result = try { body() } catch (primary: Throwable) {
+            try { cleanup() } catch (secondary: Throwable) { primary.addSuppressed(secondary) }
+            throw primary
+        }
+        cleanup()
+        return result
+    }
+
     /** A null [running] or [stub] keeps the real service check or the real sender. */
     private fun <T> withAutomation(enabled: Boolean, running: Boolean?, stub: ChatSender?, key: String = goodKey, body: (Replies) -> T): T {
         val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
@@ -630,7 +640,7 @@ class ParityDeviceTest {
         val old = ChatClient.sender; val oldRunning = ShareModel.serviceRunning
         val replies = Replies()
         var registered = false
-        try {
+        return thenCleanUp({
             AppSettings.write(context, merged.put(Automation.KEY_ENABLED, enabled).put(Automation.KEY_SECRET, key))
             if (stub != null) ChatClient.sender = stub
             if (running != null) ShareModel.serviceRunning = { running }
@@ -639,8 +649,8 @@ class ParityDeviceTest {
             if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(replies, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
             else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(replies, filter)
             registered = true
-            return body(replies)
-        } finally {
+            body(replies)
+        }) {
             val restored = prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
             ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
             SendToMuseReceiver.resetLimiter()
@@ -962,22 +972,24 @@ class ParityDeviceTest {
 
     @Test fun cloudImageIsSeen() {
         cloud(); connected()
+        // A new number each run: the chat already holds earlier runs, and a fixed number could be guessed.
+        val number = kotlin.random.Random.nextInt(100, 1000).toString()
         val bitmap = android.graphics.Bitmap.createBitmap(1200, 600, android.graphics.Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(bitmap).apply {
             drawColor(android.graphics.Color.WHITE)
-            drawText("MUSE 42", 600f, 380f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            drawText("MUSE $number", 600f, 380f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK; textSize = 220f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER
             })
         }
-        val png = java.io.File(context.cacheDir, "muse-42.png")
+        val png = java.io.File(context.cacheDir, "muse-number.png")
         png.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         // The same preparation as the Chat page's photo button.
         val (bytes, mime) = ImagePrep.forMuse(context, android.net.Uri.fromFile(png))
         val text = answer(ChatClient.sender.send("[gadget test] What number is in this image?", bytes, mime, null, 120))
-        record("image: ${bytes.size} bytes $mime, answer ${text.length} chars, 42=${text.contains("42")}")
-        assertTrue("the answer (${text.length} chars) has no 42", text.contains("42"))
+        record("image: ${bytes.size} bytes $mime, answer ${text.length} chars, number found=${text.contains(number)}")
+        assertTrue("the answer (${text.length} chars) has no $number", text.contains(number))
     }
 
     @Test fun cloudHistoryLoadsOrIsUnavailable() {
@@ -996,14 +1008,16 @@ class ParityDeviceTest {
 
     @Test fun cloudUploadSavesOrIsRefused() {
         cloud(); connected()
-        val result = ChatClient.sender.upload("gadget-test.txt", "[gadget test] upload check\n".toByteArray(), "text/plain")
+        // The same Python upload as the share screen's, with overwrite: every run saves the same file again.
+        val result = org.json.JSONObject(Python.getInstance().getModule("androidtv.chat").callAttr("upload_json",
+            "gadget-test.txt", "[gadget test] upload check\n".toByteArray(), "text/plain", true).toString())
         if (result.optBoolean("ok")) {
             record("upload: saved as ${result.optString("path")}")
             assertEquals("gadget-data/gadget-test.txt", result.optString("path"))
         } else {
             val status = result.optInt("status")
             record("upload: refused, HTTP $status")
-            assertTrue("upload was neither saved nor refused (HTTP $status): ${result.optString("error").take(160)}", status in 400..499)
+            assertTrue("upload was neither saved nor refused (HTTP $status): ${result.optString("error").take(160)}", status == 403 || status == 404)
         }
     }
 
@@ -1040,12 +1054,17 @@ class ParityDeviceTest {
             .put("params", org.json.JSONObject().put("text", org.json.JSONObject()
                 .put("type", "string").put("description", "The text to speak.").put("required", true)))
             .put("action", "speech").put("args", org.json.JSONObject().put("text", "{text}"))
-        var before = registeredAt()
-        try {
+        fun offered(): Boolean {
+            val commands = payload("device.capabilities").getJSONArray("commands")
+            return (0 until commands.length()).any { commands.getString(it) == name }
+        }
+        var put = false
+        thenCleanUp({
+            val before = registeredAt()
             payload("commands.put", org.json.JSONObject().put("name", name).put("definition", definition))
+            put = true
             reregistered(before)
-            val offered = payload("device.capabilities").getJSONArray("commands")
-            assertTrue("$name is not offered to Muse", (0 until offered.length()).any { offered.getString(it) == name })
+            assertTrue("$name is not offered to Muse", offered())
             val baseline = auditRows().maxOfOrNull { it.optLong("id") } ?: 0L
             val reply = java.util.concurrent.atomic.AtomicReference<org.json.JSONObject?>()
             val asking = Thread {
@@ -1064,11 +1083,17 @@ class ParityDeviceTest {
             record("custom command: $outcome after ${seconds}s; chat ok=${reply.get()?.optBoolean("ok")}")
             assertNotNull("Muse did not run $name within 120 s", row)
             assertTrue("$name failed on the device", succeeded(row!!))
-        } finally {
-            before = registeredAt()
-            val deleted = command("commands.delete", org.json.JSONObject().put("name", name)).optJSONObject("payload")?.optBoolean("deleted") == true
+        }) {
+            // The user's device must not keep the test command: once it was saved, its removal is part of the test.
+            val before = registeredAt()
+            val result = command("commands.delete", org.json.JSONObject().put("name", name))
+            val deleted = result.optJSONObject("payload")?.optBoolean("deleted") == true
             record("custom command: deleted=$deleted")
-            if (deleted) reregistered(before)
+            if (put) {
+                assertTrue("could not delete $name: ${result.optString("error").take(160)}", deleted)
+                reregistered(before)
+                assertFalse("$name is still offered to Muse", offered())
+            }
         }
     }
 

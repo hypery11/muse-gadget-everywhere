@@ -156,7 +156,8 @@ def _multipart(fields: dict, file_name: str, data: bytes, mime: str) -> tuple[by
     return bytes(out), f"multipart/form-data; boundary={boundary}"
 
 
-def upload(name: str, data: bytes, mime: str) -> dict:
+def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
+    """Save into gadget-data/. By default the Muse keeps an existing file; ``overwrite`` asks it to replace it."""
     if not data:
         return {"ok": False, "error": "the file is empty"}
     if len(data) > MAX_UPLOAD_BYTES:
@@ -164,7 +165,7 @@ def upload(name: str, data: bytes, mime: str) -> dict:
     safe = _safe_name(name)
     path = f"{UPLOAD_DIR}/{safe}"
     body, content_type = _multipart(
-        {"path": path, "overwrite": "false", "create_parent": "true"},
+        {"path": path, "overwrite": "true" if overwrite else "false", "create_parent": "true"},
         safe, data, mime or "application/octet-stream")
 
     async def call(session):
@@ -197,5 +198,5 @@ def history_json(limit: int = 20) -> str:
     return json.dumps(history(int(limit)))
 
 
-def upload_json(name: str, data: bytes, mime: str) -> str:
-    return json.dumps(upload(name, bytes(data), mime))
+def upload_json(name: str, data: bytes, mime: str, overwrite: bool = False) -> str:
+    return json.dumps(upload(name, bytes(data), mime, bool(overwrite)))

@@ -146,6 +146,16 @@ def test_upload_sanitizes_the_name(monkeypatch):
     assert out == {"ok": True, "path": "gadget-data/x.txt"}
 
 
+def test_upload_overwrites_only_when_asked(monkeypatch):
+    s = FakeSession({"ok": True, "status": 200, "response": {}})
+    patch_session(monkeypatch, s)
+    assert json.loads(chat.upload_json("a.txt", b"data", "text/plain")) == {"ok": True, "path": "gadget-data/a.txt"}
+    assert json.loads(chat.upload_json("a.txt", b"data", "text/plain", True))["ok"] is True
+    first, second = s.calls[0][2], s.calls[1][2]
+    assert b'name="overwrite"\r\n\r\nfalse\r\n' in first and b'name="overwrite"\r\n\r\ntrue' not in first
+    assert b'name="overwrite"\r\n\r\ntrue\r\n' in second and b'name="overwrite"\r\n\r\nfalse' not in second
+
+
 def test_upload_refuses_over_8_mib():
     assert chat.upload("a", b"x" * (8 * 1024 * 1024 + 1), "text/plain")["ok"] is False
 
