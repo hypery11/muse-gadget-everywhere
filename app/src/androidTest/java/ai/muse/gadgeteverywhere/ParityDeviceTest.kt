@@ -720,8 +720,81 @@ class ParityDeviceTest {
         val stub = ShareStub()
         withAutomation(true, true, stub) { r ->
             repeat(40) { broadcast("bad$it") }
-            repeat(40) { assertEquals("Wrong key", next(r).getString("error")) }
+            broadcast(goodKey)
+            val replies = mutableListOf<android.os.Bundle>()
+            while (replies.none { it.getBoolean("ok") }) replies.add(next(r))
+            Thread.sleep(2000)
+            while (true) replies.add(r.got.poll() ?: break)
+            // Rejection replies have their own small budget; the good key is still delivered.
+            val rejected = replies.filter { !it.getBoolean("ok") }
+            assertTrue(rejected.all { it.getString("error") == "Wrong key" })
+            assertEquals(10, rejected.size)
+            assertEquals(1, replies.count { it.getBoolean("ok") }); assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun automationRejectsAWrongKeyOfTheSameLength() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            for (k in listOf("fedcba9876543210fedcba9876543210", goodKey.dropLast(1) + "e")) {
+                assertEquals(goodKey.length, k.length)
+                broadcast(k); val b = next(r)
+                assertFalse(b.getBoolean("ok")); assertEquals("Wrong key", b.getString("error"))
+            }
+            assertEquals(0, stub.sends.get())
+        }
+    }
+
+    /**
+     * An app with no permissions aims a broadcast PendingIntent at this receiver and puts that same
+     * PendingIntent in its own reply extra. Each reply would deliver the request again, forever.
+     */
+    private fun selfReplyingCalls(mutability: Int): Int {
+        val request = Intent(Automation.ACTION).setClass(context, SendToMuseReceiver::class.java)
+            .putExtra("key", "wrong").putExtra("text", "[gadget test] loop")
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or mutability
+        val first = PendingIntent.getBroadcast(context, 4242, request, flags)
+        val loop = PendingIntent.getBroadcast(context, 4242, Intent(request).putExtra("reply", first), flags)
+        SendToMuseReceiver.resetLimiter(); SendToMuseReceiver.received.set(0)
+        try {
+            loop.send()
+            Thread.sleep(3000)
+            return SendToMuseReceiver.received.get()
+        } finally { loop.cancel(); Thread.sleep(500) }
+    }
+
+    @Test fun automationReplyCannotLoopBackIntoTheReceiver() {
+        val stub = ShareStub()
+        val mutable = if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        withAutomation(false, true, stub) { _ ->
+            for (mutability in listOf(mutable, PendingIntent.FLAG_IMMUTABLE)) {
+                val calls = selfReplyingCalls(mutability)
+                assertTrue("the receiver ran $calls times in 3 s (mutability $mutability)", calls in 1..11)
+            }
+            assertEquals(0, stub.sends.get())
+        }
+    }
+
+    @Test fun automationDropsARequestThatAlreadyCarriesAResult() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            broadcast(goodKey) { it.putExtra("ok", false) }
+            Thread.sleep(3000)
+            assertNull(r.got.poll()); assertEquals(0, stub.sends.get())
             broadcast(goodKey); assertTrue(next(r).getBoolean("ok")); assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun automationDoesNotFireImmutableReplies() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 31)
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val immutable = PendingIntent.getBroadcast(context, 77, Intent(replyAction).setPackage(context.packageName), flags)
+            for (k in listOf("wrong", goodKey)) broadcast(k, reply = immutable)
+            eventually { stub.sends.get() == 1 }
+            Thread.sleep(3000)
+            assertNull(r.got.poll())
         }
     }
 
