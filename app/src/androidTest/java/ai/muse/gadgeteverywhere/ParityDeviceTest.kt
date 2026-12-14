@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +63,12 @@ class ParityDeviceTest {
         // The Context overload delegates to the same rule.
         val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
         if (declared) assertTrue(Hardware.micAvailable(context))
+    }
+
+    /** Opt-in on a device known to have no usable microphone, like the Chromecast: -e expectNoMic true. */
+    @Test fun micIsAbsentWhereExpected() {
+        org.junit.Assume.assumeTrue("needs a device without a microphone", InstrumentationRegistry.getArguments().getString("expectNoMic") == "true")
+        assertFalse(Hardware.micAvailable(context))
     }
 
     /** Opt-in: set `settings put global http_proxy host:port` and pass -e expectProxy http://host:port. */
@@ -216,10 +223,12 @@ class ParityDeviceTest {
 
     /** Run alone (-e class ...#defaultSenderNeedsNoEarlierChatClientCall) it is the very first use of ChatClient in the process. */
     @Test fun defaultSenderNeedsNoEarlierChatClientCall() {
+        val idle = GadgetService.lastState == "stopped" || GadgetService.lastState == "error"
         val result = ChatClient.sender.history(20)
         assertNotEquals("UninitializedPropertyAccessException", result.optString("error"))
         assertTrue(result.has("ok"))
-        assertFalse(result.optBoolean("ok"))
+        // In a cloud run an earlier test may have connected the real service; then history can load.
+        if (idle) assertFalse(result.optBoolean("ok"))
     }
 
     @Test fun chatHistoryIsFetchedEachTimeThePageOpens() {
@@ -611,22 +620,31 @@ class ParityDeviceTest {
         override fun onReceive(c: android.content.Context, i: Intent) { got.add(i.extras ?: android.os.Bundle()) }
     }
 
-    private fun <T> withAutomation(enabled: Boolean, running: Boolean, stub: ChatSender, body: (Replies) -> T): T {
+    /** A null [running] or [stub] keeps the real service check or the real sender. */
+    private fun <T> withAutomation(enabled: Boolean, running: Boolean?, stub: ChatSender?, key: String = goodKey, body: (Replies) -> T): T {
         val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
         val oldSettings = prefs.getString("json", null)
-        AppSettings.write(context, org.json.JSONObject().put("automation_api", enabled).put("automation_key", goodKey))
+        // Only this test's keys change: a real device keeps its own settings, and gets the exact old JSON back.
+        val merged = try { org.json.JSONObject(oldSettings ?: "{}") } catch (_: org.json.JSONException) { org.json.JSONObject() }
         val old = ChatClient.sender; val oldRunning = ShareModel.serviceRunning
-        ChatClient.sender = stub; ShareModel.serviceRunning = { running }
-        SendToMuseReceiver.resetLimiter()
         val replies = Replies()
-        val filter = android.content.IntentFilter(replyAction)
-        if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(replies, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(replies, filter)
-        try { return body(replies) } finally {
-            context.unregisterReceiver(replies)
+        var registered = false
+        try {
+            AppSettings.write(context, merged.put(Automation.KEY_ENABLED, enabled).put(Automation.KEY_SECRET, key))
+            if (stub != null) ChatClient.sender = stub
+            if (running != null) ShareModel.serviceRunning = { running }
+            SendToMuseReceiver.resetLimiter()
+            val filter = android.content.IntentFilter(replyAction)
+            if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(replies, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(replies, filter)
+            registered = true
+            return body(replies)
+        } finally {
+            val restored = prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
             ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
             SendToMuseReceiver.resetLimiter()
-            prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
+            if (registered) context.unregisterReceiver(replies)
+            check(restored) { "could not restore the settings" }
         }
     }
 
@@ -755,6 +773,242 @@ class ParityDeviceTest {
             broadcast(goodKey) { it.putExtra("image_uri", sharedFile("ok.png", png).toString()) }
             assertTrue(next(r).getBoolean("ok"))
             assertEquals("image/jpeg", stub.mimes.last()); assertTrue(stub.imageSizes.last() > 0)
+        }
+    }
+
+    // ---- the real Muse: opt-in with -e cloud true on a paired device ----
+    // Every message starts with "[gadget test]". Logs (tag GadgetCloudTest) carry outcomes, sizes,
+    // statuses and key names only, never message or reply content.
+
+    private fun cloud() = org.junit.Assume.assumeTrue("cloud verification is opt-in (-e cloud true)",
+        InstrumentationRegistry.getArguments().getString("cloud") == "true")
+    private fun record(line: String) { android.util.Log.i(CLOUD_TAG, line) }
+    private fun command(name: String, params: org.json.JSONObject = org.json.JSONObject()) = org.json.JSONObject(
+        Python.getInstance().getModule("androidtv.service").callAttr("invoke", name, params.toString()).toString())
+    private fun payload(name: String, params: org.json.JSONObject = org.json.JSONObject()): org.json.JSONObject {
+        val result = command(name, params)
+        assertTrue("$name failed: ${result.optString("error").take(160)}", result.optBoolean("ok"))
+        return result.getJSONObject("payload")
+    }
+    /** The service's own connection state; reading it runs no command, so the audit log stays as Muse left it. */
+    private fun connection(): org.json.JSONObject? = DeviceBridge.current?.connection
+    private fun registeredAt() = connection()?.optLong("registered_at", 0L) ?: 0L
+    private fun reregistered(after: Long) = eventually(60000) { connection()?.optString("state") == "connected" && registeredAt() > after }
+
+    /** The real service, registered with the Muse. Started here when it isn't running (another test may stop it). */
+    private fun connected() {
+        Startup.ensurePython(context)
+        if (GadgetService.lastState == "stopped" || GadgetService.lastState == "error") {
+            instrumentation.runOnMainSync {
+                context.startActivity(Intent(context, ControlActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            eventually { GadgetApplication.visibleActivity.get() is ControlActivity }
+            instrumentation.runOnMainSync { GadgetService.start(context) }
+        }
+        eventually(90000) { connection()?.optString("state") == "connected" }
+    }
+
+    /** The answer's text; fails when the message wasn't accepted or no answer came. */
+    private fun answer(result: org.json.JSONObject): String {
+        assertTrue("send failed: ${result.optString("error").take(160)}", result.optBoolean("ok"))
+        assertFalse("no answer: ${result.optString("detail").take(160)}", result.isNull("reply"))
+        return result.getString("reply")
+    }
+
+    @Test fun cloudHistoryShape() {
+        cloud(); connected()
+        val builtins = Python.getInstance().getModule("builtins")
+        val scope = builtins.callAttr("dict")
+        builtins.callAttr("exec", HISTORY_SHAPE, scope)
+        val shape = org.json.JSONObject(requireNotNull(scope.callAttr("get", "history_shape")).call(20).toString())
+        record("history shape: $shape")
+        val status = shape.getInt("status")
+        assertTrue("history status $status", status in 200..299 || status == 403 || status == 404)
+    }
+
+    @Test fun cloudChatGetsAReply() {
+        cloud(); connected()
+        val started = SystemClock.elapsedRealtime()
+        val text = answer(ChatClient.sender.send("[gadget test] Reply with the single word: pong", null, null, null, 120))
+        val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+        record("chat: answered in ${seconds}s, ${text.length} chars, pong=${text.contains("pong", ignoreCase = true)}")
+        assertTrue("the answer (${text.length} chars) has no pong", text.contains("pong", ignoreCase = true))
+        assertTrue("answered after ${seconds}s", seconds <= 120)
+    }
+
+    @Test fun cloudImageIsSeen() {
+        cloud(); connected()
+        val bitmap = android.graphics.Bitmap.createBitmap(1200, 600, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply {
+            drawColor(android.graphics.Color.WHITE)
+            drawText("MUSE 42", 600f, 380f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK; textSize = 220f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER
+            })
+        }
+        val png = java.io.File(context.cacheDir, "muse-42.png")
+        png.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        // The same preparation as the Chat page's photo button.
+        val (bytes, mime) = ImagePrep.forMuse(context, android.net.Uri.fromFile(png))
+        val text = answer(ChatClient.sender.send("[gadget test] What number is in this image?", bytes, mime, null, 120))
+        record("image: ${bytes.size} bytes $mime, answer ${text.length} chars, 42=${text.contains("42")}")
+        assertTrue("the answer (${text.length} chars) has no 42", text.contains("42"))
+    }
+
+    @Test fun cloudHistoryLoadsOrIsUnavailable() {
+        cloud(); connected()
+        val history = ChatClient.sender.history(20)
+        if (history.optBoolean("ok")) {
+            val rows = history.getJSONArray("messages").length()
+            record("history: available, $rows rows")
+            assertTrue("history came back with no rows", rows >= 1)
+        } else {
+            val status = history.optInt("status")
+            record("history: unavailable, HTTP $status")
+            assertTrue("history failed (HTTP $status): ${history.optString("error").take(160)}", status == 403 || status == 404)
+        }
+    }
+
+    @Test fun cloudUploadSavesOrIsRefused() {
+        cloud(); connected()
+        val result = ChatClient.sender.upload("gadget-test.txt", "[gadget test] upload check\n".toByteArray(), "text/plain")
+        if (result.optBoolean("ok")) {
+            record("upload: saved as ${result.optString("path")}")
+            assertEquals("gadget-data/gadget-test.txt", result.optString("path"))
+        } else {
+            val status = result.optInt("status")
+            record("upload: refused, HTTP $status")
+            assertTrue("upload was neither saved nor refused (HTTP $status): ${result.optString("error").take(160)}", status in 400..499)
+        }
+    }
+
+    @Test fun cloudAutomationBroadcastDelivers() {
+        cloud(); connected()
+        // A fresh key: if the run dies before the settings come back, no known key is left switched on.
+        val key = Automation.newKey()
+        withAutomation(true, null, null, key) { r ->
+            broadcast(key, "[gadget test] Automation check. Reply with the single word: ok") { it.putExtra("wait_s", 120) }
+            val b = r.got.poll(150, java.util.concurrent.TimeUnit.SECONDS) ?: throw AssertionError("no reply within 150 s")
+            assertTrue("automation failed: ${b.getString("error")?.take(160)}", b.getBoolean("ok"))
+            val text = b.getString("reply") ?: ""
+            record("automation: ok, answer ${text.length} chars, ok=${text.contains("ok", ignoreCase = true)}")
+            assertTrue("the answer (${text.length} chars) has no ok", text.contains("ok", ignoreCase = true))
+        }
+    }
+
+    private fun auditRows(): List<org.json.JSONObject> {
+        val rows = payload("device.status").getJSONArray("commands")
+        return (0 until rows.length()).map { rows.getJSONObject(it) }
+    }
+    /** SQLite keeps the audit's ok as 1 or 0. */
+    private fun succeeded(row: org.json.JSONObject) = when (val ok = row.opt("ok")) {
+        is Boolean -> ok
+        is Number -> ok.toInt() == 1
+        else -> false
+    }
+
+    @Test fun cloudMuseRunsACustomCommand() {
+        cloud(); connected()
+        val name = "gadget.test.say"
+        val definition = org.json.JSONObject()
+            .put("description", "Speak the given text out loud on this TV. Used by the gadget test.")
+            .put("params", org.json.JSONObject().put("text", org.json.JSONObject()
+                .put("type", "string").put("description", "The text to speak.").put("required", true)))
+            .put("action", "speech").put("args", org.json.JSONObject().put("text", "{text}"))
+        var before = registeredAt()
+        try {
+            payload("commands.put", org.json.JSONObject().put("name", name).put("definition", definition))
+            reregistered(before)
+            val offered = payload("device.capabilities").getJSONArray("commands")
+            assertTrue("$name is not offered to Muse", (0 until offered.length()).any { offered.getString(it) == name })
+            val baseline = auditRows().maxOfOrNull { it.optLong("id") } ?: 0L
+            val reply = java.util.concurrent.atomic.AtomicReference<org.json.JSONObject?>()
+            val asking = Thread {
+                reply.set(ChatClient.sender.send("[gadget test] Please run the gadget command $name with text \"pong\".", null, null, null, 120))
+            }.apply { start() }
+            val started = SystemClock.elapsedRealtime()
+            var row: org.json.JSONObject? = null
+            // Slow polling: every device.status is itself audited, and the log shows the latest 30 rows.
+            while (row == null && SystemClock.elapsedRealtime() - started < 120000) {
+                row = auditRows().firstOrNull { it.optString("command") == name && it.optLong("id") > baseline }
+                if (row == null) Thread.sleep(2000)
+            }
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+            asking.join(150000)
+            val outcome = when { row == null -> "not run"; succeeded(row) -> "ran ok"; else -> "ran and failed" }
+            record("custom command: $outcome after ${seconds}s; chat ok=${reply.get()?.optBoolean("ok")}")
+            assertNotNull("Muse did not run $name within 120 s", row)
+            assertTrue("$name failed on the device", succeeded(row!!))
+        } finally {
+            before = registeredAt()
+            val deleted = command("commands.delete", org.json.JSONObject().put("name", name)).optJSONObject("payload")?.optBoolean("deleted") == true
+            record("custom command: deleted=$deleted")
+            if (deleted) reregistered(before)
+        }
+    }
+
+    @Test fun cloudDiagnoseIsAllOkWhenConnected() {
+        cloud(); connected()
+        val checks = payload("device.diagnose").getJSONArray("checks")
+        val status = (0 until checks.length()).map { checks.getJSONObject(it) }.associate { it.getString("name") to it.getString("status") }
+        record("diagnose: $status")
+        for (name in listOf("Pairing", "SDK token", "Service", "Network", "Root CAs")) assertEquals("$name in $status", "ok", status[name])
+    }
+
+    companion object {
+        private const val CLOUD_TAG = "GadgetCloudTest"
+
+        /** Key names and value types of the raw /chat/history reply; never values. Long or id-like keys are masked. */
+        private val HISTORY_SHAPE = """
+            import json
+            import re
+            from androidtv import service
+
+            def _key(k):
+                k = str(k)
+                return "<id>" if len(k) > 40 or re.fullmatch(r"[0-9a-fA-F-]{12,}", k) else k
+
+            def _shape(value, depth=0):
+                if isinstance(value, dict):
+                    if depth > 5:
+                        return "dict"
+                    return {_key(k): _shape(v, depth + 1) for k, v in value.items()}
+                if isinstance(value, list):
+                    return {"list_len": len(value), "first": _shape(value[0], depth + 1) if value else None}
+                return type(value).__name__
+
+            def _rows(response):
+                result = response.get("result") if isinstance(response, dict) else None
+                rows = result.get("chat_events") if isinstance(result, dict) else None
+                return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+            def history_shape(limit):
+                async def call(session):
+                    return await session.request("GET", "/chat/history?limit=%d" % int(limit),
+                                                 headers=session._http_headers())
+                reply = service.with_session(call, 30)
+                rows = _rows(reply.get("response"))
+                times = [r.get("occurred_at_ms") for r in rows if isinstance(r.get("occurred_at_ms"), int)]
+                order = None if len(times) < 2 else "oldest first" if times == sorted(times) else \
+                    "newest first" if times == sorted(times, reverse=True) else "mixed"
+                roles = {}
+                for r in rows:
+                    role = r.get("role") if isinstance(r.get("role"), str) else type(r.get("role")).__name__
+                    roles[role[:20]] = roles.get(role[:20], 0) + 1
+                return json.dumps({"status": reply.get("status", 0), "order": order, "roles": roles,
+                                   "shape": _shape(reply.get("response"))})
+        """.trimIndent()
+
+        /** A cloud run ends with a cooperative stop, so the runner never kills a live session in the middle of a write. */
+        @org.junit.AfterClass @JvmStatic fun stopTheRealService() {
+            if (InstrumentationRegistry.getArguments().getString("cloud") != "true" || !Python.isStarted()) return
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync { GadgetService.stop(instrumentation.targetContext) }
+            val service = Python.getInstance().getModule("androidtv.service")
+            fun running() = org.json.JSONObject(service.callAttr("invoke", "device.status", "{}").toString()).optBoolean("ok")
+            val deadline = SystemClock.elapsedRealtime() + 30000
+            while (running() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(500)
         }
     }
 }

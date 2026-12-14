@@ -154,3 +154,41 @@ def test_history_parses_the_documented_upstream_reply(monkeypatch):
     patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
     assert chat.history() == {"ok": True, "messages": [
         {"role": "user", "text": "hello"}, {"role": "assistant", "text": "hi there"}]}
+
+
+def _captured_row(role, text, seq, content=None, ready=True):
+    """One chat_events row in the shape a real Muse returned (key names and types; values are made up)."""
+    context = {"chat_id": "chat-1", "chat_kind": "main", "delivery_channel": "app", "device_id": "dev-1",
+               "event_kind": "message", "originating_channel": "app", "require_mention": False}
+    return {
+        "agent_id": None, "chat_context": context, "display_text": text, "display_text_ready": ready,
+        "display_text_updated_at_ms": 1000 + seq, "event_name": f"message.{role}", "message_id": f"m{seq}",
+        "occurred_at_ms": 1000 + seq, "parent_agent_id": "agent-1", "parent_message_id": None,
+        "payload": {
+            "chat_context": context, "chat_event_seq": seq,
+            "content": text if content is None else content, "display_text": text,
+            "display_text_ready": ready, "display_text_updated_at_ms": 1000 + seq, "is_thread": False,
+            "message_id": f"m{seq}",
+            "metadata": {"can_broadcast_share": False, "context_seq": seq, "message_kind": "text",
+                         "root_message_execution_id": "x-1", "started_at_ms": 1000 + seq},
+            "parent_agent_id": "agent-1", "reply_to_message_id": "", "role": role, "seq": seq,
+            "session_id": "s-1", "source": "app", "status": "done", "transcript_surface": "chat",
+            "visibility": "visible"},
+        "reaction_emoji": None, "reply_to_message_id": "", "resources": [], "role": role, "seq": seq,
+        "transcript_surface": "chat", "visibility": "visible",
+    }
+
+
+def test_history_parses_the_shape_a_real_muse_returned(monkeypatch):
+    # Captured from a real Muse through a paired Chromecast: oldest first, every row nests a payload.
+    reply = {"ok": True, "result": {"channel": "main", "has_more": True, "transcript_revision": 7,
+                                    "chat_events": [
+                                        _captured_row("user", "first question", 1),
+                                        _captured_row("assistant", "", 2, content="raw answer", ready=False),
+                                        _captured_row("assistant", "shown answer", 3, content="raw"),
+                                    ]}}
+    patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
+    assert chat.history() == {"ok": True, "messages": [
+        {"role": "user", "text": "first question"},
+        {"role": "assistant", "text": "raw answer"},
+        {"role": "assistant", "text": "shown answer"}]}
