@@ -78,6 +78,32 @@ class ParityDeviceTest {
         assertEquals(expected, ProxyEnv.current(context).first)
     }
 
+    /**
+     * Opt-in, with a live HTTP CONNECT proxy behind the global setting (as for the test above): the health
+     * screen names the proxy, and its network check reaches the Muse API through it. The proxy's own log
+     * shows the CONNECT; this test only sees the screen.
+     */
+    @Test fun healthCheckReachesMuseThroughTheProxy() {
+        val expected = InstrumentationRegistry.getArguments().getString("expectProxy")
+        org.junit.Assume.assumeTrue("needs a live proxy set from the shell", expected != null)
+        val shown = android.net.Uri.parse(expected).let { "${it.host}:${it.port}" }
+        instrumentation.runOnMainSync {
+            context.startActivity(Intent(context, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        eventually { GadgetApplication.visibleActivity.get() is ProbeActivity }
+        val activity = GadgetApplication.visibleActivity.get()!!
+        try {
+            var rows = emptyList<String>()
+            eventually(30000) {
+                instrumentation.runOnMainSync { rows = texts(activity.window.decorView) }
+                rows.any { it == "Network" } && rows.any { it.startsWith(context.getString(R.string.doctor_proxy_set, shown)) }
+            }
+            val network = rows.firstOrNull { it.contains("port 443") }
+            assertNotNull("no network check result in $rows", network)
+            assertTrue("network check: $network", network!!.contains("is reachable on port 443 through the proxy http://$shown"))
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
     @Test fun proxyExclusionsDropTheLeadingWildcard() {
         // Android writes *.example.com; no_proxy matches subdomains with .example.com.
         assertEquals(".example.com,localhost,10.0.0.1,*", ProxyEnv.noProxy(arrayOf("*.example.com", "localhost", "10.0.0.1", "*")))
@@ -1074,6 +1100,45 @@ class ParityDeviceTest {
         record("chat: answered in ${seconds}s, ${text.length} chars, pong=${text.contains("pong", ignoreCase = true)}")
         assertTrue("the answer (${text.length} chars) has no pong", text.contains("pong", ignoreCase = true))
         assertTrue("answered after ${seconds}s", seconds <= 120)
+    }
+
+    /** The share entry as a user meets it: a confirmation screen, nothing sent before Send, then Muse's reply on screen. */
+    @Test fun cloudShareShowsTheReplyAfterSend() {
+        cloud(); connected()
+        val message = "[gadget test] Reply with the single word: pong"
+        // The real sender and the real service check; this wrapper only counts the sends.
+        val real = ChatClient.sender
+        val sends = java.util.concurrent.atomic.AtomicInteger()
+        ChatClient.sender = object : ChatSender by real {
+            override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+                sends.incrementAndGet(); return real.send(text, image, mime, sessionId, waitS)
+            }
+        }
+        ShareModel.reset()
+        try {
+            launchShare(message).use { scenario ->
+                val activity = scenario.activity()
+                eventually { enabled(activity, "share_send") }
+                assertTrue("the text is not shown for confirmation", chatTexts(activity).contains(message))
+                Thread.sleep(2000)
+                assertEquals("sent before Send was pressed", 0, sends.get())
+                assertNull(state(activity).status)
+                val started = SystemClock.elapsedRealtime()
+                click(activity, "share_send")
+                eventually(125000) { !state(activity).busy && state(activity).status != null }
+                val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+                val status = state(activity).status ?: ""
+                record("share: done=${state(activity).done} in ${seconds}s, ${status.length} chars, pong=${status.contains("pong", ignoreCase = true)}")
+                assertEquals(1, sends.get())
+                assertTrue("the share failed (${status.length} chars)", state(activity).done && !state(activity).statusFailed)
+                assertTrue("the reply (${status.length} chars) has no pong", status.contains("pong", ignoreCase = true))
+                assertTrue("answered after ${seconds}s", seconds <= 120)
+                assertTrue("the reply is not on screen", chatTexts(activity).contains(status))
+            }
+        } finally {
+            ChatClient.sender = real
+            eventually { ShareModel.size() == 0 }; ShareModel.reset()
+        }
     }
 
     @Test fun cloudImageIsSeen() {
