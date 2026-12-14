@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import email.utils
 import json
-import os
 import re
 import time
 import urllib.error
@@ -27,8 +26,23 @@ def _check(name: str, status: str, detail: str, next_step: str = "") -> dict:
     return {"name": name, "status": status, "detail": detail, "next": next_step}
 
 
+# Upstream's hints name Linux commands and paths; these are the app's own.
+_NEXT = {
+    "Pairing": ("This checks the saved pairing, not whether Muse accepts it.",
+                "Unpair, then pair again from this app's Pair screen with the Muse phone app."),
+    "SDK token": ("This does not check expiry or revocation.",
+                  "Enter a fresh SDK token from gadgets.muse.ai in this app's settings."),
+    "Muse API TCP": ("TLS, token validity and the Muse connection are not tested.",
+                     "Check this device's network connection, date and time, and any proxy."),
+    "Root CAs": ("Keep the device's system software up to date.",
+                 "Check this device's date and time, and install the latest system update."),
+}
+
+
 def _from_upstream(result: dict) -> dict:
-    return _check(result["name"], _STATUS[result["status"]], result["detail"], result["hint"])
+    status = _STATUS[result["status"]]
+    ok_step, problem_step = _NEXT.get(result["name"], ("", "Check this device's network, date and time."))
+    return _check(result["name"], status, result["detail"], ok_step if status == "ok" else problem_step)
 
 
 def _tail(node_id: object) -> str:
@@ -164,12 +178,12 @@ def report(checks: list[dict], version: str) -> str:
     return _scrub("\n".join(lines), [])
 
 
-def diagnose_json(files_dir: str, android_json: str, state_json: str) -> str:
+def diagnose_json(files_dir: str, android_json: str, state_json: str,
+                  proxy: str = "", no_proxy: str = "") -> str:
     from androidtv.env import configure
     from musegadget import __version__
 
-    # Same process as the service: keep the proxy it started with.
-    configure(files_dir, proxy=os.environ.get("https_proxy", ""),
-              no_proxy=os.environ.get("no_proxy", ""))
+    # The caller passes the proxy the service uses; empty clears it.
+    configure(files_dir, proxy=proxy, no_proxy=no_proxy)
     checks = diagnose(json.loads(android_json or "[]"), json.loads(state_json or "{}"))
     return json.dumps({"checks": checks, "report": report(checks, __version__)})

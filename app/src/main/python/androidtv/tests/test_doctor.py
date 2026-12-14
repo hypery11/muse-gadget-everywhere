@@ -144,9 +144,50 @@ def test_configure_sets_and_clears_proxy(tmp_path, monkeypatch):
             os.environ.pop(name, None)
 
 
-def test_diagnose_json_keeps_the_running_proxy(files, offline, monkeypatch):
-    monkeypatch.setenv("https_proxy", "http://proxy.test:8080")
-    out = json.loads(doctor.diagnose_json(str(files), "[]", '{"state": "stopped"}'))
+def test_diagnose_json_uses_the_proxy_it_is_given(files, offline):
+    out = json.loads(doctor.diagnose_json(str(files), "[]", '{"state": "stopped"}',
+                                          "http://proxy.test:8080", "localhost"))
     assert os.environ["https_proxy"] == "http://proxy.test:8080"
+    assert os.environ["no_proxy"] == "localhost"
     assert out["checks"][0]["name"] == "Pairing"
     assert out["report"].startswith("Muse Gadget ")
+    doctor.diagnose_json(str(files), "[]", "{}")
+    assert not any(name in os.environ for name in PROXY_VARS)
+
+
+def test_upstream_next_steps_are_android_ones(files, offline, monkeypatch):
+    from musegadget import doctor as upstream
+    state_dir = str(files / "musegadget")
+    bad = lambda name: {"name": name, "status": "FAIL", "detail": "broken",
+                        "hint": f"Run sudo musegadget pair; bash install.sh; {state_dir}"}
+    monkeypatch.setattr(upstream, "check_pairing", lambda d: bad("Pairing"))
+    monkeypatch.setattr(upstream, "check_sdk_token", lambda d: bad("SDK token"))
+    monkeypatch.setattr(upstream, "check_network", lambda: bad("Muse API TCP"))
+    monkeypatch.setattr(upstream, "check_trust_store", lambda: bad("Root CAs"))
+    checks = doctor.diagnose([], {"state": "stopped"})
+    assert any(c["status"] == "fail" and c["next"] for c in checks)
+    for item in checks:
+        for text in (item["next"], item["detail"]):
+            assert "sudo" not in text and "install.sh" not in text
+            assert "musegadget " not in text and state_dir not in text
+    assert not any(c["next"] == "" and c["status"] != "ok" for c in checks)
+
+
+def test_upstream_checks_are_scrubbed_before_report(files, offline, monkeypatch):
+    from musegadget import doctor as upstream
+    node = "gadget-abcdef"   # upstream's format: letters, a dash, six hex digits
+    pair(files, node_id=node)
+    leak = f"token {SDK} node {node} ACCESS-CANARY"
+    row = lambda name: {"name": name, "status": "WARN", "detail": leak, "hint": leak}
+    monkeypatch.setattr(upstream, "check_pairing", lambda d: row("Pairing"))
+    monkeypatch.setattr(upstream, "check_sdk_token", lambda d: row("SDK token"))
+    checks = doctor.diagnose([], {"state": "connected"})
+    blob = json.dumps(checks) + doctor.report(checks, "1.0")
+    for secret in (SDK, node, "ACCESS-CANARY", "REFRESH-CANARY"):
+        assert secret not in json.dumps(checks)
+        assert secret not in blob
+
+
+def test_well_formed_pairing_passes(files, offline):
+    pair(files, node_id="gadget-abcdef")
+    assert doctor.diagnose([], {})[0]["status"] == "ok"
