@@ -27,6 +27,11 @@ object ProxyEnv {
         val proxy = info(context) ?: return "" to ""
         if (usesPac(context) || proxy.host.isNullOrEmpty()) return "" to ""
         val host = if (proxy.host.contains(':')) "[${proxy.host}]" else proxy.host
-        return "http://$host:${proxy.port}" to proxy.exclusionList.joinToString(",")
+        return "http://$host:${proxy.port}" to noProxy(proxy.exclusionList)
     }
+
+    /** Android's exclusion list as a no_proxy value: Android writes *.example.com where no_proxy wants .example.com. */
+    internal fun noProxy(exclusions: Array<String>?): String = exclusions.orEmpty()
+        .map { it.trim() }.filter { it.isNotEmpty() }
+        .joinToString(",") { if (it.length > 1 && it.startsWith("*")) it.substring(1) else it }
 }

@@ -69,7 +69,8 @@ object ChatModel {
     fun prepare(uri: Uri) {
         showImageNote(app.getString(R.string.chat_preparing))
         worker.execute {
-            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (e: Exception) { null to null }
+            // Throwable: an Error escaping an executor task would end the process.
+            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (_: Throwable) { null to null }
             main.post {
                 image = outcome.first
                 showImageNote(if (outcome.first != null) app.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)

@@ -91,8 +91,10 @@ INTERNAL = {
 SPECS.update({
     "commands.list": spec("List the Android custom commands with their action and whether Muse can use each."),
     "commands.put": spec("Create or replace an Android custom command. It appears after a short reconnect. "
-                         "Definition: {description, params: {name: {type: string|number|boolean, description, required}}, "
-                         "action: launch|url|scene|home|mqtt|speech|screen, args: {...} with {param} placeholders}.",
+                         "Definition: upstream drop-in shape with action and args instead of exec: {description, "
+                         "required: {name: {type, description}}, optional: {same}, timeout_ms (optional), "
+                         "action: launch|url|scene|home|mqtt|speech|screen, args: {...} with {name} placeholders; "
+                         "a missing optional one becomes empty text}.",
                          {"name": field("string", "Command name: lowercase words joined by dots."),
                           "definition": field("object", "The command definition.")}),
     "commands.delete": spec("Delete an Android custom command. It disappears after a short reconnect.",

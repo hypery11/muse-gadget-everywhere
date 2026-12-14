@@ -48,7 +48,7 @@
     <string name="notif_connected">Connected to your Muse</string>
     <string name="stop_service">Stop service</string>
     <string name="settings_title">Settings</string>
-    <string name="settings_help">Settings stay on this device. Saving stops the runtime; start it again to apply changes. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network.</string>
+    <string name="settings_help">Settings stay on this device. Saving stops the runtime; start it again to apply changes. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network. The network proxy comes from Android\'s network settings and is read when the service starts, so a proxy change takes effect after you stop and start the service.</string>
     <string name="ha_url">Home Assistant URL</string>
     <string name="ha_token">Home Assistant access token</string>
     <string name="ha_entities">Watch entity IDs (comma-separated; empty watches all)</string>
@@ -267,6 +267,7 @@
     <string name="doctor_proxy_set">Using the network proxy %1$s.</string>
     <string name="doctor_proxy_pac">This network uses a proxy script, which the app cannot follow.</string>
     <string name="doctor_proxy_pac_next">Use a manual proxy or no proxy on this network.</string>
+    <string name="doctor_proxy_restart">The service reads the proxy when it starts; after changing it, stop and start the service.</string>
     <string name="share_unsafe">This item can\'t be shared from here.</string>
     <string name="share_label">Muse</string>
     <string name="share_title_message">Send to Muse</string>
@@ -277,6 +278,7 @@
     <string name="share_open_app">Open the app</string>
     <string name="share_nothing">Nothing to share was found in this request.</string>
     <string name="share_too_large">This file is too large (8 MB max)</string>
+    <string name="share_text_too_long">This text is too long to send as a message (32 KB limit).</string>
     <string name="share_unreadable">Can\'t read this file</string>
     <string name="share_refused">Your Muse doesn\'t accept files from this device.</string>
     <string name="share_upload_failed">Couldn\'t save: %1$s</string>

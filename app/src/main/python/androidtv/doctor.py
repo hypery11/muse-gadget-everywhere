@@ -35,8 +35,9 @@ _NEXT = {
                   "Enter a fresh SDK token from gadgets.muse.ai in this app's settings."),
     "Muse API TCP": ("TLS, token validity and the Muse connection are not tested.",
                      "Check this device's network connection, date and time, and any proxy."),
-    "Root CAs": ("Keep the device's system software up to date.",
-                 "Check this device's date and time, and install the latest system update."),
+    # The CA list the service uses ships inside the app (SSL_CERT_FILE).
+    "Root CAs": ("The certificate list comes with this app; keep the app up to date.",
+                 "Check this device's date and time, and update this app to the latest version."),
 }
 
 
@@ -94,12 +95,28 @@ def check_pairing_android(directory: Path) -> dict:
     return result
 
 
+def _ago(seconds: int) -> str:
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''} ago"
+    return "less than a minute ago"
+
+
+def _last_registered(state) -> str:
+    at = state.get("registered_at") if isinstance(state, dict) else None
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or at <= 0:
+        return ""
+    return f" Last registered with Muse {_ago(max(0, int(time.time() - at)))}."
+
+
 def check_service(state: dict) -> dict:
     name = state.get("state") if isinstance(state, dict) else None
+    last = _last_registered(state)
     if name in ("connected", "running"):
-        return _check("Service", "ok", "The service is connected to Muse.")
+        return _check("Service", "ok", "The service is connected to Muse." + last)
     if name in ("connecting", "reconnecting", "starting"):
-        return _check("Service", "warn", f"The service is {name}.",
+        return _check("Service", "warn", f"The service is {name}.{last}",
                       "Wait a minute; if it stays this way, check the network below.")
     if name == "unpaired":
         return _check("Service", "fail", "The service has no pairing.",

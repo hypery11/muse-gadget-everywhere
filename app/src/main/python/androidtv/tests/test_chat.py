@@ -78,6 +78,41 @@ def test_send_maps_the_services_not_connected_error(short_cwd):
     t.join(5)
 
 
+def test_zero_wait_sends_without_waiting(short_cwd, monkeypatch):
+    # Upstream refuses "wait" below 1 second; without "wait" it sends and answers at once.
+    seen: list = []
+    t = fake_server({"ok": True}, seen)
+    assert chat.send("hi", wait_s=0) == {"ok": True}
+    t.join(5)
+    assert seen == [{"message": "hi"}]
+    timeouts = []
+    monkeypatch.setattr(chat, "_socket_request", lambda request, timeout: timeouts.append((request.get("wait"), timeout)) or {})
+    chat.send("hi", wait_s=0)
+    chat.send("hi", wait_s=-3)
+    chat.send("hi", wait_s=30)
+    assert timeouts == [(None, 15), (None, 15), (30, 45)]
+
+
+def test_an_empty_reply_means_not_connected(short_cwd):
+    # The service stopped mid-send: the socket closes without a line.
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind("s.sock")
+    srv.listen(1)
+
+    def run():
+        conn, _ = srv.accept()
+        buf = b""
+        while not buf.endswith(b"\n"):
+            buf += conn.recv(65536)
+        conn.close()
+        srv.close()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    assert chat.send("hi", wait_s=5) == {"ok": False, "error": "Not connected to Muse"}
+    t.join(5)
+
+
 def test_image_payload_rejects_large_and_unknown_types():
     with pytest.raises(ValueError):
         chat.image_payload(b"x" * (MAX_IMAGE_BYTES + 1), "image/png", "a.png")

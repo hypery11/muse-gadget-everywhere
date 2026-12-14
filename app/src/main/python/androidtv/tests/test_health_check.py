@@ -202,3 +202,25 @@ def test_service_states_map_consistently(state, status):
     result = doctor.check_service({"state": state})
     assert result["status"] == status
     assert (result["status"] == "ok") == (result["next"] == "")
+
+
+def test_service_row_shows_the_last_registration(files, offline):
+    now = int(time.time())
+    row = doctor.check_service({"state": "connected", "registered_at": now - 300})
+    assert row["status"] == "ok" and "Last registered with Muse 5 minutes ago." in row["detail"]
+    assert "Last registered" not in doctor.check_service({"state": "connected"})["detail"]
+    assert "2 hours ago" in doctor.check_service({"state": "reconnecting", "registered_at": now - 7200})["detail"]
+    assert "less than a minute ago" in doctor.check_service({"state": "connected", "registered_at": now})["detail"]
+    # The app passes the registration time it got from the service.
+    out = json.loads(doctor.diagnose_json(str(files), "[]", json.dumps({"state": "connected", "registered_at": now - 120})))
+    assert "Last registered with Muse 2 minutes ago." in by_name(out["checks"], "Service")["detail"]
+
+
+def test_root_ca_next_step_says_to_update_the_app(files, offline, monkeypatch):
+    from musegadget import doctor as upstream
+    # The CA list the service uses ships inside the app (SSL_CERT_FILE), not with the system.
+    for status in ("OK", "WARN", "FAIL"):
+        monkeypatch.setattr(upstream, "check_trust_store",
+                            lambda s=status: {"name": "Root CAs", "status": s, "detail": "d", "hint": "h"})
+        step = doctor.check_trust_store()["next"]
+        assert "app" in step and "system" not in step, (status, step)

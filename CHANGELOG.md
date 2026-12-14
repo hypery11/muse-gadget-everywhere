@@ -14,7 +14,6 @@
 - Add custom commands: drop-in files in the upstream format (developer mode), and
   Android custom commands that you or Muse can create and remove.
 - Use the proxy set in Android for connections to Muse.
-- Keep the TV on-screen keyboard closed when the share screen opens.
 
 Pairing, scenes and settings are kept. Voice calls, voice notes, the remote's
 microphone, the wake word and video calls are planned for the next test versions.

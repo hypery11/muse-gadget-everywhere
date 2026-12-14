@@ -7,6 +7,7 @@ Other apps and scripts can send things to your Muse through the Android share me
 Choose **Muse** in the Android share menu to send text, a photo or a file from another app.
 
 - Text and photos are sent as a chat message. A photo can carry a caption. Photos are shrunk to a JPEG with a long edge of 1600 px and at most 2 MiB first.
+- Shared text can be up to 32 KiB, and the screen shows all of it before you send. Longer text is refused on the same screen and nothing is sent; save it to a file and share the file instead.
 - Any other file is uploaded to your Muse's file storage, up to 8 MiB. Muse may refuse an upload; the screen says so.
 - Nothing is read or sent until you press the send button. The reply from Muse is shown on the same screen.
 - The service must be running. The screen works with a remote on a TV.
@@ -28,17 +29,19 @@ Extras:
 | `key` | Required. The automation key from Settings. |
 | `text` | Required. The message. |
 | `session_id` | Optional. Continue a specific chat session; the default is the main chat. |
-| `image_uri` | Optional. A `content://` image to send with the message. |
-| `wait_s` | Optional. How long to wait for Muse's answer, 0 to 120 seconds; default 60. |
+| `image_uri` | Optional. A `content://` image to send with the message. The provider must belong to another app (not this one), and the caller must let `ai.muse.gadgeteverywhere` read it: call `grantUriPermission("ai.muse.gadgeteverywhere", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)` first, or put the URI in the broadcast's `ClipData` and add `FLAG_GRANT_READ_URI_PERMISSION`. |
+| `wait_s` | Optional. How long to wait for Muse's answer, 0 to 120 seconds; default 60. With 0 the message is sent without waiting: the result has `ok` true and an empty `reply` once it is out. |
 | `reply` | Optional. A `PendingIntent` that receives the result. |
 
 To get the answer back, pass `reply` as a **broadcast** `PendingIntent`. On Android 12 (API 31) and later it must be created with `FLAG_MUTABLE` so the result can be added, and on Android 14 (API 34) and later it must be explicit (`setPackage` or a component). Only broadcast `PendingIntent`s are fired on Android 12 and later. The result carries `ok` (boolean) and either `reply` (Muse's answer) or `error` (a short reason). An empty `reply` with `ok` true can mean Muse sent no answer within `wait_s`.
 
 Things to know:
 
-- A broadcast has about 10 seconds before Android may stop the receiver. The app reads and shrinks `image_uri` inside that window, so the image must be readable and small enough to prepare in time; the wait for Muse's answer happens afterwards.
+- A broadcast has about 10 seconds before Android may stop the receiver. The app reads and shrinks `image_uri` inside that window, because read access granted through the broadcast's flags (`ClipData` with `FLAG_GRANT_READ_URI_PERMISSION`) can end as soon as the receiver finishes; a `grantUriPermission` grant lasts until you revoke it. So the image must be readable and small enough to prepare in time; the wait for Muse's answer happens afterwards.
 - At most 30 messages per minute are accepted once the key has checked out. Further messages get an error reply (if you passed `reply`) and are not sent.
-- A wrong key, or automation turned off, sends nothing; the reply says why only if a `reply` was given.
+- A wrong key, or automation turned off, sends nothing; the reply says why only if a `reply` was given. Android 10 and 11 (API 29 and 30) get no reply in these two cases.
+- Replies that refuse a message before it is accepted (automation off, wrong key, too many messages) are capped at 10 per minute; past that the message is still refused, silently.
+- A broadcast that already carries an `ok` extra is ignored: it is a result coming back, for example from a `reply` aimed at this receiver. On Android 12 and later an immutable `reply` is never fired, since it couldn't carry the result.
 - The key is stored in the app's private settings and shown in Settings. It is never written to logs, and neither are messages or replies.
 
 ## Custom commands (developer mode)
@@ -78,29 +81,41 @@ Android custom commands are small commands made from the things the app can alre
 
 The file name is the command name, for example `lamp.on.json` registers `lamp.on`. Names follow the same rules as above, and a name that matches a built-in command is skipped. Muse can create and remove them too, with `commands.put`, `commands.list` and `commands.delete`. Changes appear after a short reconnect, a second or two after the reply. If you edit the folder by hand, the change applies at the next registration: reconnect or restart the service.
 
+A file has the same shape as an upstream drop-in (above), with `action` and `args` in place of `exec`:
+
+| Key | Meaning |
+| --- | --- |
+| `description` | Required. What the command does; Muse reads it. |
+| `required`, `optional` | Optional. Parameters as in upstream: `{"name": {"type": ..., "description": ...}}`, exactly those two keys, with type `string`, `integer`, `number`, `boolean`, `object` or `array`. A name can't be in both. Parameter names are letters, digits and `_` (up to 32), so they work as placeholders. |
+| `timeout_ms` | Optional. 1 to 600000, default 30000, as for drop-ins: Muse waits this long plus 5 seconds for the result. The value is passed on to the target command, but the target's own limits apply; a scene, for example, runs to its end even after Muse has stopped waiting. |
+| `action` | Required. What to run, from the table below. |
+| `args` | The parameters of that command, with `{name}` placeholders. |
+
+Any other key is refused.
+
 Open a page, with a parameter filled in:
 
 ```json
 {
   "description": "Open a web page on the TV.",
-  "params": {"page": {"type": "string", "description": "Full http(s) address.", "required": true}},
+  "required": {"page": {"type": "string", "description": "Full http(s) address."}},
   "action": "url",
   "args": {"url": "{page}"}
 }
 ```
 
-Run a saved scene:
+Run a saved scene, with Muse waiting up to two minutes for it:
 
 ```json
 {
   "description": "Start the movie night scene.",
-  "params": {},
+  "timeout_ms": 120000,
   "action": "scene",
   "args": {"id": "movie-night"}
 }
 ```
 
-`{name}` in any text value of `args` is replaced with that parameter's value, inserted as plain text exactly as `str()` would print it: a number 3 becomes `3`, a boolean true becomes `True`, and nothing is URL-encoded. A placeholder that isn't declared in `params`, or a missing required parameter, is an error and nothing runs.
+`{name}` in any text value of `args` is replaced with that parameter's value, inserted as plain text exactly as `str()` would print it: a number 3 becomes `3`, a boolean true becomes `True`, and nothing is URL-encoded. A placeholder may only name a parameter declared in `required` or `optional`. A missing required parameter is an error and nothing runs; a missing optional parameter becomes empty text. If the filled-in command would exceed 128 KiB, nothing runs.
 
 | action | runs | `args` |
 | --- | --- | --- |
@@ -121,7 +136,7 @@ Files must be plain files (no symlinks), at most 64 KiB each, and at most 50 of 
 
 ## Security
 
-- Other apps can reach Muse only in two ways: the share menu, where you press send yourself, and the automation broadcast, which is off until you turn it on and needs the key every time. The key is compared in constant time and rate limited.
+- Other apps can reach Muse only in two ways: the share menu, where you press send yourself, and the automation broadcast, which is off until you turn it on and needs the key every time. The key is compared in constant time. Messages that pass the key check are rate limited to 30 per minute, and replies that refuse a message are capped at 10 per minute.
 - Anything an app sends goes to your Muse as if you had typed it, so treat the key like a password. Make a new key in Settings if it leaks.
 - Android custom commands only call things the app already does, with the same local checks as before. Home Assistant actions and MQTT publishing stay off until allowed. The `intent` action and the drop-in folder `commands.d` need trusted developer mode, which already allows running shell commands.
 - Because `file.write` can write into the workspace, a command from Muse in developer mode can add a drop-in command. It loads only at the next service start and is offered only while developer mode is on.

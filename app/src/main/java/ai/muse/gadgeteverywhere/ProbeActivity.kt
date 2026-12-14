@@ -96,7 +96,11 @@ class ProbeActivity : Activity() {
                 Startup.ensurePython(app)
                 val (proxy, noProxy) = ProxyEnv.current(app)
                 val android = Doctor.androidChecks(app).toString()
-                val state = JSONObject().put("state", GadgetService.lastState).toString()
+                val state = JSONObject().put("state", GadgetService.lastState).apply {
+                    // The running service's last registration with Muse, for the Service row.
+                    val registeredAt = DeviceBridge.current?.connection?.optLong("registered_at", 0L) ?: 0L
+                    if (registeredAt > 0) put("registered_at", registeredAt)
+                }.toString()
                 JSONObject(Python.getInstance().getModule("androidtv.doctor")
                     .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
             } catch (e: Exception) {

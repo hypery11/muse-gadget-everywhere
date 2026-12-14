@@ -78,6 +78,13 @@ class ParityDeviceTest {
         assertEquals(expected, ProxyEnv.current(context).first)
     }
 
+    @Test fun proxyExclusionsDropTheLeadingWildcard() {
+        // Android writes *.example.com; no_proxy matches subdomains with .example.com.
+        assertEquals(".example.com,localhost,10.0.0.1,*", ProxyEnv.noProxy(arrayOf("*.example.com", "localhost", "10.0.0.1", "*")))
+        assertEquals("", ProxyEnv.noProxy(emptyArray()))
+        assertEquals("", ProxyEnv.noProxy(null))
+    }
+
     private fun checkPrepared(result: Pair<ByteArray, String>) {
         val (bytes, mime) = result
         assertEquals("image/jpeg", mime)
@@ -334,6 +341,32 @@ class ParityDeviceTest {
             eventually { chatTexts(activity).contains("share reply") }
             assertEquals(1, stub.sends.get())
         }
+    }
+
+    /** Exactly 32 KiB of UTF-8, in two-byte characters, so a count of characters would not reach the limit. */
+    private val text32KiB = "[gadget test] ".let { it + "\u00e9".repeat((32 * 1024 - it.length) / 2) }
+
+    @Test fun shareTextOf32KiBIsShownInFullAndSent() {
+        assertEquals(32 * 1024, text32KiB.toByteArray(Charsets.UTF_8).size)
+        val stub = ShareStub()
+        withShare(stub, sendIntent("text/plain", text = text32KiB), true) { activity ->
+            eventually { chatView(activity, "share_send") != null }
+            // The preview is the only consent on this path: all of the text is on screen.
+            assertTrue(chatTexts(activity).any { it == text32KiB })
+            click(activity, "share_send")
+            eventually { stub.sends.get() == 1 }
+            assertEquals(listOf(text32KiB), stub.texts.toList())
+        }
+    }
+
+    @Test fun shareTextOver32KiBIsRefusedAndNothingIsSent() {
+        val stub = ShareStub()
+        withShare(stub, sendIntent("text/plain", text = text32KiB + "a"), true) { activity ->
+            eventually { chatTexts(activity).contains("This text is too long to send as a message (32 KB limit).") }
+            assertNull(chatView(activity, "share_send")); assertNull(chatView(activity, "share_save"))
+            Thread.sleep(1000)
+        }
+        assertEquals(0, stub.sends.get() + stub.uploads.get())
     }
 
     /** A content:// source owned by the test package (see TestFileProvider); the body is generated. */
@@ -1124,8 +1157,8 @@ class ParityDeviceTest {
         val name = "gadget.test.say"
         val definition = org.json.JSONObject()
             .put("description", "Speak the given text out loud on this TV. Used by the gadget test.")
-            .put("params", org.json.JSONObject().put("text", org.json.JSONObject()
-                .put("type", "string").put("description", "The text to speak.").put("required", true)))
+            .put("required", org.json.JSONObject().put("text", org.json.JSONObject()
+                .put("type", "string").put("description", "The text to speak.")))
             .put("action", "speech").put("args", org.json.JSONObject().put("text", "{text}"))
         fun offered(): Boolean {
             val commands = payload("device.capabilities").getJSONArray("commands")

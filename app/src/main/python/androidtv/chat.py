@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import socket
+import threading
 import uuid
 
 from musegadget import config
@@ -25,9 +26,30 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 UPLOAD_DIR = "gadget-data"
 _IMAGE_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
 
+# Sends waiting on the service right now. A reconnect would lose their reply, so
+# the runtime holds a command-list reconnect back while this is above zero.
+_in_flight = 0
+_in_flight_lock = threading.Lock()
+
+
+def in_flight() -> int:
+    with _in_flight_lock:
+        return _in_flight
+
 
 def _socket_request(request: dict, read_timeout: float) -> dict:
     """One JSON line to the service's local socket, one JSON line back."""
+    global _in_flight
+    with _in_flight_lock:
+        _in_flight += 1
+    try:
+        return _exchange(request, read_timeout)
+    finally:
+        with _in_flight_lock:
+            _in_flight -= 1
+
+
+def _exchange(request: dict, read_timeout: float) -> dict:
     try:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -46,6 +68,8 @@ def _socket_request(request: dict, read_timeout: float) -> dict:
     except socket.timeout:
         return {"ok": False, "error": "The Muse did not answer in time"}
     except OSError:  # no socket file, refused, reset
+        return {"ok": False, "error": NOT_CONNECTED}
+    if not buf:  # the service closed the socket without answering: it stopped
         return {"ok": False, "error": NOT_CONNECTED}
     try:
         reply = json.loads(buf)
@@ -74,13 +98,18 @@ def send(message: str, image: dict | None = None, session_id: str | None = None,
          wait_s: int = 120) -> dict:
     """Upstream's reply as is: ``"reply"`` is None when Muse gave no answer in time (then
     ``"detail"`` says why) and "" when it finished without text. Kotlin reads it with
-    ``ChatClient.replyText``, which turns both into ""."""
-    request: dict = {"message": message, "wait": wait_s}
+    ``ChatClient.replyText``, which turns both into "".
+
+    ``wait_s`` of 0 or less sends without waiting: upstream then answers as soon
+    as the message is out, with no ``"reply"``."""
+    request: dict = {"message": message}
+    if wait_s > 0:
+        request["wait"] = wait_s
     if image is not None:
         request["image"] = image
     if session_id:
         request["session_id"] = session_id
-    return _socket_request(request, wait_s + CONNECT_TIMEOUT_S)
+    return _socket_request(request, max(wait_s, 0) + CONNECT_TIMEOUT_S)
 
 
 def _history_rows(response) -> list:

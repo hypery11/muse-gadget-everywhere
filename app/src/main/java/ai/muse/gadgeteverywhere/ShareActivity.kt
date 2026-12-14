@@ -30,6 +30,8 @@ sealed class ShareContent {
 /** In-flight state outside the activities, one entry per share (keyed by its token), so a rotation never sends twice and shares never mix. */
 object ShareModel {
     const val MAX_FILE_BYTES = 8 * 1024 * 1024
+    /** Shared text up to this many UTF-8 bytes is shown in full and can be sent; longer text is refused. */
+    const val MAX_TEXT_BYTES = 32 * 1024
     /** Tests replace this; by default the service counts as running unless it is stopped or failed. */
     @Volatile var serviceRunning: () -> Boolean = { GadgetService.lastState != "stopped" && GadgetService.lastState != "error" }
 
@@ -76,7 +78,7 @@ object ShareModel {
         worker.execute {
             val prepared = try { ImagePrep.forMuse(app, uri) } catch (e: IllegalArgumentException) {
                 main.post { finish(entry, e.message ?: app.getString(R.string.chat_image_failed), true, false) }; return@execute
-            } catch (_: Exception) {
+            } catch (_: Throwable) {  // an Error escaping an executor task would end the process
                 main.post { finish(entry, app.getString(R.string.chat_image_failed), true, false) }; return@execute
             }
             main.post {
@@ -158,7 +160,8 @@ class ShareActivity : Activity() {
                 column.addView(body)
             }
             is ShareContent.Message -> {
-                body.text = item.text.take(2000); column.addView(titled(R.string.share_title_message)); column.addView(body)
+                // The preview is the only consent on this path, so all of the text is shown; the page scrolls.
+                body.text = item.text; column.addView(titled(R.string.share_title_message)); column.addView(body)
                 column.addView(captionField(R.string.share_caption_hint))
                 column.addView(mainButton(R.string.chat_send, "share_send") { send(item) })
             }
@@ -272,11 +275,15 @@ class ShareActivity : Activity() {
             val type = intent.type?.lowercase()?.substringBefore(';')?.trim() ?: return ShareContent.Invalid()
             val stream = streamOf(intent)
             val text = try { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() } catch (_: Exception) { null }
-            if (type == "text/plain" && !text.isNullOrBlank()) return ShareContent.Message(text)
-            if (stream == null) return if (type != "text/plain" && !type.startsWith("image/") && !text.isNullOrBlank()) ShareContent.Message(text) else ShareContent.Invalid()
+            if (type == "text/plain" && !text.isNullOrBlank()) return message(text)
+            if (stream == null) return if (type != "text/plain" && !type.startsWith("image/") && !text.isNullOrBlank()) message(text) else ShareContent.Invalid()
             if (!ContentSource.isSafe(ctx, stream)) return ShareContent.Invalid(R.string.share_unsafe)
             return if (type.startsWith("image/")) ShareContent.Photo(stream) else fileOf(stream, type, ctx)
         }
+
+        private fun message(text: String): ShareContent =
+            if (text.toByteArray(Charsets.UTF_8).size > ShareModel.MAX_TEXT_BYTES) ShareContent.Invalid(R.string.share_text_too_long)
+            else ShareContent.Message(text)
 
         private fun fileOf(uri: Uri, type: String, context: Context): ShareContent {
             var name: String? = null

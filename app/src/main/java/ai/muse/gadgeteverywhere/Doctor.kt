@@ -74,7 +74,7 @@ object Doctor {
     private fun proxy(context: Context): JSONObject {
         if (ProxyEnv.usesPac(context)) return item(context, R.string.doctor_proxy, "warn", R.string.doctor_proxy_pac, R.string.doctor_proxy_pac_next)
         val (url, _) = ProxyEnv.current(context)
-        return if (url.isEmpty()) item(context, R.string.doctor_proxy, "ok", R.string.doctor_proxy_none)
-        else item(context, R.string.doctor_proxy, "ok", R.string.doctor_proxy_set, null, android.net.Uri.parse(url).let { "${it.host}:${it.port}" })
+        return if (url.isEmpty()) item(context, R.string.doctor_proxy, "ok", R.string.doctor_proxy_none, R.string.doctor_proxy_restart)
+        else item(context, R.string.doctor_proxy, "ok", R.string.doctor_proxy_set, R.string.doctor_proxy_restart, android.net.Uri.parse(url).let { "${it.host}:${it.port}" })
     }
 }

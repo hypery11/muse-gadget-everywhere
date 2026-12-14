@@ -83,7 +83,7 @@ The Chromecast used for testing reports a microphone that records nothing, so vo
 
 ## What is verified?
 
-Real hardware testing centers on **Chromecast with Google TV (Android 12, 32-bit userspace)**. The native runtime was also tested on Android API 24 and 35 emulators, including a 16 KiB ARM64 image. This is not a claim that every Android device has been tested.
+Real hardware testing centers on **Chromecast with Google TV (Android 14, 32-bit userspace)**. The native runtime was also tested on Android API 24 and 35 emulators, including a 16 KiB ARM64 image. This is not a claim that every Android device has been tested.
 
 - Chromecast: BLE pairing, Muse cloud commands, Cast playback/pause/resume/stop, TTS, display cards and reboot reconnection.
 - Device/emulator regression: native media, OCR/barcodes, local scenes, lifecycle and UI navigation.

@@ -59,6 +59,20 @@ def test_a_drop_in_named_like_a_built_in_keeps_the_built_in(tmp_path, caplog):
         runtime.close()
 
 
+def test_a_drop_in_named_like_an_internal_command_is_not_offered(tmp_path, caplog):
+    runtime = make(tmp_path, {"intent.send": {**PUMP, "required": {}}}, developer=True)
+    try:
+        with caplog.at_level(logging.WARNING):
+            specs = runtime.specs()
+        assert "intent.send" not in specs and "intent.send" not in runtime.executor.drop_ins
+        assert "intent.send" in caplog.text
+        # Muse can't reach the internal command through the drop-in's name.
+        assert not runtime.run("intent.send", {})["ok"]
+        assert runtime.native.calls == []
+    finally:
+        runtime.close()
+
+
 def test_drop_ins_that_do_not_fit_the_registration_are_left_out(tmp_path, caplog):
     big = {"description": "x" * 20000, "exec": ["/bin/cat"]}
     runtime = make(tmp_path, {f"big.cmd{i:03d}": big for i in range(60)}, developer=True)
@@ -85,6 +99,7 @@ def test_drop_ins_that_do_not_fit_the_registration_are_left_out(tmp_path, caplog
 
 # ---- Android custom commands (android-commands.d) ----
 import os
+import socket
 import threading
 
 import pytest
@@ -92,7 +107,7 @@ import pytest
 from androidtv import custom
 from androidtv.commands import catalog
 
-URL_DEF = {"description": "Open a page.", "params": {"u": {"type": "string", "description": "URL.", "required": True}},
+URL_DEF = {"description": "Open a page.", "required": {"u": {"type": "string", "description": "URL."}},
            "action": "url", "args": {"url": "{u}"}}
 
 
@@ -124,7 +139,7 @@ def test_android_command_runs_through_the_target_rules(tmp_path):
 
 
 def test_expand_substitutes_everywhere_and_maps_actions():
-    d = {"description": "x", "params": {"a": {"type": "string", "description": "d", "required": True}},
+    d = {"description": "x", "required": {"a": {"type": "string", "description": "d"}},
          "action": "mqtt", "args": {"topic": "t/{a}", "payload": ["{a}", {"k": "{a}"}], "n": 3}}
     assert custom.expand(d, {"a": "v"}) == ("mqtt.publish", {"topic": "t/v", "payload": ["v", {"k": "v"}], "n": 3})
     assert custom.expand({**d, "action": "launch", "args": {"package": "{a}"}}, {"a": "p"}) == ("tv.launch", {"target": "p"})
@@ -138,7 +153,7 @@ def test_expand_substitutes_everywhere_and_maps_actions():
 
 
 def test_scene_action_reaches_automation_run(tmp_path):
-    scene = {"description": "Movie.", "params": {}, "action": "scene", "args": {"id": "movie"}}
+    scene = {"description": "Movie.", "action": "scene", "args": {"id": "movie"}}
     runtime, _ = android(tmp_path, {"movie.night": scene})
     try:
         assert runtime.run("automation.put", {"id": "movie", "actions": [{"command": "screen.clear"}]})["ok"]
@@ -149,7 +164,7 @@ def test_scene_action_reaches_automation_run(tmp_path):
 
 
 def test_intent_actions_need_developer_mode(tmp_path):
-    intent = {"description": "Send.", "params": {}, "action": "intent", "args": {"action": "android.intent.action.VIEW"}}
+    intent = {"description": "Send.", "action": "intent", "args": {"action": "android.intent.action.VIEW"}}
     runtime, directory = android(tmp_path, {"send.it": intent})
     try:
         assert "send.it" not in runtime.specs()
@@ -259,10 +274,11 @@ def test_custom_commands_respect_the_registration_budget(tmp_path):
 
 WRONG_TYPES = [
     {**URL_DEF, "action": ["url"]}, {**URL_DEF, "action": {"a": 1}}, {**URL_DEF, "action": 5},
-    {**URL_DEF, "description": ["x"]}, {**URL_DEF, "params": []}, {**URL_DEF, "params": {"u": "string"}},
-    {**URL_DEF, "params": {"u": {"type": ["string"], "description": "d"}}},
-    {**URL_DEF, "params": {"u": {"type": "string", "description": 3}}},
-    {**URL_DEF, "params": {"u": {"type": "string", "required": "yes"}}},
+    {**URL_DEF, "description": ["x"]}, {**URL_DEF, "required": []}, {**URL_DEF, "required": {"u": "string"}},
+    {**URL_DEF, "required": {"u": {"type": ["string"], "description": "d"}}},
+    {**URL_DEF, "required": {"u": {"type": "string", "description": 3}}},
+    {**URL_DEF, "optional": {"v": {"type": "text", "description": "d"}}},
+    {**URL_DEF, "timeout_ms": "5000"}, {**URL_DEF, "timeout_ms": True}, {**URL_DEF, "timeout_ms": 2.5},
     {**URL_DEF, "args": []}, {**URL_DEF, "args": {"url": ["{u}"]}},
 ]
 
@@ -295,7 +311,7 @@ def test_commands_prefix_is_exact_and_reserved(tmp_path):
 
 
 def test_intent_send_name_is_reserved_and_intent_still_reaches_native(tmp_path):
-    intent = {"description": "Send.", "params": {}, "action": "intent", "args": {"action": "android.intent.action.VIEW"}}
+    intent = {"description": "Send.", "action": "intent", "args": {"action": "android.intent.action.VIEW"}}
     shadow = {**URL_DEF}
     runtime, directory = android(tmp_path, {"send.it": intent, "intent.send": shadow}, developer=True)
     try:
@@ -304,4 +320,267 @@ def test_intent_send_name_is_reserved_and_intent_still_reaches_native(tmp_path):
         assert runtime.run("send.it", {})["ok"]
         assert runtime.native.calls == [("intent.send", {"action": "android.intent.action.VIEW"})]
     finally:
+        runtime.close()
+
+
+# ---- the definition shape: upstream's drop-in format, with action and args instead of exec ----
+from musegadget.commands import DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, PARAM_TYPES, TIMEOUT_GRACE_MS
+
+
+def test_definitions_use_the_upstream_drop_in_shape():
+    every_type = {f"p_{kind}": {"type": kind, "description": kind} for kind in PARAM_TYPES}
+    full = {"description": "All types.", "required": {"u": {"type": "string", "description": "URL."}},
+            "optional": every_type, "timeout_ms": MAX_TIMEOUT_MS, "action": "url", "args": {"url": "{u}"}}
+    assert custom.validate(full, False) is full
+    assert custom.command_spec(full) == {"description": "All types.", "required": full["required"],
+                                         "optional": every_type, "timeout_ms": MAX_TIMEOUT_MS + TIMEOUT_GRACE_MS}
+    # Like a drop-in: no params and no timeout_ms are fine, and the default timeout is upstream's.
+    bare = {"description": "Bare.", "action": "scene", "args": {"id": "x"}}
+    assert custom.command_spec(custom.validate(bare, False)) == {
+        "description": "Bare.", "required": {}, "optional": {}, "timeout_ms": DEFAULT_TIMEOUT_MS + TIMEOUT_GRACE_MS}
+
+
+@pytest.mark.parametrize("bad", [
+    # The earlier "params" shape and upstream's own "exec" are not part of this format.
+    {"description": "x", "params": {"u": {"type": "string", "description": "d", "required": True}},
+     "action": "url", "args": {"url": "{u}"}},
+    {**URL_DEF, "exec": ["/system/bin/sh"]},
+    {**URL_DEF, "extra": 1},
+    # Parameters are exactly {"type", "description"}, as in upstream.
+    {**URL_DEF, "required": {"u": {"type": "string"}}},
+    {**URL_DEF, "required": {"u": {"type": "string", "description": "d", "required": True}}},
+    # A name can't be both required and optional.
+    {**URL_DEF, "optional": {"u": {"type": "string", "description": "d"}}},
+    # Upstream's timeout bounds.
+    {**URL_DEF, "timeout_ms": 0}, {**URL_DEF, "timeout_ms": MAX_TIMEOUT_MS + 1},
+    # Placeholders name declared parameters only.
+    {**URL_DEF, "args": {"url": "{nope}"}},
+    {"description": "  ", "action": "scene", "args": {"id": "x"}},
+])
+def test_definitions_outside_the_shape_are_refused(bad):
+    with pytest.raises(custom.InvalidDefinition):
+        custom.validate(bad, True)
+
+
+def test_a_missing_optional_parameter_becomes_empty_text():
+    d = {"description": "Say.", "required": {"a": {"type": "string", "description": "d"}},
+         "optional": {"b": {"type": "integer", "description": "d"}},
+         "action": "speech", "args": {"text": "{a}-{b}"}}
+    assert custom.expand(d, {"a": "x"}) == ("speech.say", {"text": "x-"})
+    assert custom.expand(d, {"a": "x", "b": 3}) == ("speech.say", {"text": "x-3"})
+    with pytest.raises(ValueError):
+        custom.expand(d, {"b": 3})
+
+
+def test_timeout_is_registered_like_a_drop_in_and_passed_to_the_target(tmp_path, monkeypatch):
+    say = {"description": "Say.", "required": {"t": {"type": "string", "description": "d"}},
+           "timeout_ms": 45000, "action": "speech", "args": {"text": "{t}"}}
+    runtime, _ = android(tmp_path, {"say.it": say, "say.default": {**say, "timeout_ms": DEFAULT_TIMEOUT_MS}})
+    seen = []
+    execute = runtime._execute
+    monkeypatch.setattr(runtime, "_execute", lambda c, p, t=None, i=False: seen.append((c, t, i)) or execute(c, p, t, i))
+    try:
+        specs = runtime.specs()
+        assert specs["say.it"]["timeout_ms"] == 45000 + TIMEOUT_GRACE_MS
+        assert specs["say.default"]["timeout_ms"] == DEFAULT_TIMEOUT_MS + TIMEOUT_GRACE_MS
+        assert runtime.run("say.it", {"t": "hi"})["ok"]
+        assert seen == [("say.it", None, False), ("speech.say", 45000, True)]
+        assert runtime.native.calls == [("speech.say", {"text": "hi"})]
+        # Muse sees the shape it must send.
+        put = specs["commands.put"]["description"]
+        assert "required" in put and "optional" in put and "timeout_ms" in put and "params" not in put
+    finally:
+        runtime.close()
+
+
+def test_expand_stops_once_the_output_passes_128_kib():
+    d = {"description": "Say.", "required": {"a": {"type": "string", "description": "d"}},
+         "action": "speech", "args": {"text": "{a}" * 100}}
+    assert custom.expand(d, {"a": "x" * 1300})[1]["text"] == "x" * 130000
+    with pytest.raises(ValueError, match="128 KiB"):
+        custom.expand(d, {"a": "x" * 1400})
+    many = {**d, "args": {"parts": ["{a}"] * 100}}
+    with pytest.raises(ValueError, match="128 KiB"):
+        custom.expand(many, {"a": "x" * 1400})
+
+
+def test_the_internal_flag_is_keyword_only(tmp_path):
+    runtime, _ = android(tmp_path, developer=True)
+    try:
+        with pytest.raises(TypeError):
+            runtime.run("intent.send", {"action": "x"}, None, True)
+        assert runtime.native.calls == []
+    finally:
+        runtime.close()
+
+
+# ---- substituted values still meet the target's own rules and local settings ----
+
+def test_a_home_command_is_refused_while_home_assistant_actions_are_off(tmp_path, monkeypatch):
+    lamp = {"description": "Lamp.", "required": {"room": {"type": "string", "description": "d"}},
+            "action": "home", "args": {"domain": "light", "service": "turn_on", "entity_id": "light.{room}"}}
+    runtime, _ = android(tmp_path, {"lamp.on": lamp}, ha_url="http://127.0.0.1:9", ha_token="t", ha_actions=False)
+    requests = []
+    monkeypatch.setattr(runtime.home, "request", lambda *a, **k: requests.append(a))
+    try:
+        refused = runtime.run("lamp.on", {"room": "kitchen"})
+        assert not refused["ok"] and "enable Home Assistant actions" in refused["error"]
+        assert requests == [] and runtime.native.calls == []
+    finally:
+        runtime.close()
+    runtime, _ = android(tmp_path, {"lamp.on": lamp}, ha_url="http://127.0.0.1:9", ha_token="t", ha_actions=True)
+    monkeypatch.setattr(runtime.home, "request", lambda *a, **k: requests.append(a))
+    try:
+        # Allowed actions, but the substituted value breaks home.call's entity rule.
+        refused = runtime.run("lamp.on", {"room": "*"})
+        assert not refused["ok"] and "explicit entity IDs" in refused["error"]
+        assert requests == [] and runtime.native.calls == []
+    finally:
+        runtime.close()
+
+
+def test_an_mqtt_command_is_refused_while_publishing_is_off_or_outside_the_prefix(tmp_path, monkeypatch):
+    note = {"description": "Note.", "required": {"room": {"type": "string", "description": "d"}},
+            "action": "mqtt", "args": {"topic": "muse/{room}", "payload": "on"}}
+    runtime, _ = android(tmp_path, {"note.room": note}, mqtt_host="127.0.0.1", mqtt_publish=False)
+    try:
+        refused = runtime.run("note.room", {"room": "kitchen"})
+        assert not refused["ok"] and "enable MQTT publishing" in refused["error"]
+        assert runtime.native.calls == [] and runtime.mqtt.client is None
+    finally:
+        runtime.close()
+    runtime, directory = android(tmp_path, {"note.room": note}, mqtt_host="127.0.0.1", mqtt_publish=True, mqtt_prefix="muse")
+    try:
+        for room in ("#", "a/+"):
+            refused = runtime.run("note.room", {"room": room})
+            assert not refused["ok"] and "beneath the configured prefix" in refused["error"], room
+        outside = {**note, "args": {"topic": "{room}/x", "payload": "on"}}
+        (directory / "note.out.json").write_text(json.dumps(outside))
+        runtime._reload_custom()
+        refused = runtime.run("note.out", {"room": "other"})
+        assert not refused["ok"] and "beneath the configured prefix" in refused["error"]
+        assert runtime.native.calls == [] and runtime.mqtt.client is None
+    finally:
+        runtime.close()
+
+
+# ---- reconnect after a command change: one timer, held back while a reply is pending ----
+from androidtv import chat
+
+
+class FakeTimer:
+    def __init__(self, delay, fn):
+        self.delay, self.fn = delay, fn
+        self.daemon = self.started = self.cancelled = self.fired = False
+
+    def start(self):
+        self.started = True
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class Timers:
+    """Stands in for threading.Timer: nothing runs until the test fires it."""
+
+    def __init__(self):
+        self.made = []
+
+    def __call__(self, delay, fn):
+        timer = FakeTimer(delay, fn)
+        self.made.append(timer)
+        return timer
+
+    def live(self):
+        return [t for t in self.made if t.started and not t.cancelled and not t.fired]
+
+    def fire(self):
+        live = self.live()
+        assert len(live) == 1, live
+        live[0].fired = True
+        live[0].fn()
+
+
+def controlled(tmp_path, monkeypatch, now=None):
+    runtime, directory = android(tmp_path)
+    runtime.reconnect_delay = 1.5
+    timers, reconnects = Timers(), []
+    runtime._new_timer = timers
+    if now is not None:
+        runtime._now = lambda: now[0]
+    monkeypatch.setattr("androidtv.service.reconnect", lambda: reconnects.append(1) or True)
+    return runtime, directory, timers, reconnects
+
+
+def test_a_burst_of_changes_reconnects_once(tmp_path, monkeypatch):
+    runtime, _, timers, reconnects = controlled(tmp_path, monkeypatch)
+    try:
+        assert runtime.run("commands.put", {"name": "a.one", "definition": URL_DEF})["ok"]
+        assert runtime.run("commands.put", {"name": "b.two", "definition": URL_DEF})["ok"]
+        assert runtime.run("commands.delete", {"name": "a.one"})["ok"]
+        assert len(timers.live()) == 1 and timers.live()[0].delay == 1.5
+        assert reconnects == []
+        timers.fire()
+        assert reconnects == [1] and timers.live() == []
+    finally:
+        runtime.close()
+
+
+def test_reconnect_waits_for_a_chat_send_in_flight(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # AF_UNIX paths are short on macOS
+    monkeypatch.setenv("MUSEGADGET_SOCKET", "s.sock")
+    runtime, _, timers, reconnects = controlled(tmp_path, monkeypatch)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind("s.sock")
+    srv.listen(1)
+    accepted, release, results = threading.Event(), threading.Event(), []
+
+    def serve():
+        conn, _ = srv.accept()
+        buf = b""
+        while not buf.endswith(b"\n"):
+            buf += conn.recv(65536)
+        accepted.set()
+        release.wait(10)
+        conn.sendall(b'{"ok": true, "reply": "made it"}\n')
+        conn.close()
+        srv.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    sender = threading.Thread(target=lambda: results.append(chat.send("make a command", wait_s=60)), daemon=True)
+    try:
+        sender.start()
+        assert accepted.wait(5)
+        assert runtime.run("commands.put", {"name": "a.one", "definition": URL_DEF})["ok"]
+        timers.fire()
+        timers.fire()
+        assert reconnects == [] and len(timers.live()) == 1  # held back, not dropped
+        release.set()
+        sender.join(5)
+        assert results == [{"ok": True, "reply": "made it"}] and chat.in_flight() == 0
+        timers.fire()
+        assert reconnects == [1] and timers.live() == []
+    finally:
+        release.set()
+        runtime.close()
+
+
+def test_reconnect_gives_up_waiting_after_130_seconds(tmp_path, monkeypatch):
+    now = [1000.0]
+    runtime, _, timers, reconnects = controlled(tmp_path, monkeypatch, now)
+    held = False
+    try:
+        assert runtime.run("commands.put", {"name": "a.one", "definition": URL_DEF})["ok"]
+        with runtime._lifecycle:
+            runtime._active_commands += 1  # a command that never finishes
+            held = True
+        while not reconnects and now[0] < 1300:
+            now[0] += 1.5
+            timers.fire()
+        assert reconnects == [1] and timers.live() == []
+        assert 1130 <= now[0] < 1131.5
+    finally:
+        if held:
+            with runtime._lifecycle:
+                runtime._active_commands -= 1
         runtime.close()

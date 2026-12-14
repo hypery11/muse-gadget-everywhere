@@ -11,12 +11,17 @@ import logging
 from pathlib import Path
 
 from musegadget.executor import error, ok
-from androidtv import custom
+from androidtv import chat, custom
 from androidtv.commands import INTERNAL, SPECS, catalog, validate
 from androidtv.events import EventStore
 from androidtv.integrations import HomeAssistant, MediaRedirect, Mqtt, http_url
 
 log = logging.getLogger(__name__)
+
+# A reconnect after a command change waits for running commands and chat sends,
+# so their replies aren't lost, but no longer than this after the first change:
+# a chat send waits at most 120 seconds for Muse's answer.
+RECONNECT_DEFER_S = 130
 
 
 class Runtime:
@@ -32,6 +37,9 @@ class Runtime:
         self._device, self._noted = {}, set()
         self.custom_dir = Path(self.executor.workspace.root) / "android-commands.d"
         self.reconnect_delay = 1.5
+        self._reconnect_lock = threading.Lock()
+        self._reconnect_timer, self._reconnect_deadline = None, 0.0
+        self._new_timer, self._now = threading.Timer, time.monotonic
         self._custom, self._custom_admitted, self._custom_key, self._reserved = {}, {}, None, set()
         self.state = {"state": "starting"}
         self._locks = {"cast": threading.Lock(), "automation": threading.RLock(), "download": threading.Lock()}
@@ -70,7 +78,7 @@ class Runtime:
 
         admitted = {}
         for name, command in sorted(self.executor._drop_ins.items()) if developer else ():
-            if name in specs:
+            if name in specs or name in INTERNAL:
                 self._note_once(name, "collides with a built-in command; keeping the built-in")
                 continue
             specs[name] = command.spec
@@ -101,16 +109,42 @@ class Runtime:
         self._custom_key = None
 
     def _schedule_reconnect(self):
-        """Drop the session shortly after the reply, so Muse registers the new list."""
-        def go():
-            try:
-                from androidtv import service
-                service.reconnect()
-            except Exception:
-                log.warning("reconnect after a custom command change failed")
-        timer = threading.Timer(self.reconnect_delay, go)
+        """Drop the session once changes settle, so Muse registers the new list.
+
+        One timer for a burst of changes, reconnect_delay after the last one. When
+        it fires while a command runs or a chat send waits for Muse, the reconnect
+        would lose that reply, so it waits again, up to RECONNECT_DEFER_S after the
+        first change.
+        """
+        with self._reconnect_lock:
+            if self._reconnect_timer is not None:
+                self._reconnect_timer.cancel()
+            else:
+                self._reconnect_deadline = self._now() + RECONNECT_DEFER_S
+            self._start_reconnect_timer()
+
+    def _start_reconnect_timer(self):
+        """With _reconnect_lock held."""
+        timer = self._new_timer(self.reconnect_delay, lambda: self._reconnect_due(timer))
         timer.daemon = True
+        self._reconnect_timer = timer
         timer.start()
+
+    def _reconnect_due(self, timer):
+        with self._reconnect_lock:
+            if timer is not self._reconnect_timer:
+                return  # a later change replaced it
+            with self._lifecycle:
+                busy = self._active_commands > 0
+            if (busy or chat.in_flight() > 0) and self._now() < self._reconnect_deadline:
+                self._start_reconnect_timer()
+                return
+            self._reconnect_timer = None
+        try:
+            from androidtv import service
+            service.reconnect()
+        except Exception:
+            log.warning("reconnect after a custom command change failed")
 
     def _commands(self, command, params):
         self.specs()
@@ -184,7 +218,7 @@ class Runtime:
             return {"id": rule["id"], "completed": len(results) == len(rule["actions"]) and all(r["ok"] for r in results),
                     "results": results}
 
-    def run(self, command, params, timeout_ms=None, _internal=False):
+    def run(self, command, params, timeout_ms=None, *, _internal=False):
         with self._lifecycle:
             if self._closing:
                 return error("runtime is stopping")
@@ -222,8 +256,10 @@ class Runtime:
             return self.native_call(command, params)
         if command in self._custom_admitted:
             # Same rules as any caller: the target validates and applies local settings.
-            target, target_params = custom.expand(self._custom_admitted[command], params)
-            return self.run(target, target_params, timeout_ms, _internal=True)
+            # Like an upstream drop-in, the definition's own timeout replaces the invoke's.
+            definition = self._custom_admitted[command]
+            target, target_params = custom.expand(definition, params)
+            return self.run(target, target_params, custom.timeout_ms(definition), _internal=True)
         if command == "device.status":
             return ok({**self.state, "events": self.store.recent(), "commands": self.store.history()})
         if command == "device.capabilities":
@@ -337,5 +373,9 @@ class Runtime:
         with self._lifecycle:
             self._closing = True
             self._lifecycle.wait_for(lambda: self._active_commands == 0)
+        with self._reconnect_lock:
+            if self._reconnect_timer is not None:
+                self._reconnect_timer.cancel()
+                self._reconnect_timer = None
         self.mqtt.close()
         self.store.close()

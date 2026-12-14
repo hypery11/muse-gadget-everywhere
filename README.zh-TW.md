@@ -64,7 +64,7 @@ TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常�
 
 ## 驗證範圍
 
-目前主要實機是 **Chromecast with Google TV（Android 12、32 位元使用者空間）**。已驗證 Muse 雲端指令、BLE 配對、Cast 播放控制、朗讀、卡片與重開機重連。另有 API 24／35 與 16 KiB ARM64 模擬器驗證。
+目前主要實機是 **Chromecast with Google TV（Android 14、32 位元使用者空間）**。已驗證 Muse 雲端指令、BLE 配對、Cast 播放控制、朗讀、卡片與重開機重連。另有 API 24／35 與 16 KiB ARM64 模擬器驗證。
 
 實體手機／平板、真實 Home Assistant／MQTT 環境與 72 小時長時間測試仍需要補充。原生加密依賴的已知安全公告仍開放追蹤，詳見[安全邊界](docs/SECURITY.md)。
 
