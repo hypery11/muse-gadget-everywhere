@@ -57,3 +57,10 @@ body:
     attributes:
       label: Redacted evidence, if available
       description: Screenshot, short log excerpt or reproduction steps. Do not expose private data.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: Optional. In the app, open Diagnostics & setup, then Share report or Save report, and paste the text here. It contains no tokens and only the last six characters of the device id.
+    validations:
+      required: false

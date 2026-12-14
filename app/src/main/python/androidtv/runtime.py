@@ -132,6 +132,8 @@ class Runtime:
                        "workspace": str(self.executor.workspace.root),
                        "developer_mode": self.executor.developer_enabled(), "commands": sorted(self.specs()),
                        "home": self.home.run("home.status", {}), "mqtt": self.mqtt.run("mqtt.status", {})})
+        if command == "device.diagnose":
+            return ok(self.diagnose())
         if command.startswith("home."):
             return ok(self.home.run(command, params))
         if command.startswith("mqtt."):
@@ -182,6 +184,15 @@ class Runtime:
         if command in SPECS:
             return self.native_call(command, params)
         return self.executor.run(command, params, timeout_ms)
+
+    def diagnose(self):
+        from musegadget import __version__
+        from androidtv import doctor
+        # The app's own checks come from native; without them the rest still runs.
+        native = self.native_call("doctor.android", {}) if self.native is not None else None
+        android = native["payload"].get("checks", []) if native and native.get("ok") else []
+        checks = doctor.diagnose(android, dict(self.state))
+        return {"checks": checks, "report": doctor.report(checks, __version__)}
 
     def cache(self, params, timeout_ms=None):
         url = http_url(params["url"])

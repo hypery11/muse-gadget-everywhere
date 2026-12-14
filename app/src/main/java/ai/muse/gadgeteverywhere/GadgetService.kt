@@ -86,8 +86,9 @@ class GadgetService : Service() {
             val module = Python.getInstance().getModule("androidtv.service")
             module.callAttr("prepare_start")
             if (destroyed) { module.callAttr("stop"); return }
+            val (proxy, noProxy) = ProxyEnv.current(applicationContext)
             module.callAttr("main", filesDir.absolutePath, cacheDir.absolutePath,
-                "${Build.MANUFACTURER} ${Build.MODEL}", bridge)
+                "${Build.MANUFACTURER} ${Build.MODEL}", bridge, proxy, noProxy)
         } catch (e: Exception) {
             state = "error"
             lastState = "error"

@@ -366,3 +366,26 @@ def test_event_diagnostics_migrate_existing_database(tmp_path):
         store.delivered('prior',True)
         assert store.recent()[0]['delivery']=='delivered' and store.recent()[0]['last_error'] is None
     finally:store.close()
+
+
+def test_device_diagnose_is_registered_and_returns_checks(runtime, tmp_path, monkeypatch):
+    from androidtv import doctor, env
+    from musegadget import network
+    for name in ("MUSEGADGET_STATE_DIR", "MUSEGADGET_SOCKET", "SSL_CERT_FILE"):
+        monkeypatch.setenv(name, "")
+    env.configure(str(tmp_path))
+    monkeypatch.setattr(doctor, "check_clock", lambda api_root=None: doctor._check("Clock", "ok", "fine"))
+    monkeypatch.setattr(network, "is_online", lambda timeout=5.0: True)
+    (tmp_path / "musegadget" / "pairing.json").write_text(json.dumps(
+        {"access_token": "ACCESS-CANARY", "refresh_token": "REFRESH-CANARY", "node_id": "gadget-abcdef123456"}))
+    mine = {"name": "Notifications", "status": "warn", "detail": "Not allowed ACCESS-CANARY.", "next": "Allow them."}
+    runtime.native.invoke = lambda command, params: json.dumps(
+        {"ok": True, "payload": {"checks": [mine]}} if command == "doctor.android" else {"ok": False, "error": "x"})
+    assert "device.diagnose" in runtime.specs()
+    result = runtime.run("device.diagnose", {})
+    assert result["ok"], result
+    payload = result["payload"]
+    assert len(payload["checks"]) >= 6
+    assert any(c["name"] == "Notifications" for c in payload["checks"])
+    assert "CANARY" not in json.dumps(payload)
+    assert payload["report"].startswith("Muse Gadget ")

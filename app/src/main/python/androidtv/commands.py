@@ -21,6 +21,7 @@ URL = field("string", "HTTP(S) media URL or a relative workspace file path.")
 SPECS = {
     "device.capabilities": spec("Discover this Android device's features, permission readiness and workspace."),
     "device.status": spec("Actual Muse connection state, pending events and recent command outcomes; no credentials."),
+    "device.diagnose": spec("Run the on-device health check: OK/WARN/FAIL items with next steps; no credentials."),
     "apps.list": spec("List launchable apps with their human names and package identifiers."),
     "screen.show": spec("Show a card on this device. Buttons produce screen.action events. Requires foreground or overlay grant.",
                         optional={"title": TEXT, "text": TEXT, "image": URL,

@@ -15,6 +15,8 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.chaquo.python.Python
+import org.json.JSONObject
+import java.io.File
 
 /** Capability probe. Answers, on-device:
  *  1. Is BLE advertising (peripheral mode) supported? (gating for native pairing)
@@ -29,6 +31,10 @@ class ProbeActivity : Activity() {
     private lateinit var btCard: LinearLayout
     private lateinit var prereqCard: LinearLayout
     private lateinit var firstAction: View
+    private lateinit var healthCard: LinearLayout
+    private lateinit var healthRows: LinearLayout
+    private lateinit var healthNote: TextView
+    @Volatile private var lastReport = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +45,8 @@ class ProbeActivity : Activity() {
         content.addView(Ui.primaryButton(this, getString(R.string.probe_controls)).apply {
             setOnClickListener { startActivity(Intent(this@ProbeActivity, ControlActivity::class.java)) }
         })
+        healthCard = section(content, getString(R.string.health_title))
+        buildHealthCard()
         content.addView(actionsRow())
         content.addView(setupRow())
         deviceCard = section(content, getString(R.string.probe_section_device))
@@ -56,6 +64,89 @@ class ProbeActivity : Activity() {
         firstAction.post { firstAction.requestFocus() }
 
         runProbe()
+        runHealthCheck()
+    }
+
+    private fun buildHealthCard() {
+        healthRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        healthNote = Ui.bodyText(this, 13f)
+        val again = Ui.secondaryButton(this, getString(R.string.health_run_again)).apply {
+            setOnClickListener { runHealthCheck() }
+        }
+        val save = Ui.secondaryButton(this, getString(R.string.health_save)).apply {
+            setOnClickListener { saveReport() }
+        }
+        val buttons = mutableListOf<android.widget.Button>(again, save)
+        if (!Hardware.isTv(this)) buttons.add(Ui.secondaryButton(this, getString(R.string.health_share)).apply {
+            setOnClickListener { shareReport() }
+        })
+        healthCard.addView(healthRows)
+        healthCard.addView(healthNote)
+        healthCard.addView(Ui.actions(this, *buttons.toTypedArray()))
+    }
+
+    /** Runs on a worker and straight into Python: it must work while the service is stopped. */
+    private fun runHealthCheck() {
+        healthRows.removeAllViews()
+        healthNote.text = getString(R.string.health_running)
+        val app = applicationContext
+        Thread {
+            val result = try {
+                Startup.ensurePython(app)
+                val (proxy, noProxy) = ProxyEnv.current(app)
+                val android = Doctor.androidChecks(app).toString()
+                val state = JSONObject().put("state", GadgetService.lastState).toString()
+                JSONObject(Python.getInstance().getModule("androidtv.doctor")
+                    .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
+            } catch (e: Exception) { null }
+            runOnUiThread { if (!isDestroyed) showHealth(result) }
+        }.start()
+    }
+
+    private fun showHealth(result: JSONObject?) {
+        healthRows.removeAllViews()
+        if (result == null) {
+            lastReport = ""
+            healthNote.text = getString(R.string.health_failed)
+            return
+        }
+        lastReport = result.getString("report")
+        healthNote.text = ""
+        val checks = result.getJSONArray("checks")
+        for (i in 0 until checks.length()) {
+            val check = checks.getJSONObject(i)
+            val tone = Ui.run {
+                brand(when (check.getString("status")) { "ok" -> R.color.ok; "fail" -> R.color.bad; else -> R.color.warn })
+            }
+            val name = check.getString("name").let { if (it == "Muse API TCP") getString(R.string.health_network) else it }
+            val status = check.getString("status").uppercase()
+            healthRows.addView(Ui.statusRow(this, name, status, tone).first)
+            healthRows.addView(Ui.bodyText(this, 13f).apply {
+                text = check.getString("detail") + check.getString("next").let { if (it.isEmpty()) "" else "\n" + getString(R.string.health_next, it) }
+                setTextColor(Ui.run { brand(R.color.ink_dim) })
+            })
+        }
+    }
+
+    private fun shareReport() {
+        if (lastReport.isEmpty()) return
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, lastReport)
+        startActivity(Intent.createChooser(send, getString(R.string.health_share_title)))
+    }
+
+    private fun saveReport() {
+        if (lastReport.isEmpty()) return
+        val report = lastReport
+        Thread {
+            val saved = try {
+                val dir = File(filesDir, "workspace/diagnostics").apply { mkdirs() }
+                File(dir, "report-${System.currentTimeMillis() / 1000}.txt").apply { writeText(report) }
+                    .relativeTo(File(filesDir, "workspace")).path
+            } catch (_: java.io.IOException) { null }
+            runOnUiThread {
+                healthNote.text = if (saved == null) getString(R.string.health_save_failed) else getString(R.string.health_saved, "workspace/$saved")
+            }
+        }.start()
     }
 
     private fun cardMargin(): LinearLayout.LayoutParams =

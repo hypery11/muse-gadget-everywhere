@@ -143,6 +143,7 @@ class DeviceBridge(context: Context) {
                 .put("camera_permission", app.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                 .put("offline_ocr", true).put("offline_barcodes", true).put("sensors", sensors.available())
         }
+        "doctor.android" -> JSONObject().put("checks", Doctor.androidChecks(app))
         "apps.list" -> {
             val entries = linkedMapOf<String, JSONObject>()
             for (category in listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_LEANBACK_LAUNCHER)) {
