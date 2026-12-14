@@ -83,7 +83,7 @@ def send(message: str, image: dict | None = None, session_id: str | None = None,
 def _history_rows(response) -> list:
     """The list of rows in a history reply, wherever it sits."""
     if isinstance(response, dict):
-        for key in ("messages", "items", "history", "events", "result"):
+        for key in ("result", "chat_events", "messages", "items", "history", "events"):
             inner = _history_rows(response.get(key))
             if inner:
                 return inner
@@ -94,7 +94,10 @@ def _history_rows(response) -> list:
 def parse_history(response) -> list[dict]:
     """Rows to ``{"role", "text"}``; rows this does not understand are skipped.
 
-    Field names follow upstream's muse_turn.py and _text_bytes. Adjust here once
+    Documented shape (esp32 muse_apps_chat.c): ``{"ok": true, "result":
+    {"chat_events": [{"role", "display_text", "event_name", "message_id"}]}}``;
+    text prefers display_text, then content, then text, as the ESP32 does.
+    Other shapes are tried defensively. Adjust here once
     the real shape is known.
     """
     messages = []
@@ -104,11 +107,11 @@ def parse_history(response) -> list[dict]:
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else row
         role = payload.get("role") or row.get("role")
         if not isinstance(role, str):
-            name = row.get("event")
+            name = row.get("event_name") or row.get("event")
             role = name.rsplit(".", 1)[-1] if isinstance(name, str) else None
         if role not in ("user", "assistant"):
             continue
-        text = next((payload[key] for key in ("text", "display_text", "content")
+        text = next((payload[key] for key in ("display_text", "content", "text")
                      if isinstance(payload.get(key), str) and payload[key].strip()), None)
         if text is None:
             continue

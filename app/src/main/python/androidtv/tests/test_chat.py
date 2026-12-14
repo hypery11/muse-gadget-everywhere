@@ -140,3 +140,17 @@ def test_upload_sanitizes_the_name(monkeypatch):
 
 def test_upload_refuses_over_8_mib():
     assert chat.upload("a", b"x" * (8 * 1024 * 1024 + 1), "text/plain")["ok"] is False
+
+
+def test_history_parses_the_documented_upstream_reply(monkeypatch):
+    reply = {"ok": True, "result": {"chat_events": [
+        {"role": "user", "display_text": "hello", "event_name": "message.user", "message_id": "m1"},
+        {"role": "system", "display_text": "dropped", "event_name": "message.system", "message_id": "m2"},
+        {"role": "assistant", "event_name": "message.assistant", "message_id": "m3"},
+        {"role": "assistant", "display_text": "hi there", "text": "raw",
+         "event_name": "message.assistant", "message_id": "m4"},
+        {"role": "tool", "display_text": "dropped too", "event_name": "tool.call", "message_id": "m5"},
+    ]}}
+    patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
+    assert chat.history() == {"ok": True, "messages": [
+        {"role": "user", "text": "hello"}, {"role": "assistant", "text": "hi there"}]}
