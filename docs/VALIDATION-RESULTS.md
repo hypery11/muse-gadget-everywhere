@@ -2,7 +2,7 @@
 
 ## 0.5.0-beta.1 — 2026-12-15
 
-This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks used host tests, three ARM64 emulators without Muse account credentials, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. Every device run used the final code.
+This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks used host tests, three emulators with arm64-v8a system images (API 24, API 35, and API 35 with 16 KiB pages), without Muse account credentials, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. Every device run used the final code.
 
 | Check | Result and scope |
 | --- | --- |
@@ -50,7 +50,7 @@ On the Chromecast. Every message started with "[gadget test]" and went to the ma
 | Check | Result and scope |
 | --- | --- |
 | Live proxy, API 35 emulator | A local HTTP `CONNECT` proxy was set as Android's global proxy. The health check showed it, and its network check reached `api.muse.ai` on port 443 through it; the proxy logged `CONNECT api.muse.ai:443` during the run. With the setting pointing at a closed port, the same test failed, as it should. The Muse connection itself was not run through a proxy, because the emulator is not paired |
-| In-place update on the Chromecast, paired | From an earlier build of this version (versionCode 6), installed over the device's 0.4.0-beta.2 data. The pairing, identity, SDK token, scenes and settings files were unchanged. After Start service was pressed, it registered with the Muse in 6 s. As in earlier versions, an update stops the service until the app is opened or the device restarts |
+| In-place update on the Chromecast, paired | From a development build at versionCode 6 (named 0.4.0-beta.2), running over the device's real 0.4.0-beta.2 data, to 0.5.0-beta.1 (versionCode 7). This is not the published 0.4.0-beta.2 APK; that path is the emulator check below. The pairing, identity, SDK token, scenes and settings files were unchanged. After Start service was pressed, it registered with the Muse in 6 s. As in earlier versions, an update stops the service until the app is opened or the device restarts |
 | In-place update from the published 0.4.0-beta.2 APK, API 35 emulator, universal | A scene and a setting were made in 0.4.0-beta.2. After the update, the scenes and settings files were unchanged, and 0.5.0-beta.1 listed and ran the scene and showed the setting. No pairing on the emulator |
 | Crash report | Host test with the SDK's simulated Muse: after the service failed with an error, the next connection sent exactly one report, naming the error type but not its message, and the connection after that sent none. On the Chromecast, a run that ended without a clean stop (an update or the test runner ends the process) was reported once to the real Muse, right after the next registration. So an update in place also sends one such report |
 | Custom commands in the upstream format | Host tests: offered and run only in developer mode, with parameters passed as JSON on standard input, upstream validation, built-in names kept and the registration size limit applied. Not run on a device in this version |

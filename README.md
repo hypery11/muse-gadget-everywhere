@@ -72,7 +72,7 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Chat with Muse: text, photos, history and file upload | ✓ | A paired Muse |
 | Android share target | ✓ | |
 | Automation broadcast (`SEND_TO_MUSE`) | ✓ | Turned on in Settings |
-| Custom commands in the upstream format | ✓ | Developer mode |
+| Custom commands in the upstream format | ✓ (host-tested) | Developer mode |
 | Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
 | Voice calls and voice notes | coming in 0.5.0-beta.2 | A microphone |
 | Remote control microphone | being evaluated for 0.5.0-beta.2 | A remote with a working microphone; if the remote's microphone can't be used, an external USB or Bluetooth microphone works, with no promise yet |
