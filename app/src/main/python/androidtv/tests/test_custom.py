@@ -255,3 +255,53 @@ def test_custom_commands_respect_the_registration_budget(tmp_path):
         assert not runtime.run("big.cmd049", {"u": "https://x.org"})["ok"]
     finally:
         runtime.close()
+
+
+WRONG_TYPES = [
+    {**URL_DEF, "action": ["url"]}, {**URL_DEF, "action": {"a": 1}}, {**URL_DEF, "action": 5},
+    {**URL_DEF, "description": ["x"]}, {**URL_DEF, "params": []}, {**URL_DEF, "params": {"u": "string"}},
+    {**URL_DEF, "params": {"u": {"type": ["string"], "description": "d"}}},
+    {**URL_DEF, "params": {"u": {"type": "string", "description": 3}}},
+    {**URL_DEF, "params": {"u": {"type": "string", "required": "yes"}}},
+    {**URL_DEF, "args": []}, {**URL_DEF, "args": {"url": ["{u}"]}},
+]
+
+
+def test_wrongly_typed_fields_are_skipped_refused_and_never_break_registration(tmp_path):
+    runtime, directory = android(tmp_path, {"good.one": URL_DEF})
+    try:
+        for i, bad in enumerate(WRONG_TYPES):
+            (directory / f"bad.n{i}.json").write_text(json.dumps(bad))
+            result = runtime.run("commands.put", {"name": f"put.n{i}", "definition": bad})
+            assert not result["ok"] and "command failed" not in result["error"], (i, result)
+            assert not (directory / f"put.n{i}.json").exists()
+        assert list(custom.load(directory, True, set())) == ["good.one"]
+        specs = runtime.specs(node_id="homelink-000001", display_name="Test TV", version="1")
+        assert "good.one" in specs and not [n for n in specs if n.startswith("bad.")]
+    finally:
+        runtime.close()
+
+
+def test_commands_prefix_is_exact_and_reserved(tmp_path):
+    runtime, directory = android(tmp_path, {"open.page": URL_DEF})
+    try:
+        assert not runtime.run("commands.put", {"name": "commands.foo", "definition": URL_DEF})["ok"]
+        (directory / "commands.foo.json").write_text(json.dumps(URL_DEF))
+        assert "commands.foo" not in custom.load(directory, False, set())
+        assert not runtime.run("commands.foo", {"name": "open.page"})["ok"]
+        assert (directory / "open.page.json").exists()
+    finally:
+        runtime.close()
+
+
+def test_intent_send_name_is_reserved_and_intent_still_reaches_native(tmp_path):
+    intent = {"description": "Send.", "params": {}, "action": "intent", "args": {"action": "android.intent.action.VIEW"}}
+    shadow = {**URL_DEF}
+    runtime, directory = android(tmp_path, {"send.it": intent, "intent.send": shadow}, developer=True)
+    try:
+        assert not runtime.run("commands.put", {"name": "intent.send", "definition": URL_DEF})["ok"]
+        assert "intent.send" not in runtime.specs()
+        assert runtime.run("send.it", {})["ok"]
+        assert runtime.native.calls == [("intent.send", {"action": "android.intent.action.VIEW"})]
+    finally:
+        runtime.close()

@@ -81,20 +81,20 @@ class Runtime:
                 self._note_once(name, f"link.register would exceed {MAX_CONTROL_MESSAGE_BYTES} bytes")
         self.executor.drop_ins = admitted
 
-        reserved = set(specs)
+        reserved = set(specs) | set(INTERNAL)
         key = (developer, frozenset(reserved))
         if device or self._custom_key != key:
             self._custom_key = key
             self._custom = custom.load(self.custom_dir, developer, reserved)
-        self._custom_admitted = {}
+        custom_admitted = {}
         for name, definition in sorted(self._custom.items()):
             specs[name] = custom.command_spec(definition)
             if fits():
-                self._custom_admitted[name] = definition
+                custom_admitted[name] = definition
             else:
                 del specs[name]
                 self._note_once(name, f"link.register would exceed {MAX_CONTROL_MESSAGE_BYTES} bytes")
-        self._reserved = reserved
+        self._custom_admitted, self._reserved = custom_admitted, reserved
         return specs
 
     def _reload_custom(self):
@@ -216,8 +216,10 @@ class Runtime:
         return result
 
     def _run(self, command, params, timeout_ms):
-        if command.startswith("commands."):
+        if command in ("commands.list", "commands.put", "commands.delete"):
             return self._commands(command, params)
+        if command in INTERNAL:
+            return self.native_call(command, params)
         if command in self._custom_admitted:
             # Same rules as any caller: the target validates and applies local settings.
             target, target_params = custom.expand(self._custom_admitted[command], params)

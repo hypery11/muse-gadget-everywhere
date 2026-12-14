@@ -34,9 +34,9 @@ class InvalidDefinition(ValueError):
 
 def check_name(name, reserved=()):
     if (not isinstance(name, str) or len(name) > MAX_NAME_LEN or not _NAME_RE.fullmatch(name)
-            or name.startswith(RESERVED_PREFIXES)):
+            or name.startswith(RESERVED_PREFIXES + ("commands.",))):
         raise InvalidDefinition("the name must be lowercase words joined by dots, like lamp.on, "
-                                "and not start with system., file., device. or link.")
+                                "and not start with system., file., device., link. or commands.")
     if name in reserved:
         raise InvalidDefinition("that name belongs to a built-in command")
 
@@ -60,16 +60,24 @@ def validate(definition, developer):
         raise InvalidDefinition("unknown keys in the definition")
     description = definition.get("description")
     if not isinstance(description, str) or not description.strip():
-        raise InvalidDefinition("description is required")
+        raise InvalidDefinition("description must be non-empty text")
     params = definition.get("params", {})
     if not isinstance(params, dict) or len(params) > 20:
         raise InvalidDefinition("params must be an object with at most 20 entries")
     for pname, p in params.items():
-        if (not _PARAM_RE.fullmatch(pname) or not isinstance(p, dict) or set(p) - {"type", "description", "required"}
-                or p.get("type") not in PARAM_TYPES or not isinstance(p.get("description", ""), str)
-                or not isinstance(p.get("required", False), bool)):
-            raise InvalidDefinition(f"params.{str(pname)[:40]} must be {{type: string|number|boolean, description, required}}")
+        if not _PARAM_RE.fullmatch(pname) or not isinstance(p, dict):
+            raise InvalidDefinition(f"params.{str(pname)[:40]} must be an object with a simple name")
+        if set(p) - {"type", "description", "required"}:
+            raise InvalidDefinition(f"params.{pname} has unknown keys")
+        if not isinstance(p.get("type"), str) or p["type"] not in PARAM_TYPES:
+            raise InvalidDefinition(f"params.{pname}.type must be string, number or boolean")
+        if not isinstance(p.get("description", ""), str):
+            raise InvalidDefinition(f"params.{pname}.description must be text")
+        if not isinstance(p.get("required", False), bool):
+            raise InvalidDefinition(f"params.{pname}.required must be true or false")
     action = definition.get("action")
+    if not isinstance(action, str):
+        raise InvalidDefinition("action must be text; use one of " + ", ".join(sorted(ALLOWED)))
     if action not in ALLOWED and action not in DEVELOPER:
         raise InvalidDefinition("unknown action; use one of " + ", ".join(sorted(ALLOWED)))
     if action in DEVELOPER and not developer:
@@ -114,8 +122,8 @@ def load(directory, developer, reserved):
             try:
                 check_name(name, reserved)
                 result[name] = validate(_read(dir_fd, filename), developer)
-            except (OSError, ValueError, RecursionError, UnicodeError) as exc:
-                log.warning("skipping android command %s: %s", name[:MAX_NAME_LEN], type(exc).__name__ if not isinstance(exc, InvalidDefinition) else exc)
+            except Exception as exc:
+                log.warning("skipping android command %s: %s", name[:MAX_NAME_LEN], exc if isinstance(exc, InvalidDefinition) else type(exc).__name__)
     finally:
         os.close(dir_fd)
     return result
