@@ -31,23 +31,28 @@ class SendToMuseReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Automation.ACTION) return
         val app = context.applicationContext
-        val reply = pendingReply(intent)
-        fun reject(error: String) = sendReply(app, reply, false, error)
+        // One guarded read of every extra: values unparcel lazily, so a hostile extra can throw here.
+        // Any failure is a bad request: nothing is sent and nobody is replied to.
+        val reply: PendingIntent?; val given: String; val text: String?; val sessionId: String?; val imageText: String?; val waitS: Int
+        try {
+            reply = pendingReply(intent)
+            given = intent.getStringExtra("key") ?: ""
+            text = intent.getStringExtra("text")
+            sessionId = intent.getStringExtra("session_id")?.takeIf { it.isNotBlank() }
+            imageText = intent.getStringExtra("image_uri")?.takeIf { it.isNotBlank() }
+            waitS = (intent.extras?.get("wait_s") as? Number)?.toInt()?.coerceIn(0, 120) ?: 60
+        } catch (_: Throwable) { return }
+        fun reject(error: String, authed: Boolean = false) = sendReply(app, reply, authed, false, error)
 
         val settings = try { AppSettings.read(app) } catch (_: Exception) { JSONObject() }
         if (!settings.optBoolean(Automation.KEY_ENABLED, false)) return reject("Automation is off")
         val expected = settings.optString(Automation.KEY_SECRET)
-        val given = intent.getStringExtra("key") ?: ""
         if (expected.isEmpty() || !MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), given.toByteArray(Charsets.UTF_8))) {
             return reject("Wrong key")
         }
-        if (!admit()) return reject("Too many messages")
-        if (!ShareModel.serviceRunning()) return reject("Service isn't running")
-        val text = intent.getStringExtra("text")
-        if (text.isNullOrBlank()) return reject("No message text")
-        val sessionId = intent.getStringExtra("session_id")?.takeIf { it.isNotBlank() }
-        val waitS = (intent.extras?.get("wait_s") as? Number)?.toInt()?.coerceIn(0, 120) ?: 60
-        val imageText = intent.getStringExtra("image_uri")?.takeIf { it.isNotBlank() }
+        if (!admit()) return reject("Too many messages", true)
+        if (!ShareModel.serviceRunning()) return reject("Service isn't running", true)
+        if (text.isNullOrBlank()) return reject("No message text", true)
 
         val pending = goAsync()
         fun finish() { try { pending.finish() } catch (_: IllegalStateException) { } }
@@ -57,18 +62,16 @@ class SendToMuseReceiver : BroadcastReceiver() {
                 if (imageText != null) {
                     // Read inside the broadcast window: a URI grant can end when the receiver finishes.
                     val uri = try { Uri.parse(imageText) } catch (_: Exception) { null }
-                    if (uri == null || !ContentSource.isSafe(app, uri)) { reject("Can't use this image"); return@execute }
-                    image = try { ImagePrep.forMuse(app, uri) } catch (e: IllegalArgumentException) {
-                        reject(e.message ?: "Can't read this image"); return@execute
-                    } catch (_: Exception) { reject("Can't read this image"); return@execute }
+                    if (uri == null || !ContentSource.isSafe(app, uri)) { reject("Can't use this image", true); return@execute }
+                    image = try { ImagePrep.forMuse(app, uri) } catch (_: Exception) { reject("Can't read this image", true); return@execute }
                 }
             } finally { finish() }
             sender.execute {
                 val result = try {
                     ChatClient.sender.send(text, image?.first, image?.second, sessionId, waitS)
                 } catch (e: Throwable) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName.ifEmpty { "Error" }) }
-                if (result.optBoolean("ok")) sendReply(app, reply, true, result.optString("reply"))
-                else sendReply(app, reply, false, result.optString("error").ifBlank { "Failed" })
+                if (result.optBoolean("ok")) sendReply(app, reply, true, true, result.optString("reply"))
+                else sendReply(app, reply, true, false, result.optString("error").ifBlank { "Failed" })
             }
         }
     }
@@ -79,8 +82,20 @@ class SendToMuseReceiver : BroadcastReceiver() {
         else intent.getParcelableExtra<PendingIntent>("reply")
     } catch (_: Exception) { null }
 
-    private fun sendReply(context: Context, reply: PendingIntent?, ok: Boolean, text: String) {
-        if (reply == null) return
+    /**
+     * Firing a caller's PendingIntent runs it as this app. From API 29 to 33 an activity started that way can
+     * pass the background-launch checks because we have a window, so any app could launch screens through us.
+     * Therefore: API 31+ fires broadcast PendingIntents only; API 29-30 can't tell the type, so fires only after
+     * the key check passed; older versions have no such launch check.
+     */
+    private fun mayFire(reply: PendingIntent, authed: Boolean): Boolean = when {
+        Build.VERSION.SDK_INT >= 31 -> reply.isBroadcast
+        Build.VERSION.SDK_INT >= 29 -> authed
+        else -> true
+    }
+
+    private fun sendReply(context: Context, reply: PendingIntent?, authed: Boolean, ok: Boolean, text: String) {
+        if (reply == null || !mayFire(reply, authed)) return
         val fillIn = Intent().putExtra("ok", ok).putExtra(if (ok) "reply" else "error", text)
         try { reply.send(context, 0, fillIn) } catch (_: PendingIntent.CanceledException) { } catch (_: Exception) { }
     }

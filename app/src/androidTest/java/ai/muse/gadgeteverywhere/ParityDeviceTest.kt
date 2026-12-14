@@ -631,9 +631,9 @@ class ParityDeviceTest {
     }
 
     private var replyCode = 0
-    private fun broadcast(key: String?, text: String? = "[gadget test] hello", with: (Intent) -> Unit = {}) {
+    private fun broadcast(key: String?, text: String? = "[gadget test] hello", reply: PendingIntent? = null, with: (Intent) -> Unit = {}) {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        val reply = PendingIntent.getBroadcast(context, replyCode++, Intent(replyAction).setPackage(context.packageName), flags)
+        val reply = reply ?: PendingIntent.getBroadcast(context, replyCode++, Intent(replyAction).setPackage(context.packageName), flags)
         val intent = Intent("ai.muse.gadgeteverywhere.action.SEND_TO_MUSE").setClass(context, SendToMuseReceiver::class.java)
         if (key != null) intent.putExtra("key", key)
         if (text != null) intent.putExtra("text", text)
@@ -706,6 +706,31 @@ class ParityDeviceTest {
         }
     }
 
+    @Test fun automationIgnoresNonStringExtrasWithoutCrashing() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            broadcast(null) { it.putExtra("key", 12345) }
+            assertEquals("Wrong key", next(r).getString("error"))
+            broadcast(goodKey) { it.putExtra("text", 7).putExtra("wait_s", "x") }
+            assertEquals("No message text", next(r).getString("error"))
+            broadcast(goodKey); assertTrue(next(r).getBoolean("ok")); assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun automationDoesNotFireNonBroadcastReplies() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 31)
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val activityReply = PendingIntent.getActivity(context, 99, Intent(context, ShareActivity::class.java).setAction("x").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            for (k in listOf("wrong", goodKey)) broadcast(k, reply = activityReply)
+            eventually { stub.sends.get() == 1 }
+            Thread.sleep(3000)
+            assertFalse(GadgetApplication.visibleActivity.get() is ShareActivity)
+            assertNull(r.got.poll())
+        }
+    }
+
     @Test fun automationRefusesUnsafeOrBrokenImages() {
         val stub = ShareStub()
         withAutomation(true, true, stub) { r ->
@@ -716,7 +741,7 @@ class ParityDeviceTest {
                     val b = next(r); assertFalse(b.getBoolean("ok")); assertEquals("Can't use this image", b.getString("error"))
                 }
                 broadcast(goodKey) { it.putExtra("image_uri", sharedFile("junk.png", byteArrayOf(1, 2, 3)).toString()) }
-                val b = next(r); assertFalse(b.getBoolean("ok")); assertFalse(b.getString("error").isNullOrBlank())
+                val b = next(r); assertFalse(b.getBoolean("ok")); assertEquals("Can't read this image", b.getString("error"))
                 assertEquals(0, stub.sends.get())
             } finally { secret.delete() }
         }
