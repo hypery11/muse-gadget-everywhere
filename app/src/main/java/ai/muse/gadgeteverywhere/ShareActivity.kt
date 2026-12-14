@@ -27,76 +27,83 @@ sealed class ShareContent {
     class Invalid(val messageRes: Int = R.string.share_nothing) : ShareContent()
 }
 
-/** In-flight state outside the activity, so a rotation never sends twice. */
+/** In-flight state outside the activities, one entry per share (keyed by its token), so a rotation never sends twice and shares never mix. */
 object ShareModel {
     const val MAX_FILE_BYTES = 8 * 1024 * 1024
     /** Tests replace this; by default the service counts as running unless it is stopped or failed. */
     @Volatile var serviceRunning: () -> Boolean = { GadgetService.lastState != "stopped" && GadgetService.lastState != "error" }
-    var token = 0L
-    var busy = false
-    var done = false
-    var status: String? = null
-    var statusFailed = false
-    var caption = ""
-    var screen: ShareActivity? = null
+
+    class Entry(val token: Long) {
+        var busy = false
+        var done = false
+        var status: String? = null
+        var statusFailed = false
+        var caption = ""
+        /** The instance showing this share right now, if any. */
+        var screen: ShareActivity? = null
+        /** Its activity is finished: drop the entry once nothing is in flight. */
+        var abandoned = false
+    }
+
+    private val entries = HashMap<Long, Entry>()
     private val worker = Executors.newSingleThreadExecutor()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val app get() = GadgetApplication.app
 
-    fun reset() { token = 0; busy = false; done = false; status = null; statusFailed = false; caption = "" }
-    fun begin(newToken: Long) { if (token != newToken) { reset(); token = newToken } }
+    fun reset() { entries.clear() }
+    fun entry(token: Long): Entry = entries.getOrPut(token) { Entry(token) }
+    internal fun size() = entries.size
+    /** The activity of this share is gone for good; keep the entry only while a request is still running. */
+    fun abandon(entry: Entry) { entry.screen = null; entry.abandoned = true; if (!entry.busy) entries.remove(entry.token) }
 
-    /** A result only counts for the share that asked for it; a newer share has its own state. */
-    private fun finish(request: Long, text: String, failed: Boolean, ok: Boolean) {
-        if (request != token) return
-        busy = false; done = ok; status = text; statusFailed = failed
-        screen?.render()
+    /** A result lands on the share that asked for it, shown only if its activity is attached. */
+    private fun finish(entry: Entry, text: String, failed: Boolean, ok: Boolean) {
+        entry.busy = false; entry.done = ok; entry.status = text; entry.statusFailed = failed
+        entry.screen?.render()
+        if (entry.abandoned) entries.remove(entry.token)
     }
-    private fun start(text: String) { busy = true; status = text; statusFailed = false; screen?.render() }
+    private fun start(entry: Entry, text: String) { entry.busy = true; entry.status = text; entry.statusFailed = false; entry.screen?.render() }
 
-    fun sendText(message: String) {
-        if (busy || done) return
-        val request = token
-        start(app.getString(R.string.share_sending))
-        ChatClient.send(app, message, null, null) { handleSend(request, it) }
+    fun sendText(entry: Entry, message: String) {
+        if (entry.busy || entry.done) return
+        start(entry, app.getString(R.string.share_sending))
+        ChatClient.send(app, message, null, null) { handleSend(entry, it) }
     }
 
-    fun sendPhoto(uri: Uri, caption: String) {
-        if (busy || done) return
-        val request = token
-        start(app.getString(R.string.share_sending))
+    fun sendPhoto(entry: Entry, uri: Uri, caption: String) {
+        if (entry.busy || entry.done) return
+        start(entry, app.getString(R.string.share_sending))
         worker.execute {
             val prepared = try { ImagePrep.forMuse(app, uri) } catch (e: IllegalArgumentException) {
-                main.post { finish(request, e.message ?: app.getString(R.string.chat_image_failed), true, false) }; return@execute
+                main.post { finish(entry, e.message ?: app.getString(R.string.chat_image_failed), true, false) }; return@execute
             } catch (_: Exception) {
-                main.post { finish(request, app.getString(R.string.chat_image_failed), true, false) }; return@execute
+                main.post { finish(entry, app.getString(R.string.chat_image_failed), true, false) }; return@execute
             }
             main.post {
-                ChatClient.send(app, caption.ifBlank { app.getString(R.string.chat_photo_only) }, prepared.first, prepared.second) { handleSend(request, it) }
+                ChatClient.send(app, caption.ifBlank { app.getString(R.string.chat_photo_only) }, prepared.first, prepared.second) { handleSend(entry, it) }
             }
         }
     }
 
-    private fun handleSend(request: Long, result: org.json.JSONObject) {
-        if (result.optBoolean("ok")) finish(request, result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }, false, true)
-        else finish(request, app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
+    private fun handleSend(entry: Entry, result: org.json.JSONObject) {
+        if (result.optBoolean("ok")) finish(entry, result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }, false, true)
+        else finish(entry, app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
     }
 
-    fun saveFile(item: ShareContent.FileItem) {
-        if (busy || done) return
-        val request = token
-        start(app.getString(R.string.share_saving))
+    fun saveFile(entry: Entry, item: ShareContent.FileItem) {
+        if (entry.busy || entry.done) return
+        start(entry, app.getString(R.string.share_saving))
         worker.execute {
             val bytes = try { readCapped(app, item.uri) } catch (_: Exception) {
-                main.post { finish(request, app.getString(R.string.share_unreadable), true, false) }; return@execute
+                main.post { finish(entry, app.getString(R.string.share_unreadable), true, false) }; return@execute
             }
-            if (bytes == null) { main.post { finish(request, app.getString(R.string.share_too_large), true, false) }; return@execute }
+            if (bytes == null) { main.post { finish(entry, app.getString(R.string.share_too_large), true, false) }; return@execute }
             main.post {
                 ChatClient.upload(app, item.name, bytes, item.mime) { result ->
                     when {
-                        result.optBoolean("ok") -> finish(request, app.getString(R.string.share_saved), false, true)
-                        result.optInt("status") == 403 -> finish(request, app.getString(R.string.share_refused), true, false)
-                        else -> finish(request, app.getString(R.string.share_upload_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
+                        result.optBoolean("ok") -> finish(entry, app.getString(R.string.share_saved), false, true)
+                        result.optInt("status") == 403 -> finish(entry, app.getString(R.string.share_refused), true, false)
+                        else -> finish(entry, app.getString(R.string.share_upload_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
                     }
                 }
             }
@@ -131,12 +138,13 @@ class ShareActivity : Activity() {
     private var preview: ImageView? = null
     private var tooLarge = false
     private var myToken = 0L
+    internal lateinit var state: ShareModel.Entry
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val token = savedInstanceState?.getLong("share_token") ?: System.nanoTime()
         myToken = token
-        ShareModel.begin(token)
+        state = ShareModel.entry(token)
         content = parse(intent)
         val item = content
         tooLarge = item is ShareContent.FileItem && item.size > ShareModel.MAX_FILE_BYTES
@@ -166,7 +174,7 @@ class ShareActivity : Activity() {
                 column.addView(titled(R.string.share_title_file))
                 val size = if (item.size >= 0) android.text.format.Formatter.formatShortFileSize(this, item.size) else getString(R.string.share_size_unknown)
                 body.text = getString(R.string.share_file_line, item.name, size); column.addView(body)
-                column.addView(mainButton(R.string.share_save, "share_save") { ShareModel.saveFile(item) })
+                column.addView(mainButton(R.string.share_save, "share_save") { ShareModel.saveFile(state, item) })
             }
         }
         if (item !is ShareContent.Invalid) {
@@ -192,15 +200,19 @@ class ShareActivity : Activity() {
         super.onSaveInstanceState(outState)
         snapshot(); outState.putLong("share_token", myToken)
     }
-    override fun onResume() { super.onResume(); ShareModel.screen = this; render() }
-    override fun onPause() { snapshot(); if (ShareModel.screen === this) ShareModel.screen = null; super.onPause() }
-    override fun onDestroy() { if (ShareModel.screen === this) ShareModel.screen = null; super.onDestroy() }
+    override fun onResume() { super.onResume(); state.screen = this; render() }
+    override fun onPause() { snapshot(); if (state.screen === this) state.screen = null; super.onPause() }
+    override fun onDestroy() {
+        if (state.screen === this) state.screen = null
+        if (isFinishing) ShareModel.abandon(state)
+        super.onDestroy()
+    }
 
-    private fun snapshot() { if (myToken == ShareModel.token) caption?.let { ShareModel.caption = it.text.toString() } }
+    private fun snapshot() { caption?.let { state.caption = it.text.toString() } }
 
     private fun titled(res: Int) = Ui.sectionTitle(this, getString(res))
     private fun captionField(hint: Int): View {
-        val field = Ui.field(this, getString(hint), true).apply { setText(ShareModel.caption); tag = "share_caption" }
+        val field = Ui.field(this, getString(hint), true).apply { setText(state.caption); tag = "share_caption" }
         caption = field; return field
     }
     private fun mainButton(label: Int, tag: String, action: () -> Unit): Button {
@@ -211,8 +223,8 @@ class ShareActivity : Activity() {
     private fun send(item: ShareContent) {
         if (!ShareModel.serviceRunning()) return
         when (item) {
-            is ShareContent.Message -> ShareModel.sendText(if (ShareModel.caption.isBlank()) item.text else ShareModel.caption.trim() + "\n\n" + item.text)
-            is ShareContent.Photo -> ShareModel.sendPhoto(item.uri, ShareModel.caption.trim())
+            is ShareContent.Message -> ShareModel.sendText(state, if (state.caption.isBlank()) item.text else state.caption.trim() + "\n\n" + item.text)
+            is ShareContent.Photo -> ShareModel.sendPhoto(state, item.uri, state.caption.trim())
             else -> {}
         }
     }
@@ -221,12 +233,12 @@ class ShareActivity : Activity() {
         val running = ShareModel.serviceRunning()
         notice?.visibility = if (running) View.GONE else View.VISIBLE
         openApp?.visibility = if (running) View.GONE else View.VISIBLE
-        val shownStatus = ShareModel.status ?: if (tooLarge) getString(R.string.share_too_large) else null
+        val shownStatus = state.status ?: if (tooLarge) getString(R.string.share_too_large) else null
         statusView?.text = shownStatus ?: ""
-        statusView?.setTextColor(getColor(if (ShareModel.statusFailed || (ShareModel.status == null && tooLarge)) R.color.bad else R.color.ink))
+        statusView?.setTextColor(getColor(if (state.statusFailed || (state.status == null && tooLarge)) R.color.bad else R.color.ink))
         statusView?.visibility = if (shownStatus == null) View.GONE else View.VISIBLE
-        main?.isEnabled = running && !ShareModel.busy && !ShareModel.done && !(tooLarge)
-        caption?.isEnabled = !ShareModel.busy && !ShareModel.done
+        main?.isEnabled = running && !state.busy && !state.done && !tooLarge
+        caption?.isEnabled = !state.busy && !state.done
         // D-pad order: caption, the main button, then Open the app; only views that can take focus.
         val order = listOfNotNull<View>(caption, main, openApp).filter { it.isEnabled && it.visibility == View.VISIBLE }
         for (v in listOfNotNull<View>(caption, main, openApp)) { v.nextFocusDownId = View.NO_ID; v.nextFocusForwardId = View.NO_ID }

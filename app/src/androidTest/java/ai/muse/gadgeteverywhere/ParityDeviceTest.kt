@@ -281,8 +281,9 @@ class ParityDeviceTest {
     private class ShareStub(val uploadReply: org.json.JSONObject = org.json.JSONObject().put("ok", true)) : ChatSender {
         val sends = java.util.concurrent.atomic.AtomicInteger()
         val uploads = java.util.concurrent.atomic.AtomicInteger()
+        val texts = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
-            sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "share reply")
+            texts.add(text); sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "share reply")
         }
         override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject { uploads.incrementAndGet(); return uploadReply }
         override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
@@ -339,7 +340,7 @@ class ParityDeviceTest {
         instrumentation.runOnMainSync { v = activity.window.decorView.findViewWithTag<View>(tag)?.isEnabled ?: false }
         return v
     }
-    private fun waitIdle() = eventually { !ShareModel.busy }
+    private fun waitIdle(activity: android.app.Activity) = eventually { !(activity as ShareActivity).state.busy }
 
     @Test fun shareOtherFileOffersSaveToMuseFiles() {
         val intent = sendIntent("application/pdf", sharedFile("doc.pdf", byteArrayOf(1, 2, 3)))
@@ -373,7 +374,7 @@ class ParityDeviceTest {
             eventually { enabled(activity, "share_save") }
             click(activity, "share_save")
             eventually { chatTexts(activity).contains("This file is too large (8 MB max)") }
-            waitIdle()
+            waitIdle(activity)
             assertEquals(0, stub.uploads.get())
         }
     }
@@ -395,7 +396,7 @@ class ParityDeviceTest {
             assertEquals(View.VISIBLE, visibility(activity, "share_notice"))
             assertFalse(enabled(activity, "share_send"))
             click(activity, "share_send")
-            Thread.sleep(1500); waitIdle()
+            Thread.sleep(1500); waitIdle(activity)
             assertEquals(0, stub.sends.get())
         }
         withShare(stub, intent, true) { activity ->
@@ -457,6 +458,7 @@ class ParityDeviceTest {
             val sources = listOf(
                 android.net.Uri.fromFile(secret),
                 android.net.Uri.parse("content://no.such.authority.example/x"),
+                android.net.Uri.parse("content://ai.muse.gadgeteverywhere.androidx-startup/x"),
                 android.net.Uri.parse("content://0@ai.muse.gadgeteverywhere.test.files/x"),
                 android.net.Uri.parse("file://" + secret.absolutePath))
             for (uri in sources) for (type in listOf("application/pdf", "image/jpeg", "text/plain")) {
@@ -468,6 +470,24 @@ class ParityDeviceTest {
             assertEquals(0, stub.sends.get() + stub.uploads.get())
         } finally { secret.delete() }
     }
+
+    private fun launchShare(text: String) = androidx.test.core.app.ActivityScenario.launch<ShareActivity>(
+        sendIntent("text/plain", text = text).setClass(context, ShareActivity::class.java))
+    /** Another share in its own task, so the first one stays alive behind it (ActivityScenario would replace the task). */
+    private fun launchOther(text: String, first: android.app.Activity): ShareActivity {
+        instrumentation.runOnMainSync {
+            context.startActivity(sendIntent("text/plain", text = text).setClass(context, ShareActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+        }
+        eventually { val v = GadgetApplication.visibleActivity.get(); v is ShareActivity && v !== first }
+        return GadgetApplication.visibleActivity.get() as ShareActivity
+    }
+    private fun <T : android.app.Activity> androidx.test.core.app.ActivityScenario<T>.activity(): T {
+        var a: T? = null; onActivity { a = it }; return a!!
+    }
+    private fun typeCaption(activity: android.app.Activity, text: String) =
+        instrumentation.runOnMainSync { findEdit(activity.window.decorView)!!.setText(text) }
+    private fun state(activity: android.app.Activity) = (activity as ShareActivity).state
 
     @Test fun anOlderSharesReplyNeverLandsOnANewerShare() {
         val gate = java.util.concurrent.CountDownLatch(1)
@@ -483,24 +503,97 @@ class ParityDeviceTest {
         val old = ChatClient.sender
         val oldRunning = ShareModel.serviceRunning
         ChatClient.sender = stub; ShareModel.reset(); ShareModel.serviceRunning = { true }
+        var a: androidx.test.core.app.ActivityScenario<ShareActivity>? = null
+        val others = mutableListOf<android.app.Activity>()
         try {
-            val a = androidx.test.core.app.ActivityScenario.launch<ShareActivity>(sendIntent("text/plain", text = "[gadget test] A").setClass(context, ShareActivity::class.java))
-            var activityA: android.app.Activity? = null
-            a.onActivity { activityA = it }
-            eventually { enabled(activityA!!, "share_send") }
-            click(activityA!!, "share_send")
+            a = launchShare("[gadget test] A")
+            val activityA = a.activity()
+            eventually { enabled(activityA, "share_send") }
+            click(activityA, "share_send")
             eventually { stub.sends.get() == 1 }
-            val b = androidx.test.core.app.ActivityScenario.launch<ShareActivity>(sendIntent("text/plain", text = "[gadget test] B").setClass(context, ShareActivity::class.java))
-            var activityB: android.app.Activity? = null
-            b.onActivity { activityB = it }
-            eventually { enabled(activityB!!, "share_send") }
+            val activityB = launchOther("[gadget test] B", activityA); others.add(activityB)
+            eventually { enabled(activityB, "share_send") }
             gate.countDown()
-            Thread.sleep(2000)
-            assertFalse(chatTexts(activityB!!).contains("reply for A"))
-            assertTrue("B's button must stay usable", enabled(activityB!!, "share_send"))
-            assertFalse(ShareModel.done); assertFalse(ShareModel.busy); assertNull(ShareModel.status)
-            b.close(); a.close()
-        } finally { gate.countDown(); ChatClient.sender = old; ShareModel.reset(); ShareModel.serviceRunning = oldRunning }
+            eventually { state(activityA).done }
+            assertFalse(chatTexts(activityB).contains("reply for A"))
+            assertTrue("B's button must stay usable", enabled(activityB, "share_send"))
+            assertFalse(state(activityB).done); assertFalse(state(activityB).busy); assertNull(state(activityB).status)
+        } finally {
+            gate.countDown(); instrumentation.runOnMainSync { others.forEach { it.finish() } }; a?.close()
+            ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
+            eventually { ShareModel.size() == 0 }; ShareModel.reset()
+        }
+    }
+
+    @Test fun resumingAnOlderShareShowsItsOwnStateAndCaption() {
+        val stub = ShareStub()
+        val old = ChatClient.sender; val oldRunning = ShareModel.serviceRunning
+        ChatClient.sender = stub; ShareModel.reset(); ShareModel.serviceRunning = { true }
+        var a: androidx.test.core.app.ActivityScenario<ShareActivity>? = null
+        val others = mutableListOf<android.app.Activity>()
+        try {
+            a = launchShare("[gadget test] A text")
+            val activityA = a.activity()
+            eventually { enabled(activityA, "share_send") }
+            typeCaption(activityA, "CA")
+            val activityB = launchOther("[gadget test] B text", activityA); others.add(activityB)
+            eventually { enabled(activityB, "share_send") }
+            typeCaption(activityB, "CB")
+            click(activityB, "share_send")
+            eventually { state(activityB).done }
+            assertEquals(listOf("CB\n\n[gadget test] B text"), stub.texts.toList())
+            val bStatus = state(activityB).status
+            // Back to A: it shows its own state, not B's, and its Send is usable.
+            instrumentation.runOnMainSync { instrumentation.callActivityOnResume(activityA) }
+            assertFalse(state(activityA).done)
+            assertNull(state(activityA).status)
+            assertTrue(enabled(activityA, "share_send"))
+            assertEquals("CA", state(activityA).caption.ifEmpty { var t = ""; instrumentation.runOnMainSync { t = findEdit(activityA.window.decorView)!!.text.toString() }; t })
+            click(activityA, "share_send")
+            eventually { state(activityA).done }
+            assertEquals(listOf("CB\n\n[gadget test] B text", "CA\n\n[gadget test] A text"), stub.texts.toList())
+            // A cannot be sent twice; B was not touched.
+            click(activityA, "share_send"); Thread.sleep(500)
+            assertEquals(2, stub.sends.get())
+            assertTrue(state(activityB).done); assertEquals(bStatus, state(activityB).status); assertEquals("CB", state(activityB).caption)
+        } finally {
+            instrumentation.runOnMainSync { others.forEach { it.finish() } }; a?.close()
+            ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
+            eventually { ShareModel.size() == 0 }; ShareModel.reset()
+        }
+    }
+
+    @Test fun recreatingAnOlderShareLeavesTheNewerOneAlone() {
+        val stub = ShareStub()
+        val old = ChatClient.sender; val oldRunning = ShareModel.serviceRunning
+        ChatClient.sender = stub; ShareModel.reset(); ShareModel.serviceRunning = { true }
+        var a: androidx.test.core.app.ActivityScenario<ShareActivity>? = null
+        val others = mutableListOf<android.app.Activity>()
+        try {
+            a = launchShare("[gadget test] A text")
+            val activityA = a.activity()
+            eventually { enabled(activityA, "share_send") }
+            typeCaption(activityA, "CA")
+            val tokenA = state(activityA).token
+            val activityB = launchOther("[gadget test] B text", activityA); others.add(activityB)
+            eventually { enabled(activityB, "share_send") }
+            click(activityB, "share_send")
+            eventually { state(activityB).done }
+            val bState = state(activityB); val bStatus = bState.status
+            instrumentation.runOnMainSync { activityA.recreate() }
+            eventually { a.activity() !== activityA }
+            assertEquals(tokenA, state(a.activity()).token)
+            val sizeNow = ShareModel.size()
+            assertEquals(2, sizeNow)
+            assertSame(bState, state(activityB)); assertTrue(bState.done); assertFalse(bState.busy); assertEquals(bStatus, bState.status)
+            assertEquals(tokenA, ShareModel.entry(tokenA).token)
+            assertEquals("CA", ShareModel.entry(tokenA).caption)
+            assertEquals(1, stub.sends.get())
+        } finally {
+            instrumentation.runOnMainSync { others.forEach { it.finish() } }; a?.close()
+            ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
+            eventually { ShareModel.size() == 0 }; ShareModel.reset()
+        }
     }
 }
 
