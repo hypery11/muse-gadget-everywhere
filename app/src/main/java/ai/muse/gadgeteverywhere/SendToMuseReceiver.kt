@@ -70,7 +70,7 @@ class SendToMuseReceiver : BroadcastReceiver() {
                 val result = try {
                     ChatClient.sender.send(text, image?.first, image?.second, sessionId, waitS)
                 } catch (e: Throwable) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName.ifEmpty { "Error" }) }
-                if (result.optBoolean("ok")) sendReply(app, reply, true, true, result.optString("reply"))
+                if (result.optBoolean("ok")) sendReply(app, reply, true, true, ChatClient.replyText(result))
                 else sendReply(app, reply, true, false, result.optString("error").ifBlank { "Failed" })
             }
         }

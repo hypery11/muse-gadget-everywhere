@@ -45,6 +45,9 @@ object ChatClient {
         } catch (e: Exception) { failure(e).put("status", 0).put("messages", JSONArray()) }
     }
 
+    /** The answer in a send result, or "" when Muse gave none ("reply" missing or JSON null, which optString turns into "null"). */
+    fun replyText(result: JSONObject): String = if (result.isNull("reply")) "" else result.optString("reply")
+
     /** The default talks to Python; device tests replace it so they never reach a real Muse. */
     @Volatile var sender: ChatSender = PythonSender
 

@@ -86,7 +86,7 @@ object ShareModel {
     }
 
     private fun handleSend(entry: Entry, result: org.json.JSONObject) {
-        if (result.optBoolean("ok")) finish(entry, result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }, false, true)
+        if (result.optBoolean("ok")) finish(entry, ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }, false, true)
         else finish(entry, app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
     }
 

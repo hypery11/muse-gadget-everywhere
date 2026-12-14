@@ -57,6 +57,14 @@ def test_send_relays_the_reply_from_muse(short_cwd):
     assert json.loads(chat.send_json("x"))["ok"] is False  # server is gone now
 
 
+def test_send_keeps_a_missing_answer_as_none(short_cwd):
+    # Kotlin's ChatClient.replyText relies on this: None (JSON null) means no answer came.
+    reply = {"ok": True, "reply": None, "detail": "no answer within 120 seconds"}
+    t = fake_server(reply, [])
+    assert json.loads(chat.send_json("hi")) == reply
+    t.join(5)
+
+
 def test_send_without_a_registered_session_fails_fast(short_cwd):
     started = time.monotonic()
     out = chat.send("hi")

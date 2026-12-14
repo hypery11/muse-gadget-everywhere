@@ -60,7 +60,7 @@ object ChatModel {
         ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result ->
             busy = false
             waiting.pending = false
-            if (result.optBoolean("ok")) waiting.text = result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }
+            if (result.optBoolean("ok")) waiting.text = ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }
             else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
             refresh()
         }

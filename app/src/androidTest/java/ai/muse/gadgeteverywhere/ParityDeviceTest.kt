@@ -138,11 +138,12 @@ class ParityDeviceTest {
         checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(heic)))
     }
 
-    private class Stub(val gate: java.util.concurrent.CountDownLatch? = null) : ChatSender {
+    /** [reply] may be JSONObject.NULL: what the Muse sends when no answer came in time. */
+    private class Stub(val gate: java.util.concurrent.CountDownLatch? = null, val reply: Any = "stub reply") : ChatSender {
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
-            return org.json.JSONObject().put("ok", true).put("reply", "stub reply")
+            return org.json.JSONObject().put("ok", true).put("reply", reply)
         }
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
         @Volatile var historyRows: List<String> = emptyList()
@@ -288,7 +289,7 @@ class ParityDeviceTest {
         } finally { ChatClient.sender = old }
     }
 
-    private class ShareStub(val uploadReply: org.json.JSONObject = org.json.JSONObject().put("ok", true)) : ChatSender {
+    private class ShareStub(val uploadReply: org.json.JSONObject = org.json.JSONObject().put("ok", true), val sendReply: Any = "share reply") : ChatSender {
         val sends = java.util.concurrent.atomic.AtomicInteger()
         val uploads = java.util.concurrent.atomic.AtomicInteger()
         val texts = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -298,7 +299,7 @@ class ParityDeviceTest {
         val imageSizes = java.util.concurrent.CopyOnWriteArrayList<Int>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sessions.add(sessionId); waits.add(waitS); mimes.add(mime); imageSizes.add(image?.size ?: 0)
-            texts.add(text); sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "share reply")
+            texts.add(text); sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", sendReply)
         }
         override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject { uploads.incrementAndGet(); return uploadReply }
         override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
@@ -774,6 +775,129 @@ class ParityDeviceTest {
             assertTrue(next(r).getBoolean("ok"))
             assertEquals("image/jpeg", stub.mimes.last()); assertTrue(stub.imageSizes.last() > 0)
         }
+    }
+
+    // ---- a send Muse acknowledged without an answer: the reply is JSON null ----
+
+    /** Android's org.json, where optString turns JSON null into "null"; a host JVM has no such org.json. */
+    @Test fun replyTextIsEmptyForMissingOrNull() {
+        fun parsed(json: String) = org.json.JSONObject(json)
+        assertEquals("", ChatClient.replyText(parsed("""{"ok":true,"reply":null,"detail":"no answer"}""")))
+        assertEquals("", ChatClient.replyText(parsed("""{"ok":true}""")))
+        assertEquals("", ChatClient.replyText(org.json.JSONObject().put("reply", org.json.JSONObject.NULL)))
+        assertEquals("", ChatClient.replyText(parsed("""{"ok":true,"reply":""}""")))
+        assertEquals("pong", ChatClient.replyText(parsed("""{"ok":true,"reply":"pong"}""")))
+        assertEquals("null", ChatClient.replyText(parsed("""{"ok":true,"reply":"null"}""")))
+    }
+
+    @Test fun chatPageShowsNoReplyInsteadOfNull() {
+        val old = ChatClient.sender
+        ChatClient.sender = Stub(reply = org.json.JSONObject.NULL); ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null }
+                instrumentation.runOnMainSync {
+                    findEdit(activity!!.window.decorView)!!.setText("[gadget test] no answer")
+                    activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { chatTexts(activity!!).contains(context.getString(R.string.chat_no_reply)) }
+                assertFalse(chatTexts(activity!!).contains("null"))
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    @Test fun shareShowsNoReplyInsteadOfNull() {
+        withShare(ShareStub(sendReply = org.json.JSONObject.NULL), sendIntent("text/plain", text = "[gadget test] no answer"), true) { activity ->
+            eventually { enabled(activity, "share_send") }
+            click(activity, "share_send")
+            eventually { state(activity).done }
+            assertEquals(context.getString(R.string.chat_no_reply), state(activity).status)
+            assertFalse(chatTexts(activity).contains("null"))
+        }
+    }
+
+    @Test fun voiceShowsNoReplyInsteadOfNull() {
+        val old = ChatClient.sender
+        ChatClient.sender = Stub(reply = org.json.JSONObject.NULL)
+        try {
+            androidx.test.core.app.ActivityScenario.launch<VoiceActivity>(Intent(context, VoiceActivity::class.java)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                instrumentation.runOnMainSync {
+                    findEdit(activity!!.window.decorView)!!.setText("[gadget test] no answer")
+                    findButton(activity!!.window.decorView, context.getString(R.string.voice_send))!!.performClick()
+                }
+                eventually { chatTexts(activity!!).contains(context.getString(R.string.chat_no_reply)) }
+                assertFalse(chatTexts(activity!!).contains("null"))
+            }
+        } finally { ChatClient.sender = old }
+    }
+
+    private fun findButton(view: View, text: String): android.widget.Button? {
+        if (view is android.widget.Button && view.text.toString() == text) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findButton(view.getChildAt(i), text)?.let { return it }
+        return null
+    }
+
+    @Test fun automationRepliesEmptyTextForAMissingAnswer() {
+        withAutomation(true, true, ShareStub(sendReply = org.json.JSONObject.NULL)) { r ->
+            broadcast(goodKey); val b = next(r)
+            assertTrue(b.getBoolean("ok")); assertEquals("", b.getString("reply"))
+        }
+    }
+
+    // ---- the TV keyboard opens only when the user picks a text field ----
+
+    private fun imeShown(): Boolean {
+        val out = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("dumpsys input_method"))
+            .bufferedReader().use { it.readText() }
+        return Regex("mInputShown=(true|false)").find(out)?.groupValues?.get(1) == "true"
+    }
+    private fun settledWithFocus(activity: android.app.Activity) {
+        eventually { var focused = false; instrumentation.runOnMainSync { focused = activity.hasWindowFocus() }; focused }
+        Thread.sleep(1500)   // the keyboard opens shortly after the window gains focus, if it is going to
+    }
+    private fun tvOnly() = org.junit.Assume.assumeTrue("the keyboard opens by itself only on large screens such as TVs", Hardware.isTv(context))
+
+    @Test fun tvShareKeyboardOpensOnlyWhenTheCaptionIsPicked() {
+        tvOnly()
+        withShare(ShareStub(), sendIntent("text/plain", text = "[gadget test] x"), true) { activity ->
+            eventually { chatView(activity, "share_caption")?.isFocused == true }
+            settledWithFocus(activity)
+            assertFalse("the keyboard opened by itself", imeShown())
+            // OK on the remote picks the focused caption field.
+            instrumentation.uiAutomation.executeShellCommand("input keyevent 23").close()
+            eventually(5000) { imeShown() }
+            instrumentation.uiAutomation.executeShellCommand("input keyevent 4").close()
+            eventually(5000) { !imeShown() }
+        }
+    }
+
+    @Test fun tvVoiceKeyboardStaysClosedAtStart() {
+        tvOnly()
+        androidx.test.core.app.ActivityScenario.launch<VoiceActivity>(Intent(context, VoiceActivity::class.java)).use { scenario ->
+            var activity: android.app.Activity? = null
+            scenario.onActivity { activity = it }
+            settledWithFocus(activity!!)
+            assertFalse("the keyboard opened by itself", imeShown())
+        }
+    }
+
+    @Test fun tvChatKeyboardStaysClosedAtStart() {
+        tvOnly()
+        val old = ChatClient.sender
+        ChatClient.sender = Stub(); ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null }
+                settledWithFocus(activity!!)
+                assertFalse("the keyboard opened by itself", imeShown())
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
     }
 
     // ---- the real Muse: opt-in with -e cloud true on a paired device ----

@@ -54,7 +54,7 @@ class VoiceActivity : Activity(), RecognitionListener {
                     ChatClient.send(this@VoiceActivity, text, null, null) { result ->
                         isEnabled = true
                         if (isDestroyed) return@send
-                        status.text = if (result.optBoolean("ok")) result.optString("reply").ifBlank { getString(R.string.chat_no_reply) }
+                        status.text = if (result.optBoolean("ok")) ChatClient.replyText(result).ifBlank { getString(R.string.chat_no_reply) }
                                       else getString(R.string.chat_failed, result.optString("error", getString(R.string.err_no_detail)))
                     }
                 }

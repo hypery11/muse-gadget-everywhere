@@ -72,6 +72,9 @@ def image_payload(data: bytes, mime: str, filename: str) -> dict:
 
 def send(message: str, image: dict | None = None, session_id: str | None = None,
          wait_s: int = 120) -> dict:
+    """Upstream's reply as is: ``"reply"`` is None when Muse gave no answer in time (then
+    ``"detail"`` says why) and "" when it finished without text. Kotlin reads it with
+    ``ChatClient.replyText``, which turns both into ""."""
     request: dict = {"message": message, "wait": wait_s}
     if image is not None:
         request["image"] = image
