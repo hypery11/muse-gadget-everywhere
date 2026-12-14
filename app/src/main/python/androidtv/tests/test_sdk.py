@@ -313,3 +313,36 @@ def test_resetting_during_a_token_rotation_stays_reset(files, monkeypatch):
     service = Service(identity.load_or_create(), AndroidExecutor(android_account(str(files))))
     asyncio.run(service._maybe_refresh(config.load_json(config.PAIRING_FILE), force=True))
     assert config.load_json(config.PAIRING_FILE) is None
+
+
+def test_a_crash_is_reported_once_on_the_next_connection(files, tmp_path, monkeypatch):
+    earlier_pairing(files)
+    from androidtv import service
+
+    async def explode(_service, _runtime):
+        raise RuntimeError("boom")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_serve", explode)
+        service.prepare_start()
+        patch.chdir(tmp_path)
+        with pytest.raises(RuntimeError, match="boom"):
+            service.main(str(files), ".", "Test TV")
+
+    async def collect(vm, _request, _device):
+        seen = []
+        try:
+            while True:
+                seen.append(await asyncio.wait_for(vm.next_message(), 3))
+        except asyncio.TimeoutError:
+            return seen
+
+    def reports(messages):
+        return [m for m in messages if "link.error_report" in (m.get("method"), m.get("type"))]
+
+    second = reports(serve(files, tmp_path, monkeypatch, collect))
+    assert len(second) == 1
+    assert second[0]["report"]["kind"] == "crash"
+    assert second[0]["report"]["fault"]["cause"] == "RuntimeError"
+    assert "boom" not in json.dumps(second[0])
+    assert reports(serve(files, tmp_path, monkeypatch, collect)) == []

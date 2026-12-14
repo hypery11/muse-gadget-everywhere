@@ -39,7 +39,7 @@ def invoke(command: str, params_json: str) -> str:
 def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None:
     from androidtv.env import adopt_pairing, configure
     configure(files_dir, cache_dir)
-    from musegadget import config, identity
+    from musegadget import __version__, config, error_report, identity
     from musegadget.service import Service
     from androidtv.compat import AndroidExecutor, android_account
     from androidtv.guide import GUIDE, MODEL_ID, MODEL_NAME
@@ -55,7 +55,8 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None
                       sdk_token=sdk_token, display_name=display_name,
                       model_id=MODEL_ID, model_name=MODEL_NAME, guide=GUIDE)
     try:
-        asyncio.run(_serve(service, runtime))
+        with error_report.watch_run(__version__):
+            asyncio.run(_serve(service, runtime))
     finally:
         runtime.close()
 
