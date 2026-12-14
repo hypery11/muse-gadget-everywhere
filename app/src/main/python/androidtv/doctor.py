@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+NETWORK_NAME = "Network"
 CLOCK_LIMIT_SECONDS = 120
 CLOCK_TIMEOUT = 5
 
@@ -95,9 +96,9 @@ def check_pairing_android(directory: Path) -> dict:
 
 def check_service(state: dict) -> dict:
     name = state.get("state") if isinstance(state, dict) else None
-    if name == "connected":
+    if name in ("connected", "running"):
         return _check("Service", "ok", "The service is connected to Muse.")
-    if name in ("connecting", "reconnecting"):
+    if name in ("connecting", "reconnecting", "starting"):
         return _check("Service", "warn", f"The service is {name}.",
                       "Wait a minute; if it stays this way, check the network below.")
     if name == "unpaired":
@@ -105,6 +106,9 @@ def check_service(state: dict) -> dict:
                       "Pair this device from the Muse app.")
     if name == "stopped":
         return _check("Service", "fail", "The service is stopped.", "Press Start service.")
+    if name == "error":
+        return _check("Service", "fail", "The service stopped after an error.",
+                      "Press Start service. If it fails again, report the device model.")
     return _check("Service", "warn", "The service has not reported a state yet.",
                   "Press Start service if it is not running.")
 
@@ -112,7 +116,9 @@ def check_service(state: dict) -> dict:
 def check_network() -> dict:
     from musegadget import doctor
 
-    return _from_upstream(doctor.check_network())
+    result = _from_upstream(doctor.check_network())
+    result["name"] = NETWORK_NAME
+    return result
 
 
 def check_trust_store() -> dict:

@@ -16,18 +16,12 @@ object Doctor {
 
     fun androidChecks(context: Context): JSONArray {
         val checks = JSONArray()
-        for (build in listOf(::service, ::notifications, ::bluetooth, ::advertising, ::battery, ::autoStart, ::microphone, ::camera, ::proxy)) {
+        for (build in listOf(::notifications, ::bluetooth, ::advertising, ::battery, ::autoStart, ::microphone, ::camera, ::proxy)) {
             checks.put(try { build(context) } catch (_: RuntimeException) {
                 item(context, R.string.doctor_check_unknown, "warn", R.string.doctor_unknown_detail)
             })
         }
         return checks
-    }
-
-    private fun service(context: Context) = when (GadgetService.lastState) {
-        "error" -> item(context, R.string.doctor_service, "fail", R.string.doctor_service_error, R.string.doctor_service_error_next)
-        "stopped" -> item(context, R.string.doctor_service, "warn", R.string.doctor_service_stopped, R.string.doctor_service_stopped_next)
-        else -> item(context, R.string.doctor_service, "ok", R.string.doctor_service_running)
     }
 
     private fun notifications(context: Context): JSONObject {

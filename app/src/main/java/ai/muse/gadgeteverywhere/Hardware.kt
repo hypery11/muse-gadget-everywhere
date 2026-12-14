@@ -18,11 +18,15 @@ object Hardware {
 
     /** The microphone feature, or an attached input; a stub built-in mic does not count. */
     fun micAvailable(context: Context): Boolean {
-        if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) return true
-        if (Build.VERSION.SDK_INT < 23) return false
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        return audio.getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.type in externalInputs }
+        val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val types = audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.type }?.toIntArray() ?: IntArray(0)
+        return micAvailable(declared, types)
     }
+
+    /** The rule alone: a declared feature, or an attached input of an external kind. */
+    fun micAvailable(declared: Boolean, inputTypes: IntArray): Boolean =
+        declared || inputTypes.any { it in externalInputs }
 
     fun cameraAvailable(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)

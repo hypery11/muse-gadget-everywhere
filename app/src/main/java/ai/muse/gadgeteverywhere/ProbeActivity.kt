@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Log
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -98,16 +99,21 @@ class ProbeActivity : Activity() {
                 val state = JSONObject().put("state", GadgetService.lastState).toString()
                 JSONObject(Python.getInstance().getModule("androidtv.doctor")
                     .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
-            } catch (e: Exception) { null }
+            } catch (e: Exception) {
+                // The class only: messages can carry paths or parameters.
+                Log.e("ProbeActivity", "Health check failed: ${e.javaClass.simpleName}")
+                e.javaClass.simpleName
+            }
             runOnUiThread { if (!isDestroyed) showHealth(result) }
         }.start()
     }
 
-    private fun showHealth(result: JSONObject?) {
+    private fun showHealth(outcome: Any) {
         healthRows.removeAllViews()
+        val result = outcome as? JSONObject
         if (result == null) {
             lastReport = ""
-            healthNote.text = getString(R.string.health_failed)
+            healthNote.text = getString(R.string.health_failed, outcome.toString())
             return
         }
         lastReport = result.getString("report")
@@ -118,7 +124,7 @@ class ProbeActivity : Activity() {
             val tone = Ui.run {
                 brand(when (check.getString("status")) { "ok" -> R.color.ok; "fail" -> R.color.bad; else -> R.color.warn })
             }
-            val name = check.getString("name").let { if (it == "Muse API TCP") getString(R.string.health_network) else it }
+            val name = check.getString("name")
             val status = check.getString("status").uppercase()
             healthRows.addView(Ui.statusRow(this, name, status, tone).first)
             healthRows.addView(Ui.bodyText(this, 13f).apply {

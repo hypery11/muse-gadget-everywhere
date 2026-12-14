@@ -63,7 +63,7 @@ def test_missing_pairing_is_a_fail_with_a_next_step(files, offline):
     pairing = checks[0]
     assert pairing["status"] == "fail" and pairing["next"]
     assert [c["name"] for c in checks[:6]] == [
-        "Pairing", "SDK token", "Service", "Muse API TCP", "Root CAs", "Clock"]
+        "Pairing", "SDK token", "Service", "Network", "Root CAs", "Clock"]
 
 
 def test_android_checks_come_last_and_pass_through(files, offline):
@@ -191,3 +191,14 @@ def test_upstream_checks_are_scrubbed_before_report(files, offline, monkeypatch)
 def test_well_formed_pairing_passes(files, offline):
     pair(files, node_id="gadget-abcdef")
     assert doctor.diagnose([], {})[0]["status"] == "ok"
+
+
+@pytest.mark.parametrize("state,status", [
+    ("connected", "ok"), ("running", "ok"),
+    ("connecting", "warn"), ("reconnecting", "warn"), ("starting", "warn"),
+    ("stopped", "fail"), ("unpaired", "fail"), ("error", "fail"),
+])
+def test_service_states_map_consistently(state, status):
+    result = doctor.check_service({"state": state})
+    assert result["status"] == status
+    assert (result["status"] == "ok") == (result["next"] == "")

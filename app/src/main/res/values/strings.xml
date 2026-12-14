@@ -200,7 +200,7 @@
     <string name="settings_save_failed">Settings could not be saved. Please try again.</string>
     <string name="health_title">Health check</string>
     <string name="health_running">Checking…</string>
-    <string name="health_failed">The health check could not run.</string>
+    <string name="health_failed">The health check could not run (%1$s).</string>
     <string name="health_run_again">Run again</string>
     <string name="health_share">Share report</string>
     <string name="health_save">Save report</string>
@@ -208,15 +208,8 @@
     <string name="health_saved">Saved to %1$s</string>
     <string name="health_save_failed">Could not save the report.</string>
     <string name="health_next">Next: %1$s</string>
-    <string name="health_network">Network (Muse API)</string>
     <string name="doctor_check_unknown">Android check</string>
     <string name="doctor_unknown_detail">This check could not be read on this device.</string>
-    <string name="doctor_service">Android service</string>
-    <string name="doctor_service_error">The background service stopped after an error.</string>
-    <string name="doctor_service_error_next">Press Start service. If it fails again, report the device model.</string>
-    <string name="doctor_service_stopped">The background service is not running.</string>
-    <string name="doctor_service_stopped_next">Press Start service.</string>
-    <string name="doctor_service_running">The background service is running.</string>
     <string name="doctor_notifications">Notifications</string>
     <string name="doctor_notifications_on">Notifications are allowed.</string>
     <string name="doctor_notifications_off">Notifications are blocked, so a service error would go unseen.</string>

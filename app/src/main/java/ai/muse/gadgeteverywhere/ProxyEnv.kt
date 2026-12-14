@@ -10,7 +10,9 @@ object ProxyEnv {
     private fun info(context: Context): ProxyInfo? {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
         return try {
-            manager.getLinkProperties(manager.activeNetwork)?.httpProxy
+            // The default proxy includes a global one (settings, device management)
+            // that the active network's link properties don't carry.
+            manager.defaultProxy
         } catch (_: RuntimeException) { null }
     }
 

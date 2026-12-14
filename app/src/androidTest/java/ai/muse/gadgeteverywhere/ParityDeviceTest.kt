@@ -43,19 +43,30 @@ class ParityDeviceTest {
         eventually {
             var rows = emptyList<String>()
             instrumentation.runOnMainSync { rows = texts(activity.window.decorView) }
-            rows.any { it == "Pairing" } && rows.any { it.startsWith("Network") }
+            rows.any { it == "Pairing" } && rows.any { it == "Network" }
         }
     }
 
     @Test fun micDetectionIgnoresAStubBuiltInMic() {
+        val builtIn = android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC
+        assertFalse(Hardware.micAvailable(false, intArrayOf(builtIn)))
+        assertFalse(Hardware.micAvailable(false, intArrayOf()))
+        assertTrue(Hardware.micAvailable(true, intArrayOf()))
+        assertTrue(Hardware.micAvailable(true, intArrayOf(builtIn)))
+        val external = mutableListOf(
+            android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        if (android.os.Build.VERSION.SDK_INT >= 31) external.add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+        for (type in external) assertTrue("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
+        // The Context overload delegates to the same rule.
         val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
-        val available = Hardware.micAvailable(context)
-        val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-        val external = audio.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS).any {
-            it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
-                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-        }
-        assertTrue("available=$available declared=$declared external=$external", available == declared || external)
-        if (Hardware.isTv(context) && !declared && !external) assertFalse(available)
+        if (declared) assertTrue(Hardware.micAvailable(context))
+    }
+
+    /** Opt-in: set `settings put global http_proxy host:port` and pass -e expectProxy http://host:port. */
+    @Test fun proxyFollowsTheGlobalSetting() {
+        val expected = InstrumentationRegistry.getArguments().getString("expectProxy")
+        org.junit.Assume.assumeTrue("needs a global proxy set from the shell", expected != null)
+        assertEquals(expected, ProxyEnv.current(context).first)
     }
 }
