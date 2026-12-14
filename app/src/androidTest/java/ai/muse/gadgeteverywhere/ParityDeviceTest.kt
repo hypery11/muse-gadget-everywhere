@@ -117,19 +117,104 @@ class ParityDeviceTest {
             @Suppress("DEPRECATION")
             webp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP, 90, it) }
             checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(webp)))
-            // HEIC encoding is only attempted where the device supports it.
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                val heic = java.io.File(context.cacheDir, "prep-test.heic")
-                try {
-                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 3000, 2000, true)
-                    val made = heic.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.valueOf("HEIC"), 90, it) }
-                    if (made && heic.length() > 0) checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(heic)))
-                } catch (_: Exception) { }
-            }
         }
         val junk = java.io.File(context.cacheDir, "junk.png").apply { writeText("not an image") }
         try { ImagePrep.forMuse(context, android.net.Uri.fromFile(junk)); fail("expected a failure") }
         catch (e: IllegalArgumentException) { assertEquals("Can't read this image", e.message) }
+    }
+
+    @Test fun heicPhotoBecomesAShrunkenJpeg() {
+        org.junit.Assume.assumeTrue("HEIC needs ImageDecoder (API 28+)", android.os.Build.VERSION.SDK_INT >= 28)
+        val heic = java.io.File(context.cacheDir, "fixture.heic")
+        instrumentation.context.assets.open("large.heic").use { input -> heic.outputStream().use { input.copyTo(it) } }
+        checkPrepared(ImagePrep.forMuse(context, android.net.Uri.fromFile(heic)))
+    }
+
+    private class Stub(val gate: java.util.concurrent.CountDownLatch? = null) : ChatSender {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+            sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            return org.json.JSONObject().put("ok", true).put("reply", "stub reply")
+        }
+        override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
+        override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    private fun chatTexts(activity: android.app.Activity): List<String> {
+        var rows = emptyList<String>()
+        instrumentation.runOnMainSync { rows = texts(activity.window.decorView) }
+        return rows
+    }
+    private fun chatView(activity: android.app.Activity, tag: String): View? {
+        var v: View? = null
+        instrumentation.runOnMainSync { v = activity.window.decorView.findViewWithTag(tag) }
+        return v
+    }
+
+    @Test fun chatSurvivesSaveInstanceStateWhileStopped() {
+        val old = ChatClient.sender; val stub = Stub()
+        ChatClient.sender = stub; ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null }
+                // What happens each time another screen (picker, recognizer) covers the activity.
+                instrumentation.runOnMainSync { instrumentation.callActivityOnSaveInstanceState(activity!!, android.os.Bundle()) }
+                instrumentation.runOnMainSync {
+                    val box = findEdit(activity!!.window.decorView)!!
+                    box.setText("[gadget test] caption")
+                    activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { chatTexts(activity!!).contains("stub reply") }
+                val rows = chatTexts(activity!!)
+                assertTrue(rows.any { it.contains("[gadget test] caption") })
+                assertEquals(listOf("[gadget test] caption"), stub.sent.toList())
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    private fun findEdit(view: View): android.widget.EditText? {
+        if (view is android.widget.EditText) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findEdit(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    @Test fun chatReplySurvivesRecreateMidSend() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val old = ChatClient.sender; val stub = Stub(gate)
+        ChatClient.sender = stub; ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null }
+                instrumentation.runOnMainSync {
+                    findEdit(activity!!.window.decorView)!!.setText("[gadget test] mid-send")
+                    activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { stub.sent.size == 1 }
+                assertFalse("Send is disabled in flight", chatView(activity!!, "chat_send")!!.isEnabled)
+                scenario.recreate()
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null }
+                assertFalse("still disabled after recreate", chatView(activity!!, "chat_send")!!.isEnabled)
+                assertTrue(chatTexts(activity!!).any { it.contains("answering") })
+                // A second tap must not send again.
+                instrumentation.runOnMainSync { activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick() }
+                gate.countDown()
+                eventually { chatTexts(activity!!).contains("stub reply") }
+                assertEquals(1, chatTexts(activity!!).count { it == "stub reply" })
+                assertEquals(1, stub.sent.size)
+                eventually { chatView(activity!!, "chat_send")!!.isEnabled }
+            }
+        } finally { gate.countDown(); ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    @Test fun defaultSenderNeedsNoEarlierChatClientCall() {
+        instrumentation.runOnMainSync { GadgetService.stop(context) }
+        val result = try { ChatClient.sender.history(20) } catch (e: UninitializedPropertyAccessException) { fail("hidden initialisation order"); return }
+        assertTrue(result.has("ok"))
     }
 
     @Test fun chatPageHidesDictationWithoutMic() {

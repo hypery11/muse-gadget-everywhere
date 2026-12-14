@@ -8,9 +8,13 @@ import java.lang.ref.WeakReference
 class GadgetApplication : Application(), Application.ActivityLifecycleCallbacks {
     companion object {
         @Volatile var visibleActivity = WeakReference<Activity>(null)
+        /** Set in onCreate, which runs before any activity, service or receiver of the process. */
+        lateinit var app: Application
+            private set
     }
     override fun onCreate() {
         super.onCreate()
+        app = this
         registerActivityLifecycleCallbacks(this)
     }
     override fun onActivityResumed(activity: Activity) { visibleActivity = WeakReference(activity) }

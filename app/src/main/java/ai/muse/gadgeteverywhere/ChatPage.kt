@@ -16,18 +16,28 @@ import ai.muse.gadgeteverywhere.Ui.dp
 import java.io.File
 import java.util.concurrent.Executors
 
-/** The Chat page of the control screen. The conversation outlives the views, which are rebuilt per visit. */
-class ChatPage(private val activity: Activity) {
-    private class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false)
+/** The conversation lives here, outside any activity, so a rotation or a recreate mid-send loses nothing. */
+object ChatModel {
+    class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false)
 
-    private val lines = mutableListOf<Line>()
+    val lines = mutableListOf<Line>()
+    var historyLoaded = false
+    var historyNote: String? = null
+    var draft = ""
+    var image: ByteArray? = null
+    var imageNote: String? = null
+    var busy = false
+    /** The page currently showing the conversation, if any. */
+    var page: ChatPage? = null
+
+    fun reset() { lines.clear(); historyLoaded = false; historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+}
+
+/** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
+class ChatPage(private val activity: Activity) {
+    private val model = ChatModel
+    private val app get() = GadgetApplication.app
     private val worker = Executors.newSingleThreadExecutor()
-    private var historyLoaded = false
-    private var historyNote: String? = null
-    private var draft = ""
-    private var image: ByteArray? = null
-    private var imageNote: String? = null
-    private var busy = false
     private var container: LinearLayout? = null
     private var field: EditText? = null
     private var imageLabel: TextView? = null
@@ -38,7 +48,15 @@ class ChatPage(private val activity: Activity) {
         const val DICTATE = 42
     }
 
-    fun detach() { field?.let { draft = it.text.toString() }; container = null; field = null; imageLabel = null; sendButton = null }
+    /** Keep what was typed; the views stay (the activity may only be stopped, not destroyed). */
+    fun snapshot() { field?.let { model.draft = it.text.toString() } }
+
+    /** Drop the views: another page is shown, or the activity is going away. */
+    fun detach() {
+        snapshot()
+        container = null; field = null; imageLabel = null; sendButton = null
+        if (model.page === this) model.page = null
+    }
 
     fun build(content: LinearLayout) {
         content.addView(Ui.twoToneTitle(activity, activity.getString(R.string.nav_chat), "", 28f).apply { Ui.run { accessibilityHeadingCompat() } })
@@ -53,10 +71,10 @@ class ChatPage(private val activity: Activity) {
         }
         container = list
         content.addView(list)
-        val input = Ui.field(activity, activity.getString(R.string.chat_hint), true).apply { setText(draft) }
+        val input = Ui.field(activity, activity.getString(R.string.chat_hint), true).apply { setText(model.draft) }
         field = input
         content.addView(input)
-        val send = Ui.primaryButton(activity, activity.getString(R.string.chat_send)).apply { tag = "chat_send"; isEnabled = !busy; setOnClickListener { submit() } }
+        val send = Ui.primaryButton(activity, activity.getString(R.string.chat_send)).apply { tag = "chat_send"; isEnabled = !model.busy; setOnClickListener { submit() } }
         sendButton = send
         val attach = Ui.secondaryButton(activity, activity.getString(R.string.chat_attach)).apply { tag = "chat_attach"; setOnClickListener { pickImage() } }
         val last = Ui.secondaryButton(activity, activity.getString(R.string.chat_last_photo)).apply { tag = "chat_last_photo"; setOnClickListener { useLastCameraPhoto() } }
@@ -74,62 +92,66 @@ class ChatPage(private val activity: Activity) {
         order.forEachIndexed { i, view ->
             if (i + 1 < order.size) { view.nextFocusDownId = order[i + 1].id; view.nextFocusForwardId = order[i + 1].id }
         }
+        model.page = this
         render()
-        if (!historyLoaded) loadHistory()
+        if (!model.historyLoaded) loadHistory()
     }
 
     private fun render() {
         val list = container ?: return
         list.removeAllViews()
-        historyNote?.let { list.addView(note(it)) }
-        if (lines.isEmpty() && historyNote == null) list.addView(note(activity.getString(R.string.chat_empty)))
-        lines.forEach { line ->
+        model.historyNote?.let { list.addView(note(it)) }
+        if (model.lines.isEmpty() && model.historyNote == null) list.addView(note(activity.getString(R.string.chat_empty)))
+        model.lines.forEach { line ->
             list.addView(Ui.bodyText(activity, 16f).apply {
                 text = if (line.mine) activity.getString(R.string.chat_you, line.text) else line.text
                 setTextColor(activity.getColor(if (line.failed) R.color.bad else if (line.mine || line.pending) R.color.ink_dim else R.color.ink))
                 setPadding(0, activity.dp(6), 0, activity.dp(6))
             })
         }
+        sendButton?.isEnabled = !model.busy
+        updateImageLabel()
     }
     private fun note(text: String) = Ui.bodyText(activity, 14f).apply { this.text = text; setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, 0, 0, activity.dp(8)) }
 
     private fun loadHistory() {
-        historyLoaded = true
-        ChatClient.history(activity) { result ->
-            if (activity.isDestroyed) return@history
+        model.historyLoaded = true
+        ChatClient.history(app) { result ->
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 val loaded = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map {
-                    Line(it.optString("role") == "user", it.optString("text"))
+                    ChatModel.Line(it.optString("role") == "user", it.optString("text"))
                 }
-                lines.addAll(0, loaded)
-                historyNote = null
+                model.lines.addAll(0, loaded)
+                model.historyNote = null
             } else {
-                historyLoaded = false
-                historyNote = activity.getString(R.string.chat_history_unavailable)
+                model.historyLoaded = false
+                model.historyNote = app.getString(R.string.chat_history_unavailable)
             }
-            render()
+            model.page?.render()
         }
     }
 
     private fun submit() {
-        if (busy) return
-        val text = field?.text?.toString()?.trim().orEmpty()
-        val photo = image
+        if (model.busy) return
+        snapshot()
+        val text = model.draft.trim()
+        val photo = model.image
         if (text.isEmpty() && photo == null) { field?.error = activity.getString(R.string.message_required); field?.requestFocus(); return }
-        val message = text.ifEmpty { activity.getString(R.string.chat_photo_only) }
-        busy = true; sendButton?.isEnabled = false
-        lines.add(Line(true, if (photo != null) activity.getString(R.string.chat_with_photo, message) else message))
-        val waiting = Line(false, activity.getString(R.string.chat_answering), pending = true)
-        lines.add(waiting)
-        field?.setText(""); draft = ""; image = null; imageNote = null; updateImageLabel()
+        val message = text.ifEmpty { app.getString(R.string.chat_photo_only) }
+        model.busy = true
+        model.lines.add(ChatModel.Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message))
+        val waiting = ChatModel.Line(false, app.getString(R.string.chat_answering), pending = true)
+        model.lines.add(waiting)
+        field?.setText(""); model.draft = ""; model.image = null; model.imageNote = null
         render()
-        ChatClient.send(activity, message, photo, if (photo != null) "image/jpeg" else null) { result ->
-            busy = false; sendButton?.isEnabled = true
+        // The callback touches only the model and whichever page is attached when it arrives.
+        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result ->
+            model.busy = false
             waiting.pending = false
-            if (result.optBoolean("ok")) waiting.text = result.optString("reply").ifBlank { activity.getString(R.string.chat_no_reply) }
-            else { waiting.failed = true; waiting.text = activity.getString(R.string.chat_failed, result.optString("error", activity.getString(R.string.err_no_detail))) }
-            render()
+            if (result.optBoolean("ok")) waiting.text = result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }
+            else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+            model.page?.render()
         }
     }
 
@@ -171,20 +193,19 @@ class ChatPage(private val activity: Activity) {
     }
 
     private fun prepare(uri: Uri) {
-        setImageNote(activity.getString(R.string.chat_preparing))
+        setImageNote(app.getString(R.string.chat_preparing))
         worker.execute {
-            val outcome = try { ImagePrep.forMuse(activity, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (e: Exception) { null to null }
-            activity.runOnUiThread {
-                if (activity.isDestroyed) return@runOnUiThread
-                image = outcome.first
-                setImageNote(if (outcome.first != null) activity.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)
-                             else outcome.second ?: activity.getString(R.string.chat_image_failed))
+            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (e: Exception) { null to null }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                model.image = outcome.first
+                setImageNote(if (outcome.first != null) app.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)
+                             else outcome.second ?: app.getString(R.string.chat_image_failed))
             }
         }
     }
 
-    private fun setImageNote(text: String) { imageNote = text; updateImageLabel() }
+    private fun setImageNote(text: String) { model.imageNote = text; model.page?.updateImageLabel() }
     private fun updateImageLabel() {
-        imageLabel?.let { it.text = imageNote.orEmpty(); it.visibility = if (imageNote.isNullOrEmpty()) View.GONE else View.VISIBLE }
+        imageLabel?.let { it.text = model.imageNote.orEmpty(); it.visibility = if (model.imageNote.isNullOrEmpty()) View.GONE else View.VISIBLE }
     }
 }

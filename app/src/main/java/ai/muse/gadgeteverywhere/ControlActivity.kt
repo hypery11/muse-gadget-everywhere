@@ -348,7 +348,7 @@ class ControlActivity : Activity() {
         } }; dialog.show()
     }
     override fun onSaveInstanceState(out: Bundle) {
-        rememberFields(); chat.detach(); out.putInt("page", page); out.putString("message", message); out.putString("url", mediaUrl)
+        rememberFields(); chat.snapshot(); out.putInt("page", page); out.putString("message", message); out.putString("url", mediaUrl)
         out.putString("sceneName", sceneName); out.putString("sceneInterval", sceneInterval)
         out.putString("cast", selectedCast); out.putString("castName", selectedCastName)
         super.onSaveInstanceState(out)
@@ -357,6 +357,7 @@ class ControlActivity : Activity() {
         super.onActivityResult(request, result, data)
         chat.onResult(request, result, data)
     }
+    override fun onDestroy() { chat.detach(); super.onDestroy() }
     override fun onResume() { super.onResume(); handler.post(refresh) }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
 }

@@ -26,7 +26,7 @@ object ChatClient {
 
     private object PythonSender : ChatSender {
         private fun chat(): com.chaquo.python.PyObject {
-            Startup.ensurePython(appContext)
+            Startup.ensurePython(GadgetApplication.app)
             return Python.getInstance().getModule("androidtv.chat")
         }
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): JSONObject = try {
@@ -45,12 +45,10 @@ object ChatClient {
         } catch (e: Exception) { failure(e).put("status", 0).put("messages", JSONArray()) }
     }
 
-    @Volatile private lateinit var appContext: Context
     /** The default talks to Python; device tests replace it so they never reach a real Muse. */
     @Volatile var sender: ChatSender = PythonSender
 
     private fun background(context: Context, done: (JSONObject) -> Unit, work: (ChatSender) -> JSONObject) {
-        appContext = context.applicationContext
         workers.execute {
             val result = try { work(sender) } catch (e: Throwable) { failure(e) }
             main.post { done(result) }
