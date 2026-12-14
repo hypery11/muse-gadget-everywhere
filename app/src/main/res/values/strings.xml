@@ -267,6 +267,7 @@
     <string name="doctor_proxy_set">Using the network proxy %1$s.</string>
     <string name="doctor_proxy_pac">This network uses a proxy script, which the app cannot follow.</string>
     <string name="doctor_proxy_pac_next">Use a manual proxy or no proxy on this network.</string>
+    <string name="share_unsafe">This item can\'t be shared from here.</string>
     <string name="share_label">Muse</string>
     <string name="share_title_message">Send to Muse</string>
     <string name="share_title_file">Save to Muse files</string>

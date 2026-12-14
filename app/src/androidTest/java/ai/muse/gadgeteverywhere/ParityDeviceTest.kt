@@ -291,14 +291,15 @@ class ParityDeviceTest {
     private fun <T> withShare(stub: ChatSender, intent: Intent, running: Boolean? = null, body: (android.app.Activity) -> T): T {
         val old = ChatClient.sender
         ChatClient.sender = stub; ShareModel.reset()
-        if (running != null) ShareModel.serviceRunning = { running }
+        val oldRunning = ShareModel.serviceRunning
+        ShareModel.serviceRunning = { running ?: false }
         try {
             androidx.test.core.app.ActivityScenario.launch<ShareActivity>(intent.setClass(context, ShareActivity::class.java)).use { scenario ->
                 var activity: android.app.Activity? = null
                 scenario.onActivity { activity = it }
                 return body(activity!!)
             }
-        } finally { ChatClient.sender = old; ShareModel.reset() }
+        } finally { ChatClient.sender = old; ShareModel.reset(); ShareModel.serviceRunning = oldRunning }
     }
     private fun click(activity: android.app.Activity, tag: String) =
         instrumentation.runOnMainSync { activity.window.decorView.findViewWithTag<View>(tag).performClick() }
@@ -318,9 +319,30 @@ class ParityDeviceTest {
         }
     }
 
+    /** A content:// source owned by the test package (see TestFileProvider); the body is generated. */
+    private fun sharedFile(name: String, bytes: ByteArray? = null, length: Long? = null): android.net.Uri {
+        val query = if (bytes != null) "hex=" + bytes.joinToString("") { "%02x".format(it) } else "size=${length ?: 0}"
+        return android.net.Uri.parse("content://ai.muse.gadgeteverywhere.test.files/$name?$query")
+    }
+    private fun sendIntent(type: String, stream: android.net.Uri? = null, text: String? = null) =
+        Intent(Intent.ACTION_SEND).setType(type).apply {
+            if (stream != null) putExtra(Intent.EXTRA_STREAM, stream)
+            if (text != null) putExtra(Intent.EXTRA_TEXT, text)
+        }
+    private fun visibility(activity: android.app.Activity, tag: String): Int? {
+        var v: Int? = null
+        instrumentation.runOnMainSync { v = activity.window.decorView.findViewWithTag<View>(tag)?.visibility }
+        return v
+    }
+    private fun enabled(activity: android.app.Activity, tag: String): Boolean {
+        var v = false
+        instrumentation.runOnMainSync { v = activity.window.decorView.findViewWithTag<View>(tag)?.isEnabled ?: false }
+        return v
+    }
+    private fun waitIdle() = eventually { !ShareModel.busy }
+
     @Test fun shareOtherFileOffersSaveToMuseFiles() {
-        val file = java.io.File(context.cacheDir, "doc.pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val intent = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+        val intent = sendIntent("application/pdf", sharedFile("doc.pdf", byteArrayOf(1, 2, 3)))
         withShare(ShareStub(), intent) { activity ->
             eventually { chatTexts(activity).contains("Save to Muse files") }
             assertFalse(chatTexts(activity).any { it.contains("Send to Muse") })
@@ -329,10 +351,8 @@ class ParityDeviceTest {
     }
 
     @Test fun shareFileUploadsOnlyAfterTheButton() {
-        val file = java.io.File(context.cacheDir, "small.txt").apply { writeText("hi") }
         val stub = ShareStub()
-        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
-        withShare(stub, intent, true) { activity ->
+        withShare(stub, sendIntent("application/octet-stream", sharedFile("small.txt", "hi".toByteArray())), true) { activity ->
             eventually { chatView(activity, "share_save") != null }
             Thread.sleep(1000); assertEquals(0, stub.uploads.get())
             click(activity, "share_save")
@@ -340,25 +360,28 @@ class ParityDeviceTest {
         }
     }
 
+    @Test fun readCappedStopsAtEightMiB() {
+        val limit = 8L * 1024 * 1024
+        assertEquals(limit.toInt(), ShareModel.readCapped(context, sharedFile("exact.bin", length = limit))!!.size)
+        assertNull(ShareModel.readCapped(context, sharedFile("over.bin", length = limit + 1)))
+        assertEquals(3, ShareModel.readCapped(context, sharedFile("tiny.bin", byteArrayOf(1, 2, 3)))!!.size)
+    }
+
     @Test fun shareTooLargeFileNeverUploads() {
-        val file = java.io.File(context.cacheDir, "huge.bin")
-        java.io.RandomAccessFile(file, "rw").use { it.setLength(8L * 1024 * 1024 + 1) }
         val stub = ShareStub()
-        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
-        withShare(stub, intent, true) { activity ->
-            eventually { chatView(activity, "share_save") != null }
+        withShare(stub, sendIntent("application/octet-stream", sharedFile("huge.bin", length = 8L * 1024 * 1024 + 1)), true) { activity ->
+            eventually { enabled(activity, "share_save") }
             click(activity, "share_save")
             eventually { chatTexts(activity).contains("This file is too large (8 MB max)") }
+            waitIdle()
             assertEquals(0, stub.uploads.get())
         }
     }
 
     @Test fun shareRefusedUploadExplainsTheMuseDoesNotAcceptFiles() {
-        val file = java.io.File(context.cacheDir, "refused.bin").apply { writeBytes(byteArrayOf(9)) }
         val stub = ShareStub(org.json.JSONObject().put("ok", false).put("status", 403).put("error", "The Muse refused the upload (HTTP 403)"))
-        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
-        withShare(stub, intent, true) { activity ->
-            eventually { chatView(activity, "share_save") != null }
+        withShare(stub, sendIntent("application/octet-stream", sharedFile("refused.bin", byteArrayOf(9))), true) { activity ->
+            eventually { enabled(activity, "share_save") }
             click(activity, "share_save")
             eventually { chatTexts(activity).contains("Your Muse doesn't accept files from this device.") }
         }
@@ -366,27 +389,118 @@ class ParityDeviceTest {
 
     @Test fun shareWithoutServiceOffersToOpenTheApp() {
         val stub = ShareStub()
-        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "[gadget test] x")
+        val intent = sendIntent("text/plain", text = "[gadget test] x")
         withShare(stub, intent, false) { activity ->
-            eventually { chatTexts(activity).contains("Start the service first") }
-            assertNotNull(chatView(activity, "share_open_app"))
+            eventually { visibility(activity, "share_open_app") == View.VISIBLE }
+            assertEquals(View.VISIBLE, visibility(activity, "share_notice"))
+            assertFalse(enabled(activity, "share_send"))
+            click(activity, "share_send")
+            Thread.sleep(1500); waitIdle()
             assertEquals(0, stub.sends.get())
+        }
+        withShare(stub, intent, true) { activity ->
+            eventually { enabled(activity, "share_send") }
+            assertEquals(View.GONE, visibility(activity, "share_notice"))
+            assertEquals(View.GONE, visibility(activity, "share_open_app"))
+        }
+    }
+
+    @Test fun dpadReachesOpenTheAppWhenTheServiceIsStopped() {
+        withShare(ShareStub(), sendIntent("text/plain", text = "[gadget test] x"), false) { activity ->
+            eventually { visibility(activity, "share_open_app") == View.VISIBLE }
+            eventually { chatView(activity, "share_caption")?.isFocused == true }
+            // A real input event from the shell, as a TV remote would produce.
+            eventually {
+                instrumentation.uiAutomation.executeShellCommand("input keyevent 20").close()
+                chatView(activity, "share_open_app")?.isFocused == true
+            }
         }
     }
 
     @Test fun shareBadIntentsShowAnErrorInsteadOfCrashing() {
         val stub = ShareStub()
         val bad = listOf(
-            Intent(Intent.ACTION_SEND).setType("text/plain"),
-            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "   "),
-            Intent(Intent.ACTION_SEND).setType("image/png"),
-            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(java.io.File(context.cacheDir, "a.txt"))),
+            sendIntent("text/plain"),
+            sendIntent("text/plain", text = "   "),
+            sendIntent("image/png"),
             Intent(Intent.ACTION_SEND))
         for (intent in bad) withShare(stub, intent) { activity ->
             eventually { chatTexts(activity).contains("Nothing to share was found in this request.") }
             assertNull(chatView(activity, "share_send")); assertNull(chatView(activity, "share_save"))
         }
         assertEquals(0, stub.sends.get() + stub.uploads.get())
+    }
+
+    @Test fun shareTextPlainRules() {
+        val stub = ShareStub()
+        // EXTRA_TEXT wins; a preview stream is ignored.
+        withShare(stub, sendIntent("text/plain", sharedFile("preview.txt", byteArrayOf(1)), "[gadget test] words"), true) { activity ->
+            eventually { chatView(activity, "share_send") != null }
+            assertNull(chatView(activity, "share_save"))
+            assertTrue(chatTexts(activity).any { it.contains("[gadget test] words") })
+        }
+        // Only a stream: a file.
+        withShare(stub, sendIntent("text/plain", sharedFile("notes.txt", "hello".toByteArray())), true) { activity ->
+            eventually { chatView(activity, "share_save") != null }
+            assertNull(chatView(activity, "share_send"))
+            assertTrue(chatTexts(activity).any { it.contains("notes.txt") })
+            click(activity, "share_save")
+            eventually { stub.uploads.get() == 1 }
+        }
+        assertEquals(0, stub.sends.get())
+    }
+
+    @Test fun shareRefusesPrivateAndUnresolvableSources() {
+        val stub = ShareStub()
+        val secret = java.io.File(context.filesDir, "musegadget/pairing-test.json").apply { parentFile!!.mkdirs(); writeText("secret") }
+        try {
+            val sources = listOf(
+                android.net.Uri.fromFile(secret),
+                android.net.Uri.parse("content://no.such.authority.example/x"),
+                android.net.Uri.parse("content://0@ai.muse.gadgeteverywhere.test.files/x"),
+                android.net.Uri.parse("file://" + secret.absolutePath))
+            for (uri in sources) for (type in listOf("application/pdf", "image/jpeg", "text/plain")) {
+                withShare(stub, sendIntent(type, uri), true) { activity ->
+                    eventually { chatTexts(activity).contains("This item can't be shared from here.") }
+                    assertNull(chatView(activity, "share_send")); assertNull(chatView(activity, "share_save"))
+                }
+            }
+            assertEquals(0, stub.sends.get() + stub.uploads.get())
+        } finally { secret.delete() }
+    }
+
+    @Test fun anOlderSharesReplyNeverLandsOnANewerShare() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val stub = object : ChatSender {
+            val sends = java.util.concurrent.atomic.AtomicInteger()
+            override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+                sends.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                return org.json.JSONObject().put("ok", true).put("reply", "reply for A")
+            }
+            override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
+            override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+        }
+        val old = ChatClient.sender
+        val oldRunning = ShareModel.serviceRunning
+        ChatClient.sender = stub; ShareModel.reset(); ShareModel.serviceRunning = { true }
+        try {
+            val a = androidx.test.core.app.ActivityScenario.launch<ShareActivity>(sendIntent("text/plain", text = "[gadget test] A").setClass(context, ShareActivity::class.java))
+            var activityA: android.app.Activity? = null
+            a.onActivity { activityA = it }
+            eventually { enabled(activityA!!, "share_send") }
+            click(activityA!!, "share_send")
+            eventually { stub.sends.get() == 1 }
+            val b = androidx.test.core.app.ActivityScenario.launch<ShareActivity>(sendIntent("text/plain", text = "[gadget test] B").setClass(context, ShareActivity::class.java))
+            var activityB: android.app.Activity? = null
+            b.onActivity { activityB = it }
+            eventually { enabled(activityB!!, "share_send") }
+            gate.countDown()
+            Thread.sleep(2000)
+            assertFalse(chatTexts(activityB!!).contains("reply for A"))
+            assertTrue("B's button must stay usable", enabled(activityB!!, "share_send"))
+            assertFalse(ShareModel.done); assertFalse(ShareModel.busy); assertNull(ShareModel.status)
+            b.close(); a.close()
+        } finally { gate.countDown(); ChatClient.sender = old; ShareModel.reset(); ShareModel.serviceRunning = oldRunning }
     }
 }
 
