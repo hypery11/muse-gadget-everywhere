@@ -2,22 +2,58 @@
 
 ## 0.5.0-beta.1 — 2026-12-15
 
-This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks so far are host tests, builds, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. The emulator runs and the in-place update check are not part of this section yet.
+This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks used host tests, three ARM64 emulators without Muse account credentials, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. Every device run used the final code.
 
 | Check | Result and scope |
 | --- | --- |
-| Host Python regression, overlay and upstream SDK tests | On Linux (Docker, Python 3.11): 2,049 passed, 27 skipped, and the 4 upstream tests that only fail on macOS passed. The one other failure was a wake-word build test that needs a C++ compiler, which the minimal Python image does not include; it is outside this app's code |
-| Overlay tests alone | 119 passed |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,075 passed, 27 skipped, none failed |
+| Overlay tests alone | 144 passed |
 | Builds and lint | Debug and instrumentation APK built for both variants; 0 lint errors, 35 warnings and 2 baseline warnings per variant |
 | Packaged files | Both CA lists passed; the modern build's 148 native libraries met 16 KiB alignment; versionCode 7 |
-| Chat history on the Chromecast, against the real Muse | Loaded 20 rows |
-| File upload | Accepted, including an overwrite of the same file |
-| Photo | Muse read the number in a test image correctly |
-| Chat | Muse answered a text message |
-| Automation broadcast | Delivered with a key, and the reply came back through a broadcast `PendingIntent` |
-| Android custom command | Created with `commands.put`; Muse listed it, ran it from chat, and `commands.delete` removed it |
-| Health check (`device.diagnose`) while connected | Every item was ok |
-| Microphone detection | The Chromecast's built-in microphone was detected as absent, so voice features stay hidden |
+
+### Device tests
+
+| Device | Build | Runtime tests | Parity tests |
+| --- | --- | --- | --- |
+| Emulator, API 24 (Android 7.0) | Universal | 6 passed, 5 skipped | 43 passed, 18 skipped |
+| Emulator, API 35 | Universal | 7 passed, 4 skipped | 46 passed, 15 skipped |
+| Emulator, API 35 with 16 KiB pages | Modern | 6 passed, 5 skipped | 46 passed, 15 skipped |
+| Chromecast with Google TV, API 34 (32-bit), paired | Universal | 7 passed, 4 skipped | 49 passed, 12 skipped; with the tests against the real Muse turned on, 59 passed, 2 skipped |
+
+No test failed. The skips are by design:
+
+- Opt-in tests: the 9 tests against the real Muse (run on the Chromecast), the 2 live-proxy tests (run separately on API 35, below), the no-microphone check (run on the Chromecast), and the 4 runtime tests that need a TLS host, a Cast receiver, a camera fixture or the cloud.
+- The 3 TV keyboard tests run only on a TV.
+- On API 24, the HEIC test needs Android 9 and 2 automation reply checks need Android 12.
+- The BLE advertising test was skipped on the API 24 emulator, which can't advertise, and on the 16 KiB emulator, where Bluetooth permissions were not granted.
+
+The device tests cover the health check screen with the service stopped, chat and share screens with a stand-in for Muse, and the automation broadcast's off switch, key check, rate limit and reply-loop guard on every device. The check that the default chat sender works as the first chat call in a fresh process passed when run alone on API 35.
+
+### Against the real Muse
+
+On the Chromecast. Every message started with "[gadget test]" and went to the main chat.
+
+| Check | Result |
+| --- | --- |
+| Chat | Muse answered in 23 s with the requested word |
+| Photo | Muse read a random number drawn into a test image, prepared as the Chat page does (a 25,830-byte JPEG) |
+| Chat history | Loaded 20 rows |
+| File upload | Saved, overwriting the same test file |
+| Share target | The confirmation screen showed the shared text and sent nothing until Send was pressed. After Send, Muse's reply, with the requested word, appeared on the screen in 8 s |
+| Automation broadcast | Delivered with a newly generated key; the reply came back through a broadcast `PendingIntent` |
+| Android custom command | Created with `commands.put`; Muse ran it from chat 10 s after the request; `commands.delete` removed it and Muse no longer saw it |
+| Health check (`device.diagnose`) while connected | No item failed. Pairing, SDK token, service, network, root CAs, clock and the proxy setting were ok. Battery optimization and microphone were warnings: the app is not exempt from battery optimization on this device, and the device has no usable microphone |
+| Microphone detection | No usable microphone was found, so voice features stay hidden |
+
+### Proxy, updates and crash reports
+
+| Check | Result and scope |
+| --- | --- |
+| Live proxy, API 35 emulator | A local HTTP `CONNECT` proxy was set as Android's global proxy. The health check showed it, and its network check reached `api.muse.ai` on port 443 through it; the proxy logged `CONNECT api.muse.ai:443` during the run. With the setting pointing at a closed port, the same test failed, as it should. The Muse connection itself was not run through a proxy, because the emulator is not paired |
+| In-place update on the Chromecast, paired | From an earlier build of this version (versionCode 6), installed over the device's 0.4.0-beta.2 data. The pairing, identity, SDK token, scenes and settings files were unchanged. After Start service was pressed, it registered with the Muse in 6 s. As in earlier versions, an update stops the service until the app is opened or the device restarts |
+| In-place update from the published 0.4.0-beta.2 APK, API 35 emulator, universal | A scene and a setting were made in 0.4.0-beta.2. After the update, the scenes and settings files were unchanged, and 0.5.0-beta.1 listed and ran the scene and showed the setting. No pairing on the emulator |
+| Crash report | Host test with the SDK's simulated Muse: after the service failed with an error, the next connection sent exactly one report, naming the error type but not its message, and the connection after that sent none. On the Chromecast, a run that ended without a clean stop (an update or the test runner ends the process) was reported once to the real Muse, right after the next registration. So an update in place also sends one such report |
+| Custom commands in the upstream format | Host tests: offered and run only in developer mode, with parameters passed as JSON on standard input, upstream validation, built-in names kept and the registration size limit applied. Not run on a device in this version |
 
 Voice calls, voice notes, the remote's microphone, the wake word and video calls are not in this version.
 
