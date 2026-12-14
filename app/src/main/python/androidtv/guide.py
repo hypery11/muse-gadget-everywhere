@@ -39,6 +39,16 @@ anything that depends on them.
   actions on the device. Act on the entities the owner named.
 - `automation.put` saves a scene or rule that runs on the device, offline too.
 
+## Chat, checks and your own commands
+
+- The owner can chat with you from this device, with text, photos and files
+  from other apps. A photo comes with a caption; file uploads can be refused.
+- `device.diagnose` runs the health check: OK, WARN or FAIL items with next
+  steps. Run it when something doesn't work, before guessing why.
+- `commands.list`, `commands.put` and `commands.delete` manage Android custom
+  commands: small named actions built from the commands above. A change shows
+  up after a short reconnect.
+
 ## Limits
 
 - Files live in the app's workspace: `file.read` and `file.write` take relative

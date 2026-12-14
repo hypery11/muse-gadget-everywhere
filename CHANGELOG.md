@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0-beta.1 — 2026-12-15
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Chat with Muse from the app: text, photos, recent history and file upload.
+- Share text, photos and files to Muse from any app through the Android share menu.
+- Let other apps and scripts message Muse with an automation broadcast. It is off
+  by default and needs a key shown in Settings. See [Extending the gadget](docs/EXTEND.md).
+- Run a health check from the app, or ask Muse to run `device.diagnose`. It lists
+  what is fine and what to fix, and includes the proxy setting.
+- Send a crash report to Muse on the next connection.
+- Add custom commands: drop-in files in the upstream format (developer mode), and
+  Android custom commands that you or Muse can create and remove.
+- Use the proxy set in Android for connections to Muse.
+- Keep the TV on-screen keyboard closed when the share screen opens.
+
+Pairing, scenes and settings are kept. Voice calls, voice notes, the remote's
+microphone, the wake word and video calls are planned for the next test versions.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.4.0-beta.2 — 2026-12-13
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

@@ -1,5 +1,26 @@
 # Validation summary
 
+## 0.5.0-beta.1 — 2026-12-15
+
+This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks so far are host tests, builds, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. The emulator runs and the in-place update check are not part of this section yet.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Docker, Python 3.11): 2,049 passed, 27 skipped, and the 4 upstream tests that only fail on macOS passed. The one other failure was a wake-word build test that needs a C++ compiler, which the minimal Python image does not include; it is outside this app's code |
+| Overlay tests alone | 119 passed |
+| Builds and lint | Debug and instrumentation APK built for both variants; 0 lint errors, 35 warnings and 2 baseline warnings per variant |
+| Packaged files | Both CA lists passed; the modern build's 148 native libraries met 16 KiB alignment; versionCode 7 |
+| Chat history on the Chromecast, against the real Muse | Loaded 20 rows |
+| File upload | Accepted, including an overwrite of the same file |
+| Photo | Muse read the number in a test image correctly |
+| Chat | Muse answered a text message |
+| Automation broadcast | Delivered with a key, and the reply came back through a broadcast `PendingIntent` |
+| Android custom command | Created with `commands.put`; Muse listed it, ran it from chat, and `commands.delete` removed it |
+| Health check (`device.diagnose`) while connected | Every item was ok |
+| Microphone detection | The Chromecast's built-in microphone was detected as absent, so voice features stay hidden |
+
+Voice calls, voice notes, the remote's microphone, the wake word and video calls are not in this version.
+
 ## 0.4.0-beta.2 — 2026-12-13
 
 This update changes Cast discovery only.

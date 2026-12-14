@@ -61,6 +61,26 @@ Remote commands that open screens/apps in the background also need Android overl
 
 The TV uses a focusable side rail; phones use bottom navigation. Display, Media, Scenes and Device tools each have their own page. Inputs survive tab changes, command responses have a readable summary, and full details remain available.
 
+## Feature parity with the Linux SDK
+
+How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it; the rest is planned for the next test versions.
+
+| Feature | Status | Needs |
+| --- | --- | --- |
+| Crash report sent to Muse on the next connection | ✓ | |
+| Health check and `device.diagnose`, including the proxy setting | ✓ | |
+| Chat with Muse: text, photos, history and file upload | ✓ | A paired Muse |
+| Android share target | ✓ | |
+| Automation broadcast (`SEND_TO_MUSE`) | ✓ | Turned on in Settings |
+| Custom commands in the upstream format | ✓ | Developer mode |
+| Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
+| Voice calls and voice notes | coming in 0.5.0-beta.2 | A microphone |
+| Remote control microphone | coming in 0.5.0-beta.2 | A remote with a working microphone |
+| Wake word | coming in 0.5.0-beta.3 | A microphone |
+| Video calls | coming in 0.5.0-beta.3 | A microphone and camera |
+
+The Chromecast used for testing reports a microphone that records nothing, so voice features stay hidden there. Linux-only parts (system services, installer, account isolation) are not part of this app.
+
 ## What is verified?
 
 Real hardware testing centers on **Chromecast with Google TV (Android 12, 32-bit userspace)**. The native runtime was also tested on Android API 24 and 35 emulators, including a 16 KiB ARM64 image. This is not a claim that every Android device has been tested.

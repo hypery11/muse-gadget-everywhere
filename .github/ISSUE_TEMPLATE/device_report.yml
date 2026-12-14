@@ -61,6 +61,9 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics report
-      description: Optional. In the app, open Diagnostics & setup, then Share report or Save report, and paste the text here. It contains no tokens and only the last six characters of the device id.
+      description: |
+        Optional. In the app, open Diagnostics & setup, then Share report or Save report, and paste the text here. It contains no tokens and only the last six characters of the device id.
+
+        On a TV there is no Share button, and the saved file stays in the app's private storage. Read the results off the Health check card (or photograph the screen), or pull the saved file from a computer. To list the saved reports, run "adb shell run-as ai.muse.gadgeteverywhere ls files/workspace/diagnostics". To print one, run "adb shell run-as ai.muse.gadgeteverywhere cat files/workspace/diagnostics/report-NUMBER.txt". This works on the published debug builds.
     validations:
       required: false
