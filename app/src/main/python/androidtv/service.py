@@ -106,7 +106,9 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None,
     from androidtv.runtime import Runtime
 
     adopt_pairing()
-    runtime = Runtime(AndroidExecutor(android_account(files_dir), native), native)
+    from musegadget import commands as drop_in_commands
+    drop_ins = drop_in_commands.load(config.commands_dir())
+    runtime = Runtime(AndroidExecutor(android_account(files_dir), native, drop_ins), native)
     try:
         sdk_token = config.sdk_token()
     except ValueError:

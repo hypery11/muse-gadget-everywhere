@@ -424,3 +424,34 @@ def test_reconnect_registers_again(files, tmp_path, monkeypatch):
 
     serve(files, tmp_path, monkeypatch, talk, again)
     assert len(second) == 1 and second[0]["node_id"] == "homelink-000001"
+
+
+def test_drop_ins_reach_the_registration_in_developer_mode(files, tmp_path, monkeypatch):
+    import json
+
+    class Developer:
+        def settings(self):
+            return json.dumps({"developer": True})
+
+        def drainEvents(self):
+            return "[]"
+
+        def __getattr__(self, name):   # state and observer callbacks the app would receive
+            return lambda *a, **k: "{}"
+
+    earlier_pairing(files)
+    commands_dir = files / "workspace" / "commands.d"
+    commands_dir.mkdir(parents=True)
+    (commands_dir / "pump.set.json").write_text(json.dumps({
+        "description": "Switch the garden pump on or off.", "exec": ["/bin/cat"],
+        "required": {"on": {"type": "boolean", "description": "true for on."}}}))
+
+    async def talk(vm, _request, device):
+        return device
+
+    from androidtv import service
+    original = service.main
+    monkeypatch.setattr(service, "main", lambda *a, **k: original(*a, native=Developer(), **k))
+    device = serve(files, tmp_path, monkeypatch, talk)
+    assert "pump.set" in device["commands_v2"]
+    assert "system.run" in device["commands_v2"]

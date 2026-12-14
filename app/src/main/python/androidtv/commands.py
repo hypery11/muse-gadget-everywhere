@@ -80,7 +80,7 @@ SPECS = {
 }
 
 
-def catalog(developer=False):
+def catalog(developer=False, drop_ins=None):
     from androidtv.tv import TV_COMMAND_SPECS
     result = deepcopy({k: v for k, v in _BASE.items()
                        if k in ("system.run", "file.read", "file.write", "device.health")})
@@ -93,6 +93,11 @@ def catalog(developer=False):
     result["system.run"]["description"] = "TRUSTED DEVELOPER MODE ONLY: Android /system/bin/sh as app UID, with access to app credentials."
     if not developer:
         result.pop("system.run")
+    if developer and drop_ins:
+        # Upstream-format commands from commands.d. A built-in keeps its name.
+        for name, command in drop_ins.items():
+            if name not in result:
+                result[name] = deepcopy(command.spec)
     return result
 
 

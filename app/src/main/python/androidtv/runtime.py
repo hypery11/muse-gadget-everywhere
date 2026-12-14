@@ -7,12 +7,15 @@ import math
 import threading
 import time
 import urllib.request
+import logging
 from pathlib import Path
 
 from musegadget.executor import error, ok
 from androidtv.commands import SPECS, catalog, validate
 from androidtv.events import EventStore
 from androidtv.integrations import HomeAssistant, MediaRedirect, Mqtt, http_url
+
+log = logging.getLogger(__name__)
 
 
 class Runtime:
@@ -25,6 +28,7 @@ class Runtime:
         self.home = HomeAssistant(self.settings, self.emit)
         self.mqtt = Mqtt(self.settings, self.emit)
         self.executor.developer_enabled = lambda: bool(self.settings().get("developer", False))
+        self._device, self._noted = {}, set()
         self.state = {"state": "starting"}
         self._locks = {"cast": threading.Lock(), "automation": threading.RLock(), "download": threading.Lock()}
         self._event_inputs = []
@@ -37,9 +41,49 @@ class Runtime:
     def settings(self):
         return json.loads(str(self.native.settings())) if self.native is not None else {}
 
-    def specs(self, **_device):
-        """The commands to register. The SDK passes the metadata it registers them with."""
-        return catalog(self.executor.developer_enabled())
+    def specs(self, **device):
+        """The commands to register. The SDK passes the metadata it registers them with.
+
+        Built-ins first, then developer drop-ins in name order, each only while
+        the encoded link.register still fits MAX_CONTROL_MESSAGE_BYTES. Calls
+        without metadata (request validation) reuse the last registration's, so
+        both agree on what is offered. Drop-ins that aren't offered can't run.
+        """
+        from musegadget import __version__
+        from musegadget.link_client import (
+            REGISTER_ID_BYTES, DeviceDescription, MAX_CONTROL_MESSAGE_BYTES, encode_message)
+
+        if device:
+            self._device = device
+        developer = self.executor.developer_enabled()
+        specs = catalog(developer)
+        if not developer:
+            self.executor.drop_ins = {}
+            return specs
+        meta = {"node_id": "", "display_name": "", "version": __version__, **self._device}
+        description = DeviceDescription(commands=specs, **meta)
+
+        def fits():
+            return len(encode_message(description.register_message("0" * REGISTER_ID_BYTES))) <= MAX_CONTROL_MESSAGE_BYTES
+
+        admitted = {}
+        for name, command in sorted(self.executor._drop_ins.items()):
+            if name in specs:
+                self._note_once(name, "collides with a built-in command; keeping the built-in")
+                continue
+            specs[name] = command.spec
+            if fits():
+                admitted[name] = command
+            else:
+                del specs[name]
+                self._note_once(name, f"link.register would exceed {MAX_CONTROL_MESSAGE_BYTES} bytes")
+        self.executor.drop_ins = admitted
+        return specs
+
+    def _note_once(self, name, reason):
+        if (name, reason) not in self._noted:
+            self._noted.add((name, reason))
+            log.warning("skipping command %s: %s", name, reason)
 
     def native_call(self, command, params):
         if self.native is None:

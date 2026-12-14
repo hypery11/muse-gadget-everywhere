@@ -33,6 +33,9 @@ def configure(files_dir: str, cache_dir: str | None = None,
     # Unpairing empties a state directory the SDK made, and only drops the
     # pairing from one it didn't. Ours also holds the device's scenes.
     os.makedirs(state, mode=0o700, exist_ok=True)
+    # Upstream-format custom commands. Only offered in developer mode, which
+    # already allows system.run, so keeping them in the workspace adds no access.
+    os.environ["MUSEGADGET_COMMANDS_DIR"] = os.path.join(files_dir, "workspace", "commands.d")
     # Chaquopy loads its CA list by patching SSLContext, so OpenSSL's default
     # paths name nothing. The SDK checks those paths and won't connect without one.
     bundle = os.path.join(files_dir, "chaquopy", "cacert.pem")

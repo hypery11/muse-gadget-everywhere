@@ -112,8 +112,8 @@ def android_account(home: str):
 class AndroidExecutor(UpstreamExecutor):
     """Executor that runs on Android: toybox sh, in-process file ops, tv.*."""
 
-    def __init__(self, account, tv_control=None) -> None:
-        super().__init__(account)
+    def __init__(self, account, tv_control=None, drop_ins=()) -> None:
+        super().__init__(account, drop_ins)
         self._tv_control = tv_control
         from androidtv.workspace import Workspace
         self.workspace = Workspace(os.path.join(account.home, "workspace"))
