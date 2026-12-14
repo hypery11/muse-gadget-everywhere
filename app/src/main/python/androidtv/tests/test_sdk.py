@@ -68,28 +68,42 @@ def earlier_pairing(files) -> dict:
     return record
 
 
-def serve(files, tmp_path, monkeypatch, talk):
-    """Run the service entry point with ``talk(vm, register)`` as the Muse it reaches."""
+def serve(files, tmp_path, monkeypatch, talk, again=None):
+    """Run the service entry point with ``talk(vm, request, register)`` as the Muse it reaches.
+
+    With ``again``, the service may connect a second time: that connection is
+    answered by ``again(vm, request, register)`` and ends the run, and the
+    first connection leaves the service running when ``talk`` returns.
+    """
     from androidtv import service
     from musegadget import service as sdk_service
 
     outcome = []
+    connections = []
 
     async def connect(_url, _headers):
+        number = len(connections)
+        connections.append(number)
         device, muse = asyncio.Queue(), asyncio.Queue()
         vm = FakeVm(Pipe(muse, device))
 
         async def scenario():
+            failed = False
             try:
                 await vm.handshake()
                 request = await vm.accept_control_stream()
                 register = await vm.next_message()
                 await vm.send_message({"type": "res", "id": register["id"], "ok": True})
-                outcome.append(await talk(vm, request, register["params"]))
+                if number == 0:
+                    outcome.append(await talk(vm, request, register["params"]))
+                else:
+                    await again(vm, request, register["params"])
             except Exception as exc:
                 outcome.append(exc)
+                failed = True
             finally:
-                service.stop()
+                if again is None or number != 0 or failed:
+                    service.stop()
 
         connect.task = asyncio.ensure_future(scenario())
         return Pipe(device, muse)
@@ -346,3 +360,67 @@ def test_a_crash_is_reported_once_on_the_next_connection(files, tmp_path, monkey
     assert second[0]["report"]["fault"]["cause"] == "RuntimeError"
     assert "boom" not in json.dumps(second[0])
     assert reports(serve(files, tmp_path, monkeypatch, collect)) == []
+
+
+async def registered(service):
+    """Wait until the live session has registered with the fake Muse."""
+    for _ in range(100):
+        session = service._service._current if service._service else None
+        if session is not None and session.registered_at is not None:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the session never registered")
+
+
+def test_with_session_runs_on_the_registered_session(files, tmp_path, monkeypatch):
+    earlier_pairing(files)
+    from androidtv import service
+    from musegadget.noise import ApplicationResponse, ServiceFrame
+
+    async def talk(vm, _request, _device):
+        await registered(service)
+        for _ in range(60):   # the observer notes it within a second
+            if "registered_at" in service._runtime.state:
+                break
+            await asyncio.sleep(0.05)
+        assert isinstance(service._runtime.state["registered_at"], int)
+        call = asyncio.ensure_future(asyncio.to_thread(
+            service.with_session, lambda session: session.request("GET", "/ping"), 5))
+        frame = await asyncio.wait_for(vm.next_frame(), 5)
+        assert frame.value.path == "/ping"
+        await vm.send_frame(ServiceFrame.response(frame.stream_id, ApplicationResponse(
+            status=200, body=b'{"pong": true}', end_body=True)))
+        return await asyncio.wait_for(call, 5)
+
+    reply = serve(files, tmp_path, monkeypatch, talk)
+    assert reply["ok"] and reply["status"] == 200
+    assert reply["response"] == {"pong": True}
+
+
+def test_with_session_without_a_session_fails_fast():
+    from androidtv import service
+    started = time.monotonic()
+    with pytest.raises(ConnectionError, match="Not connected to Muse"):
+        service.with_session(lambda session: session.request("GET", "/ping"), 5)
+    assert time.monotonic() - started < 1
+    assert service.reconnect() is False
+
+
+def test_reconnect_registers_again(files, tmp_path, monkeypatch):
+    earlier_pairing(files)
+    from androidtv import service
+    second = []
+
+    async def talk(vm, _request, _device):
+        await registered(service)
+        assert await asyncio.to_thread(service.reconnect) is True
+        with pytest.raises(ConnectionError):
+            while True:   # the Muse sees the device hang up
+                await asyncio.wait_for(vm.ws.recv(), 5)
+        await vm.ws.close()
+
+    async def again(vm, _request, params):
+        second.append(params)
+
+    serve(files, tmp_path, monkeypatch, talk, again)
+    assert len(second) == 1 and second[0]["node_id"] == "homelink-000001"

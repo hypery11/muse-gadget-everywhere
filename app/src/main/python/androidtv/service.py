@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import threading
 import time
@@ -34,6 +35,64 @@ def invoke(command: str, params_json: str) -> str:
     if runtime is None:
         return json.dumps({"ok": False, "error": "Start the gadget service first"})
     return json.dumps(runtime.run(command, json.loads(params_json)), allow_nan=False)
+
+
+def _running():
+    with _guard:
+        return _loop, _service
+
+
+def _live(service):
+    """The registered session whose pairing is still the saved one (upstream's Service._routable)."""
+    from musegadget import config
+    session = service._current
+    if session is None or session.registered_at is None or not config.pairing_is(service._owner):
+        return None
+    return session
+
+
+def with_session(fn, timeout: float):
+    """Run ``await fn(session)`` on the service loop with the live session, from any thread."""
+    loop, service = _running()
+    if loop is None or service is None:
+        raise ConnectionError("Not connected to Muse")
+
+    async def call():
+        session = _live(service)
+        if session is None:
+            raise ConnectionError("Not connected to Muse")
+        return await fn(session)
+
+    try:
+        future = asyncio.run_coroutine_threadsafe(call(), loop)
+    except RuntimeError:   # the loop closed as the service stopped
+        raise ConnectionError("Not connected to Muse") from None
+    try:
+        return future.result(timeout)
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        raise TimeoutError("The Muse did not answer in time") from None
+
+
+def reconnect() -> bool:
+    """Drop the live connection: the service loop connects and registers again. True if there was one."""
+    loop, service = _running()
+    if loop is None or service is None:
+        return False
+
+    async def drop():
+        session = service._current
+        ws = getattr(session, "_ws", None)
+        if ws is None:
+            return False
+        # LinkSession has no public close(); ending its socket ends run() with CLOSED, so the loop reconnects.
+        await ws.close()
+        return True
+
+    try:
+        return asyncio.run_coroutine_threadsafe(drop(), loop).result(5)
+    except (RuntimeError, concurrent.futures.TimeoutError):
+        return False
 
 
 def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None:
@@ -89,8 +148,12 @@ async def _serve(service, runtime):
             _runtime, _service, _loop = None, None, None
 
 
-def _update(runtime, state):
-    runtime.state = {"state": state, "updated_at": int(time.time())}
+def _update(runtime, state, registered_at=None):
+    now = int(time.time())
+    registered_at = registered_at or runtime.state.get("registered_at")
+    runtime.state = {"state": state, "updated_at": now}
+    if registered_at:
+        runtime.state["registered_at"] = registered_at
     if runtime.native is not None:
         runtime.native.updateState(json.dumps(runtime.state))
 
@@ -98,6 +161,7 @@ def _update(runtime, state):
 async def _observe(service, runtime):
     from musegadget import config
     last_delivery = 0.0
+    registered = None
     # The SDK accepts a human label, but Muse's chat endpoint requires a UUID.
     # Keep one stable side-chat per device across reconnects and app restarts.
     event_session = str(uuid.uuid5(uuid.NAMESPACE_URL, f"muse-gadget:{service.identity.node_id}:events"))
@@ -112,7 +176,10 @@ async def _observe(service, runtime):
                 state = "connecting"
             else:
                 state = "reconnecting"
-            _update(runtime, state)
+            fresh = None
+            if state == "connected" and session is not registered:
+                registered, fresh = session, int(time.time())
+            _update(runtime, state, fresh)
             pending = runtime.store.pending()
             if pending and state == "connected" and time.monotonic() - last_delivery >= 5 and runtime.settings().get("notify_muse", False):
                 last_delivery = time.monotonic()
