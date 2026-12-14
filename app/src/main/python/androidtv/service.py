@@ -95,9 +95,10 @@ def reconnect() -> bool:
         return False
 
 
-def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None:
+def main(files_dir: str, cache_dir: str, display_name: str, native=None,
+         proxy: str = "", no_proxy: str = "") -> None:
     from androidtv.env import adopt_pairing, configure
-    configure(files_dir, cache_dir)
+    configure(files_dir, cache_dir, proxy, no_proxy)
     from musegadget import __version__, config, error_report, identity
     from musegadget.service import Service
     from androidtv.compat import AndroidExecutor, android_account

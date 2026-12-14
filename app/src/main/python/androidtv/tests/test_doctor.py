@@ -1,0 +1,152 @@
+"""The on-device health check: ordering, redaction, clock and proxy handling."""
+import json
+import os
+import socket
+import threading
+import time
+from email.utils import formatdate
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from androidtv import doctor, env
+from musegadget import config, network
+
+PROXY_VARS = ("https_proxy", "http_proxy", "HTTPS_PROXY", "HTTP_PROXY", "no_proxy", "NO_PROXY")
+SDK = "mgst_" + "A" * 43
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    for name in PROXY_VARS + ("MUSEGADGET_SDK_TOKEN",):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MUSEGADGET_STATE_DIR", "")
+    monkeypatch.setenv("MUSEGADGET_SOCKET", "")
+    monkeypatch.setenv("SSL_CERT_FILE", "")
+    env.configure(str(tmp_path))
+    yield tmp_path
+    for name in PROXY_VARS:
+        os.environ.pop(name, None)
+
+
+@pytest.fixture
+def offline(monkeypatch):
+    """No test reaches the internet: the clock and the TCP probe are stubbed."""
+    monkeypatch.setattr(doctor, "check_clock", lambda api_root=None: doctor._check("Clock", "ok", "fine"))
+    monkeypatch.setattr(network, "is_online", lambda timeout=5.0: True)
+
+
+def by_name(checks, name):
+    return next(c for c in checks if c["name"] == name)
+
+
+def pair(files, **extra):
+    saved = {"access_token": "ACCESS-CANARY", "refresh_token": "REFRESH-CANARY",
+             "node_id": "gadget-abcdef123456", **extra}
+    (files / "musegadget" / config.PAIRING_FILE).write_text(json.dumps(saved))
+    (files / "musegadget" / config.SDK_TOKEN_FILE).write_text(SDK)
+
+
+def test_report_never_contains_secrets(files, offline):
+    pair(files)
+    state = {"state": "connected", "note": SDK}
+    android = [{"name": "Link", "status": "warn",
+                "detail": f"token {SDK} node gadget-abcdef123456 ACCESS-CANARY", "next": "REFRESH-CANARY"}]
+    text = doctor.report(doctor.diagnose(android, state), "1.0")
+    for canary in (SDK, "ACCESS-CANARY", "REFRESH-CANARY", "abcdef123456"):
+        assert canary not in text
+    assert "123456" in text
+
+
+def test_missing_pairing_is_a_fail_with_a_next_step(files, offline):
+    checks = doctor.diagnose([], {"state": "unpaired"})
+    pairing = checks[0]
+    assert pairing["status"] == "fail" and pairing["next"]
+    assert [c["name"] for c in checks[:6]] == [
+        "Pairing", "SDK token", "Service", "Muse API TCP", "Root CAs", "Clock"]
+
+
+def test_android_checks_come_last_and_pass_through(files, offline):
+    pac = {"name": "proxy", "status": "warn", "detail": "PAC script", "next": "Use a manual proxy."}
+    checks = doctor.diagnose([pac], {"state": "connected"})
+    assert checks[-1] == pac
+
+
+def test_pac_proxy_is_reported_as_unsupported(files, offline):
+    pac = {"name": "proxy", "status": "warn", "detail": "A PAC proxy is not supported.", "next": "Use a manual proxy."}
+    assert by_name(doctor.diagnose([pac], {}), "proxy") == pac
+
+
+def serve_date(offset):
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            self.send_response_only(200)
+            self.send_header("Date", formatdate(time.time() + offset, usegmt=True))
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.mark.parametrize("offset,status", [(600, "warn"), (5, "ok")])
+def test_clock_skew_over_two_minutes_warns(offset, status, monkeypatch):
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.delenv("https_proxy", raising=False)
+    monkeypatch.delenv("http_proxy", raising=False)
+    server = serve_date(offset)
+    try:
+        result = doctor.check_clock(f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+    assert result["status"] == status
+
+
+def closed_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def test_unreachable_proxy_fails_network_with_next_step(tmp_path, monkeypatch):
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MUSEGADGET_STATE_DIR", "")
+    env.configure(str(tmp_path), proxy=f"http://127.0.0.1:{closed_port()}")
+    try:
+        result = doctor.check_network()
+    finally:
+        for name in PROXY_VARS:
+            os.environ.pop(name, None)
+    assert result["status"] == "fail"
+    assert "proxy" in result["next"].lower()
+
+
+def test_configure_sets_and_clears_proxy(tmp_path, monkeypatch):
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MUSEGADGET_STATE_DIR", "")
+    env.configure(str(tmp_path), proxy="http://proxy.test:8080", no_proxy="localhost")
+    try:
+        for name in PROXY_VARS[:4]:
+            assert os.environ[name] == "http://proxy.test:8080"
+        assert os.environ["no_proxy"] == os.environ["NO_PROXY"] == "localhost"
+        assert network.api_proxy() == "http://proxy.test:8080"
+        env.configure(str(tmp_path))
+        assert not any(name in os.environ for name in PROXY_VARS)
+    finally:
+        for name in PROXY_VARS:
+            os.environ.pop(name, None)
+
+
+def test_diagnose_json_keeps_the_running_proxy(files, offline, monkeypatch):
+    monkeypatch.setenv("https_proxy", "http://proxy.test:8080")
+    out = json.loads(doctor.diagnose_json(str(files), "[]", '{"state": "stopped"}'))
+    assert os.environ["https_proxy"] == "http://proxy.test:8080"
+    assert out["checks"][0]["name"] == "Pairing"
+    assert out["report"].startswith("Muse Gadget ")

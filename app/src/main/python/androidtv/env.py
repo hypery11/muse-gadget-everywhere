@@ -10,7 +10,24 @@ import logging
 import os
 
 
-def configure(files_dir: str, cache_dir: str | None = None) -> None:
+def _set_proxy(proxy: str, no_proxy: str) -> None:
+    """Point the SDK at the device's proxy, or forget one that was removed.
+
+    The process outlives a service restart, so an empty value must clear what
+    an earlier start set.
+    """
+    for names, value in ((("https_proxy", "http_proxy", "HTTPS_PROXY", "HTTP_PROXY"), proxy),
+                         (("no_proxy", "NO_PROXY"), no_proxy)):
+        for name in names:
+            if value:
+                os.environ[name] = value
+            else:
+                os.environ.pop(name, None)
+
+
+def configure(files_dir: str, cache_dir: str | None = None,
+              proxy: str = "", no_proxy: str = "") -> None:
+    _set_proxy(proxy, no_proxy)
     state = os.path.join(files_dir, "musegadget")
     os.environ["MUSEGADGET_STATE_DIR"] = state
     # Unpairing empties a state directory the SDK made, and only drops the

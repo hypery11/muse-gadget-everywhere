@@ -1,0 +1,175 @@
+"""On-device health check: the SDK's checks plus what only the app can see.
+
+Nothing here prints a token or a whole node id. Values are masked where each
+check is built, and the report is scrubbed once more before it leaves.
+"""
+
+from __future__ import annotations
+
+import email.utils
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+CLOCK_LIMIT_SECONDS = 120
+CLOCK_TIMEOUT = 5
+
+_TOKEN = re.compile(r"mgst_[A-Za-z0-9_-]+")
+_NODE_ID = re.compile(r"\b[a-z]+-([0-9a-f]{6,})\b")
+_STATUS = {"OK": "ok", "WARN": "warn", "FAIL": "fail"}
+
+
+def _check(name: str, status: str, detail: str, next_step: str = "") -> dict:
+    return {"name": name, "status": status, "detail": detail, "next": next_step}
+
+
+def _from_upstream(result: dict) -> dict:
+    return _check(result["name"], _STATUS[result["status"]], result["detail"], result["hint"])
+
+
+def _tail(node_id: object) -> str:
+    return str(node_id)[-6:] if isinstance(node_id, str) and node_id else ""
+
+
+def _secrets(directory: Path) -> list[str]:
+    """Every secret value held in the state directory, to keep out of output."""
+    from musegadget import config
+
+    found: list[str] = []
+    try:
+        saved = json.loads((directory / config.PAIRING_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = None
+    if isinstance(saved, dict):
+        for key in ("access_token", "refresh_token", "node_id"):
+            value = saved.get(key)
+            if isinstance(value, str) and len(value) >= 6:
+                found.append(value)
+    try:
+        token = (directory / config.SDK_TOKEN_FILE).read_text(encoding="utf-8").strip()
+        if token:
+            found.append(token)
+    except OSError:
+        pass
+    return sorted(set(found), key=len, reverse=True)
+
+
+def _scrub(text: str, secrets: list[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "…" + secret[-6:] if _NODE_ID.fullmatch(secret) else "[hidden]")
+    text = _TOKEN.sub("[hidden]", text)
+    return _NODE_ID.sub(lambda m: "…" + m.group(1)[-6:], text)
+
+
+def check_pairing_android(directory: Path) -> dict:
+    from musegadget import config, doctor
+
+    result = _from_upstream(doctor.check_pairing(directory))
+    try:
+        saved = json.loads((directory / config.PAIRING_FILE).read_text(encoding="utf-8"))
+        tail = _tail(saved.get("node_id")) if isinstance(saved, dict) else ""
+    except (OSError, ValueError):
+        tail = ""
+    if tail:
+        result["detail"] += f" Device id ends {tail}."
+    return result
+
+
+def check_service(state: dict) -> dict:
+    name = state.get("state") if isinstance(state, dict) else None
+    if name == "connected":
+        return _check("Service", "ok", "The service is connected to Muse.")
+    if name in ("connecting", "reconnecting"):
+        return _check("Service", "warn", f"The service is {name}.",
+                      "Wait a minute; if it stays this way, check the network below.")
+    if name == "unpaired":
+        return _check("Service", "fail", "The service has no pairing.",
+                      "Pair this device from the Muse app.")
+    if name == "stopped":
+        return _check("Service", "fail", "The service is stopped.", "Press Start service.")
+    return _check("Service", "warn", "The service has not reported a state yet.",
+                  "Press Start service if it is not running.")
+
+
+def check_network() -> dict:
+    from musegadget import doctor
+
+    return _from_upstream(doctor.check_network())
+
+
+def check_trust_store() -> dict:
+    from musegadget import doctor
+
+    return _from_upstream(doctor.check_trust_store())
+
+
+def check_clock(api_root: str | None = None) -> dict:
+    """Compare this device's clock with the Date header of the Muse API."""
+    from musegadget import muse_api
+
+    url = api_root or muse_api.api_root()
+    request = urllib.request.Request(url, method="HEAD")
+    try:
+        try:
+            with urllib.request.urlopen(request, timeout=CLOCK_TIMEOUT) as reply:
+                date = reply.headers.get("Date")
+        except urllib.error.HTTPError as exc:   # an error reply still carries Date
+            date = exc.headers.get("Date")
+    except (OSError, ValueError):
+        return _check("Clock", "warn", "Could not read the time from Muse.",
+                      "Fix the network first; then check the date and time settings.")
+    try:
+        server = email.utils.parsedate_to_datetime(date).timestamp()
+    except (TypeError, ValueError):
+        return _check("Clock", "warn", "Muse did not report the time.",
+                      "Check the date and time settings if connecting fails.")
+    skew = int(time.time() - server)
+    if abs(skew) > CLOCK_LIMIT_SECONDS:
+        return _check("Clock", "warn", f"This device's clock is off by {abs(skew) // 60} minutes.",
+                      "Turn on automatic date and time in the system settings.")
+    return _check("Clock", "ok", "The clock agrees with Muse.")
+
+
+def diagnose(android_checks: list[dict], state: dict, api_root: str | None = None) -> list[dict]:
+    from musegadget import config, doctor
+
+    directory = config.state_dir()
+    checks = [
+        check_pairing_android(directory),
+        _from_upstream(doctor.check_sdk_token(directory)),
+        check_service(state),
+        check_network(),
+        check_trust_store(),
+        check_clock(api_root),
+    ]
+    checks.extend(dict(item) for item in android_checks)
+    secrets = _secrets(directory)
+    for item in checks:
+        for key in ("name", "detail", "next"):
+            item[key] = _scrub(str(item.get(key, "")), secrets)
+    return checks
+
+
+def report(checks: list[dict], version: str) -> str:
+    lines = [f"Muse Gadget {version} health check"]
+    for item in checks:
+        line = f"{str(item['status']).upper()} {item['name']}: {item['detail']}"
+        if item.get("next"):
+            line += f" — {item['next']}"
+        lines.append(line)
+    return _scrub("\n".join(lines), [])
+
+
+def diagnose_json(files_dir: str, android_json: str, state_json: str) -> str:
+    from androidtv.env import configure
+    from musegadget import __version__
+
+    # Same process as the service: keep the proxy it started with.
+    configure(files_dir, proxy=os.environ.get("https_proxy", ""),
+              no_proxy=os.environ.get("no_proxy", ""))
+    checks = diagnose(json.loads(android_json or "[]"), json.loads(state_json or "{}"))
+    return json.dumps({"checks": checks, "report": report(checks, __version__)})
