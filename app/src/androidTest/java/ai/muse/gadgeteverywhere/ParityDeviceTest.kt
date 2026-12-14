@@ -137,7 +137,9 @@ class ParityDeviceTest {
             return org.json.JSONObject().put("ok", true).put("reply", "stub reply")
         }
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
-        override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+        @Volatile var historyRows: List<String> = emptyList()
+        override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages",
+            org.json.JSONArray(historyRows.map { org.json.JSONObject().put("role", "assistant").put("text", it) }))
     }
 
     private fun chatTexts(activity: android.app.Activity): List<String> {
@@ -211,10 +213,32 @@ class ParityDeviceTest {
         } finally { gate.countDown(); ChatClient.sender = old; ChatModel.reset() }
     }
 
+    /** Run alone (-e class ...#defaultSenderNeedsNoEarlierChatClientCall) it is the very first use of ChatClient in the process. */
     @Test fun defaultSenderNeedsNoEarlierChatClientCall() {
-        instrumentation.runOnMainSync { GadgetService.stop(context) }
-        val result = try { ChatClient.sender.history(20) } catch (e: UninitializedPropertyAccessException) { fail("hidden initialisation order"); return }
+        val result = ChatClient.sender.history(20)
+        assertNotEquals("UninitializedPropertyAccessException", result.optString("error"))
         assertTrue(result.has("ok"))
+        assertFalse(result.optBoolean("ok"))
+    }
+
+    @Test fun chatHistoryIsFetchedEachTimeThePageOpens() {
+        val old = ChatClient.sender; val stub = Stub()
+        stub.historyRows = listOf("history A")
+        ChatClient.sender = stub; ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatTexts(activity!!).contains("history A") }
+                instrumentation.runOnMainSync { activity!!.window.decorView.findViewWithTag<View>("nav_0").performClick() }
+                stub.historyRows = listOf("history B")
+                instrumentation.runOnMainSync { activity!!.window.decorView.findViewWithTag<View>("nav_5").performClick() }
+                eventually { chatTexts(activity!!).contains("history B") }
+                val rows = chatTexts(activity!!)
+                assertFalse("A must be replaced, not kept", rows.contains("history A"))
+                assertEquals(1, rows.count { it == "history B" })
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
     }
 
     @Test fun chatPageHidesDictationWithoutMic() {

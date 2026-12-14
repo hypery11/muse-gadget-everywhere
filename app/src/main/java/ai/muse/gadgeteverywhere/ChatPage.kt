@@ -14,14 +14,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import ai.muse.gadgeteverywhere.Ui.dp
 import java.io.File
-import java.util.concurrent.Executors
 
 /** The conversation lives here, outside any activity, so a rotation or a recreate mid-send loses nothing. */
 object ChatModel {
     class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false)
 
     val lines = mutableListOf<Line>()
-    var historyLoaded = false
     var historyNote: String? = null
     var draft = ""
     var image: ByteArray? = null
@@ -30,14 +28,62 @@ object ChatModel {
     /** The page currently showing the conversation, if any. */
     var page: ChatPage? = null
 
-    fun reset() { lines.clear(); historyLoaded = false; historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val app get() = GadgetApplication.app
+
+    fun refresh() { page?.render() }
+    fun showImageNote(text: String) { imageNote = text; page?.updateImageLabel() }
+
+    /** Fetch the history each time the page opens, unless a send is in flight; the shown lines are replaced. */
+    fun loadHistory() {
+        if (busy) return
+        ChatClient.history(app) { result ->
+            val rows = result.optJSONArray("messages")
+            if (result.optBoolean("ok") && rows != null) {
+                if (!busy) {
+                    lines.clear()
+                    lines.addAll((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { Line(it.optString("role") == "user", it.optString("text")) })
+                    historyNote = null
+                }
+            } else historyNote = app.getString(R.string.chat_history_unavailable)
+            refresh()
+        }
+    }
+
+    fun send(message: String, photo: ByteArray?) {
+        busy = true
+        lines.add(Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message))
+        val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
+        lines.add(waiting)
+        draft = ""; image = null; imageNote = null
+        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result ->
+            busy = false
+            waiting.pending = false
+            if (result.optBoolean("ok")) waiting.text = result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }
+            else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+            refresh()
+        }
+    }
+
+    fun prepare(uri: Uri) {
+        showImageNote(app.getString(R.string.chat_preparing))
+        worker.execute {
+            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (e: Exception) { null to null }
+            main.post {
+                image = outcome.first
+                showImageNote(if (outcome.first != null) app.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)
+                             else outcome.second ?: app.getString(R.string.chat_image_failed))
+            }
+        }
+    }
+
+    fun reset() { lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
 }
 
 /** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
 class ChatPage(private val activity: Activity) {
     private val model = ChatModel
-    private val app get() = GadgetApplication.app
-    private val worker = Executors.newSingleThreadExecutor()
     private var container: LinearLayout? = null
     private var field: EditText? = null
     private var imageLabel: TextView? = null
@@ -94,10 +140,10 @@ class ChatPage(private val activity: Activity) {
         }
         model.page = this
         render()
-        if (!model.historyLoaded) loadHistory()
+        ChatModel.loadHistory()
     }
 
-    private fun render() {
+    internal fun render() {
         val list = container ?: return
         list.removeAllViews()
         model.historyNote?.let { list.addView(note(it)) }
@@ -114,45 +160,16 @@ class ChatPage(private val activity: Activity) {
     }
     private fun note(text: String) = Ui.bodyText(activity, 14f).apply { this.text = text; setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, 0, 0, activity.dp(8)) }
 
-    private fun loadHistory() {
-        model.historyLoaded = true
-        ChatClient.history(app) { result ->
-            val rows = result.optJSONArray("messages")
-            if (result.optBoolean("ok") && rows != null) {
-                val loaded = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map {
-                    ChatModel.Line(it.optString("role") == "user", it.optString("text"))
-                }
-                model.lines.addAll(0, loaded)
-                model.historyNote = null
-            } else {
-                model.historyLoaded = false
-                model.historyNote = app.getString(R.string.chat_history_unavailable)
-            }
-            model.page?.render()
-        }
-    }
-
     private fun submit() {
         if (model.busy) return
         snapshot()
         val text = model.draft.trim()
         val photo = model.image
         if (text.isEmpty() && photo == null) { field?.error = activity.getString(R.string.message_required); field?.requestFocus(); return }
-        val message = text.ifEmpty { app.getString(R.string.chat_photo_only) }
-        model.busy = true
-        model.lines.add(ChatModel.Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message))
-        val waiting = ChatModel.Line(false, app.getString(R.string.chat_answering), pending = true)
-        model.lines.add(waiting)
-        field?.setText(""); model.draft = ""; model.image = null; model.imageNote = null
+        val message = text.ifEmpty { GadgetApplication.app.getString(R.string.chat_photo_only) }
+        field?.setText("")
+        ChatModel.send(message, photo)
         render()
-        // The callback touches only the model and whichever page is attached when it arrives.
-        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result ->
-            model.busy = false
-            waiting.pending = false
-            if (result.optBoolean("ok")) waiting.text = result.optString("reply").ifBlank { app.getString(R.string.chat_no_reply) }
-            else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
-            model.page?.render()
-        }
     }
 
     private fun pickImage() {
@@ -162,7 +179,7 @@ class ChatPage(private val activity: Activity) {
         for (intent in intents) {
             try { activity.startActivityForResult(intent, PICK_IMAGE); return } catch (_: ActivityNotFoundException) { }
         }
-        setImageNote(activity.getString(R.string.chat_no_picker))
+        showImageNote(activity.getString(R.string.chat_no_picker))
     }
 
     private fun useLastCameraPhoto() {
@@ -170,20 +187,20 @@ class ChatPage(private val activity: Activity) {
             DeviceBridge.workspaceFile(activity, "camera").listFiles { f -> f.isFile && f.extension.lowercase() in setOf("jpg", "jpeg", "png") }
                 ?.maxByOrNull(File::lastModified)
         } catch (_: Exception) { null }
-        if (newest == null) setImageNote(activity.getString(R.string.chat_no_camera_photo)) else prepare(Uri.fromFile(newest))
+        if (newest == null) showImageNote(activity.getString(R.string.chat_no_camera_photo)) else ChatModel.prepare(Uri.fromFile(newest))
     }
 
     private fun dictate() {
         try {
             activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), DICTATE)
-        } catch (_: Exception) { setImageNote(activity.getString(R.string.voice_unavailable)) }
+        } catch (_: Exception) { showImageNote(activity.getString(R.string.voice_unavailable)) }
     }
 
     fun onResult(request: Int, resultCode: Int, data: Intent?) {
         if (resultCode != Activity.RESULT_OK) return
         when (request) {
-            PICK_IMAGE -> data?.data?.let { prepare(it) }
+            PICK_IMAGE -> data?.data?.let { ChatModel.prepare(it) }
             DICTATE -> {
                 val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
                 val box = field
@@ -192,20 +209,8 @@ class ChatPage(private val activity: Activity) {
         }
     }
 
-    private fun prepare(uri: Uri) {
-        setImageNote(app.getString(R.string.chat_preparing))
-        worker.execute {
-            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (e: Exception) { null to null }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                model.image = outcome.first
-                setImageNote(if (outcome.first != null) app.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)
-                             else outcome.second ?: app.getString(R.string.chat_image_failed))
-            }
-        }
-    }
-
-    private fun setImageNote(text: String) { model.imageNote = text; model.page?.updateImageLabel() }
-    private fun updateImageLabel() {
+    private fun showImageNote(text: String) = ChatModel.showImageNote(text)
+    internal fun updateImageLabel() {
         imageLabel?.let { it.text = model.imageNote.orEmpty(); it.visibility = if (model.imageNote.isNullOrEmpty()) View.GONE else View.VISIBLE }
     }
 }
