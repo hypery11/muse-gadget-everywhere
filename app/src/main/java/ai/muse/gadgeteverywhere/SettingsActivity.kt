@@ -83,6 +83,21 @@ class SettingsActivity : Activity() {
         section(R.string.settings_privacy, R.string.settings_privacy_help)
         toggle("notify_muse", R.string.notify_muse)
         toggle("developer", R.string.developer_mode)
+        section(R.string.settings_automation, R.string.settings_automation_help)
+        toggle("automation_api", R.string.automation_api)
+        var automationKey = config.optString("automation_key")
+        val keyLabel = Ui.bodyText(this, 14f).apply { text = getString(R.string.automation_key_label); setPadding(0, 20, 0, 0) }
+        val keyView = Ui.bodyText(this, 16f).apply { tag = "automation_key"; setTextIsSelectable(true); text = automationKey }
+        fun showKey() { keyView.text = automationKey; keyLabel.visibility = if (automationKey.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE; keyView.visibility = keyLabel.visibility }
+        showKey()
+        group.addView(keyLabel); group.addView(keyView)
+        group.addView(Ui.secondaryButton(this, getString(R.string.automation_new_key)).apply {
+            tag = "automation_new_key"
+            setOnClickListener { automationKey = Automation.newKey(); showKey() }
+        })
+        toggles.getValue("automation_api").setOnCheckedChangeListener { _, on ->
+            if (on && automationKey.isEmpty()) { automationKey = Automation.newKey(); showKey() }
+        }
         content.addView(Ui.primaryButton(this, getString(R.string.save_settings)).apply {
             setOnClickListener {
                 val save = {
@@ -92,6 +107,8 @@ class SettingsActivity : Activity() {
                         if (value.isNotEmpty()) result.put(key, value)
                     }
                     toggles.forEach { (key, view) -> result.put(key, view.isChecked) }
+                    if (result.optBoolean("automation_api") && automationKey.isEmpty()) automationKey = Automation.newKey()
+                    if (automationKey.isNotEmpty()) result.put("automation_key", automationKey)
                     val port = result.optString("mqtt_port")
                     if (port.isNotEmpty() && (port.toIntOrNull() ?: 0) !in 1..65535) {
                         Toast.makeText(this@SettingsActivity, R.string.invalid_port, Toast.LENGTH_LONG).show()

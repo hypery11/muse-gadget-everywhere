@@ -274,16 +274,8 @@ class ShareActivity : Activity() {
             val text = try { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() } catch (_: Exception) { null }
             if (type == "text/plain" && !text.isNullOrBlank()) return ShareContent.Message(text)
             if (stream == null) return if (type != "text/plain" && !type.startsWith("image/") && !text.isNullOrBlank()) ShareContent.Message(text) else ShareContent.Invalid()
-            if (!isSafeSource(ctx, stream)) return ShareContent.Invalid(R.string.share_unsafe)
+            if (!ContentSource.isSafe(ctx, stream)) return ShareContent.Invalid(R.string.share_unsafe)
             return if (type.startsWith("image/")) ShareContent.Photo(stream) else fileOf(stream, type, ctx)
-        }
-
-        /** Only content:// from another app: file:// and this app's own providers would expose its private files. */
-        internal fun isSafeSource(context: Context, uri: Uri): Boolean {
-            if (uri.scheme != "content") return false
-            val authority = uri.authority?.takeIf { it.isNotEmpty() && '@' !in it } ?: return false
-            val owner = try { context.packageManager.resolveContentProvider(authority, 0)?.packageName } catch (_: Exception) { null }
-            return owner != null && owner != context.packageName
         }
 
         private fun fileOf(uri: Uri, type: String, context: Context): ShareContent {

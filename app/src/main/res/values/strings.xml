@@ -286,4 +286,9 @@
     <string name="share_file_line">%1$s (%2$s)</string>
     <string name="share_photo_line">Photo ready to send</string>
     <string name="share_size_unknown">size unknown</string>
+    <string name="settings_automation">Automation</string>
+    <string name="settings_automation_help">Lets another app on this device send a message to your Muse. Off by default. Only apps that know the key below can use it, and anything they send goes to your Muse like a message you typed.</string>
+    <string name="automation_api">Allow other apps to message Muse</string>
+    <string name="automation_key_label">Automation key</string>
+    <string name="automation_new_key">New key</string>
 </resources>

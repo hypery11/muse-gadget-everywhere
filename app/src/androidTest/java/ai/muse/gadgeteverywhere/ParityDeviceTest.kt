@@ -1,5 +1,6 @@
 package ai.muse.gadgeteverywhere
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -282,7 +283,12 @@ class ParityDeviceTest {
         val sends = java.util.concurrent.atomic.AtomicInteger()
         val uploads = java.util.concurrent.atomic.AtomicInteger()
         val texts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val sessions = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        val waits = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val mimes = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        val imageSizes = java.util.concurrent.CopyOnWriteArrayList<Int>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+            sessions.add(sessionId); waits.add(waitS); mimes.add(mime); imageSizes.add(image?.size ?: 0)
             texts.add(text); sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "share reply")
         }
         override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject { uploads.incrementAndGet(); return uploadReply }
@@ -593,6 +599,137 @@ class ParityDeviceTest {
             instrumentation.runOnMainSync { others.forEach { it.finish() } }; a?.close()
             ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
             eventually { ShareModel.size() == 0 }; ShareModel.reset()
+        }
+    }
+
+    // ---- automation entry point ----
+    private val replyAction = "ai.muse.gadgeteverywhere.test.REPLY"
+    private val goodKey = "0123456789abcdef0123456789abcdef"
+
+    private class Replies : android.content.BroadcastReceiver() {
+        val got = java.util.concurrent.LinkedBlockingQueue<android.os.Bundle>()
+        override fun onReceive(c: android.content.Context, i: Intent) { got.add(i.extras ?: android.os.Bundle()) }
+    }
+
+    private fun <T> withAutomation(enabled: Boolean, running: Boolean, stub: ChatSender, body: (Replies) -> T): T {
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val oldSettings = prefs.getString("json", null)
+        AppSettings.write(context, org.json.JSONObject().put("automation_api", enabled).put("automation_key", goodKey))
+        val old = ChatClient.sender; val oldRunning = ShareModel.serviceRunning
+        ChatClient.sender = stub; ShareModel.serviceRunning = { running }
+        SendToMuseReceiver.resetLimiter()
+        val replies = Replies()
+        val filter = android.content.IntentFilter(replyAction)
+        if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(replies, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(replies, filter)
+        try { return body(replies) } finally {
+            context.unregisterReceiver(replies)
+            ChatClient.sender = old; ShareModel.serviceRunning = oldRunning
+            SendToMuseReceiver.resetLimiter()
+            prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
+        }
+    }
+
+    private var replyCode = 0
+    private fun broadcast(key: String?, text: String? = "[gadget test] hello", with: (Intent) -> Unit = {}) {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val reply = PendingIntent.getBroadcast(context, replyCode++, Intent(replyAction).setPackage(context.packageName), flags)
+        val intent = Intent("ai.muse.gadgeteverywhere.action.SEND_TO_MUSE").setClass(context, SendToMuseReceiver::class.java)
+        if (key != null) intent.putExtra("key", key)
+        if (text != null) intent.putExtra("text", text)
+        intent.putExtra("reply", reply); with(intent)
+        context.sendBroadcast(intent)
+    }
+    private fun next(r: Replies): android.os.Bundle = r.got.poll(15, java.util.concurrent.TimeUnit.SECONDS) ?: throw AssertionError("no reply")
+
+    @Test fun automationRejectsWhenDisabled() {
+        val stub = ShareStub()
+        withAutomation(false, true, stub) { r ->
+            broadcast(goodKey); val b = next(r)
+            assertFalse(b.getBoolean("ok")); assertEquals("Automation is off", b.getString("error")); assertEquals(0, stub.sends.get())
+        }
+    }
+
+    @Test fun automationRejectsWrongKey() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            for (k in listOf("wrong", "", null)) {
+                broadcast(k); val b = next(r)
+                assertFalse(b.getBoolean("ok")); assertEquals("Wrong key", b.getString("error"))
+                assertFalse(b.toString().contains(goodKey))
+            }
+            assertEquals(0, stub.sends.get())
+        }
+    }
+
+    @Test fun automationForwardsAndReplies() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            broadcast(goodKey, "[gadget test] hello") { it.putExtra("session_id", "side1").putExtra("wait_s", 500) }
+            val b = next(r)
+            assertTrue(b.getBoolean("ok")); assertEquals("share reply", b.getString("reply"))
+            assertEquals(listOf("[gadget test] hello"), stub.texts.toList())
+            assertEquals("side1", stub.sessions.last()); assertEquals(120, stub.waits.last())
+            broadcast(goodKey, "   "); assertEquals("No message text", next(r).getString("error"))
+            assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun automationRateLimitsBursts() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            repeat(31) { broadcast(goodKey) }
+            val replies = (0 until 31).map { next(r) }
+            assertEquals(30, replies.count { it.getBoolean("ok") })
+            val limited = replies.filter { !it.getBoolean("ok") }
+            assertEquals(1, limited.size); assertEquals("Too many messages", limited[0].getString("error"))
+            assertEquals(30, stub.sends.get())
+        }
+    }
+
+    @Test fun automationWrongKeySpamDoesNotUseTheBudget() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            repeat(40) { broadcast("bad$it") }
+            repeat(40) { assertEquals("Wrong key", next(r).getString("error")) }
+            broadcast(goodKey); assertTrue(next(r).getBoolean("ok")); assertEquals(1, stub.sends.get())
+        }
+    }
+
+    @Test fun automationFailsWhenServiceStopped() {
+        val stub = ShareStub()
+        withAutomation(true, false, stub) { r ->
+            val before = GadgetService.lastState
+            broadcast(goodKey); val b = next(r)
+            assertFalse(b.getBoolean("ok")); assertEquals("Service isn't running", b.getString("error"))
+            assertEquals(0, stub.sends.get()); assertEquals(before, GadgetService.lastState)
+        }
+    }
+
+    @Test fun automationRefusesUnsafeOrBrokenImages() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            val secret = java.io.File(context.filesDir, "automation-secret.png").apply { writeText("x") }
+            try {
+                for (u in listOf("file://" + secret.absolutePath, "content://ai.muse.gadgeteverywhere.androidx-startup/x", "content://no.such.authority.example/x")) {
+                    broadcast(goodKey) { it.putExtra("image_uri", u) }
+                    val b = next(r); assertFalse(b.getBoolean("ok")); assertEquals("Can't use this image", b.getString("error"))
+                }
+                broadcast(goodKey) { it.putExtra("image_uri", sharedFile("junk.png", byteArrayOf(1, 2, 3)).toString()) }
+                val b = next(r); assertFalse(b.getBoolean("ok")); assertFalse(b.getString("error").isNullOrBlank())
+                assertEquals(0, stub.sends.get())
+            } finally { secret.delete() }
+        }
+    }
+
+    @Test fun automationSendsAPreparedImage() {
+        val stub = ShareStub()
+        withAutomation(true, true, stub) { r ->
+            val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+            val png = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            broadcast(goodKey) { it.putExtra("image_uri", sharedFile("ok.png", png).toString()) }
+            assertTrue(next(r).getBoolean("ok"))
+            assertEquals("image/jpeg", stub.mimes.last()); assertTrue(stub.imageSizes.last() > 0)
         }
     }
 }

@@ -98,6 +98,13 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaPlayback" />
         <receiver
+            android:name=".SendToMuseReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ai.muse.gadgeteverywhere.action.SEND_TO_MUSE" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
