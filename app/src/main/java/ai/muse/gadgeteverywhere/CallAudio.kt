@@ -104,7 +104,11 @@ class CallAudio(
     private val capture: CaptureSource = MicCapture(context),
     private val playbackRate: Int = 24000,
 ) {
-    /** Why the call audio stopped: capture_failed, playback_failed, focus_lost or closed. */
+    /**
+     * Why the call audio stopped: capture_failed (the microphone could not start or died),
+     * playback_failed (the speaker could not start or died), focus_lost (another app took audio
+     * focus for good) or closed. The first reason wins.
+     */
     @Volatile var stopReason: String? = null
         private set
 
@@ -134,10 +138,10 @@ class CallAudio(
     private var epoch = 0
     private var track: AudioTrack? = null
 
-    private var audioManager: AudioManager? = null
-    private var focusRequest: AudioFocusRequest? = null
-    private var captureThread: Thread? = null
-    private var playbackThread: Thread? = null
+    @Volatile private var audioManager: AudioManager? = null
+    @Volatile private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var captureThread: Thread? = null
+    @Volatile private var playbackThread: Thread? = null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change == AudioManager.AUDIOFOCUS_LOSS) stop("focus_lost")
@@ -153,24 +157,41 @@ class CallAudio(
         // Best effort: Android 15 refuses focus to an app that is not in the foreground, and a call
         // that cannot get focus is still better than no call. Without it, focus_lost never fires.
         if (!requestFocus(am)) Log.i(TAG, "audio focus not granted; continuing without it")
+        // close() or a focus loss can run on another thread at any point in here. After every
+        // acquisition, check that the call is still wanted and undo the acquisition if not.
+        if (!running()) return abort(null)
         val t = try { buildTrack() } catch (e: Exception) {
             Log.w(TAG, "AudioTrack failed: ${e.javaClass.simpleName}")
-            return failStart("playback_failed")
+            return abort("playback_failed")
         }
-        synchronized(lock) {
-            track = t
-            headBase = t.playbackHeadPosition
+        val keep = synchronized(lock) {
+            if (state == State.RUNNING) {
+                track = t
+                headBase = t.playbackHeadPosition
+            }
+            state == State.RUNNING
         }
-        try { t.play() } catch (e: IllegalStateException) { return failStart("playback_failed") }
+        if (!keep) {
+            try { t.release() } catch (_: Exception) {}
+            return abort(null)
+        }
+        try { t.play() } catch (e: IllegalStateException) { return abort("playback_failed") }
         val captureOk = try { capture.start() } catch (e: Exception) { false }
-        if (!captureOk) return failStart("capture_failed")
+        if (!captureOk) return abort("capture_failed")
+        if (!running()) return abort(null)
         captureThread = Thread({ captureLoop() }, "call-capture").also { it.start() }
         playbackThread = Thread({ playbackLoop() }, "call-playback").also { it.start() }
         return true
     }
 
-    private fun failStart(reason: String): Boolean {
-        stop(reason)
+    private fun running(): Boolean = synchronized(lock) { state == State.RUNNING && !closed }
+
+    /** start() did not complete: stop with [reason] (if still running) and release whatever it took. */
+    private fun abort(reason: String?): Boolean {
+        if (reason != null) stop(reason)
+        try { capture.stop() } catch (_: Exception) {}
+        abandonFocus()
+        if (playbackThread == null) releaseTrack()
         return false
     }
 
@@ -191,11 +212,11 @@ class CallAudio(
      * call is no longer active.
      */
     fun write(pcm: ByteArray): Int {
-        if (pcm.isEmpty() || pcm.size > FRAME_BYTES || pcm.size % 2 != 0) {
-            throw IllegalArgumentException("playback needs 1 to 960 PCM16 samples")
-        }
         synchronized(lock) {
             if (closed || state != State.RUNNING) return -1
+            if (pcm.isEmpty() || pcm.size > FRAME_BYTES || pcm.size % 2 != 0) {
+                throw IllegalArgumentException("playback needs 1 to 960 PCM16 samples")
+            }
             val pending = pendingLocked()
             if (queuedBytes + pcm.size > MAX_QUEUE) return -1
             queue.addLast(pcm.copyOf())

@@ -104,15 +104,19 @@ class CallDeviceTest {
     @Test fun playbackReportsPendingBytesAndDrains() {
         val a = call()
         var last = 0
-        repeat(10) { last = a.write(frame()); assertTrue("write $last", last >= 0); Thread.sleep(5) }
+        repeat(10) {
+            last = a.write(frame())
+            assertTrue("write $last", last >= 0)
+            Thread.sleep(40) // the adapter's real frame rate
+        }
         assertTrue("pending $last", last > 0)
-        val end = SystemClock.elapsedRealtime() + 1500
+        val end = SystemClock.elapsedRealtime() + 1000
         var pending = last
         while (pending > 0 && SystemClock.elapsedRealtime() < end) {
             Thread.sleep(20)
-            pending = a.write(ByteArray(2)).let { if (it < 0) it else it - 2 }
+            pending = a.write(ByteArray(2)).also { assertTrue("write $it", it >= 0) } - 2
         }
-        assertTrue("pending after drain $pending", pending <= 0)
+        assertEquals("pending within 1 s of the last write", 0, pending)
         assertTrue(a.playbackBytes >= 10 * 1920)
     }
 
@@ -182,6 +186,36 @@ class CallDeviceTest {
         assertEquals(0, a.flush())
         assertEquals(0f, a.level(), 0f)
         a.clearCapture()
+        for (bad in listOf(ByteArray(0), ByteArray(1921), ByteArray(3))) assertEquals(-1, a.write(bad))
+    }
+
+    @Test fun closeDuringStartReleasesWhatStartOpened() {
+        val src = object : CaptureSource {
+            override val sampleRate = 24000
+            val inStart = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            @Volatile var started = false
+            @Volatile var stoppedAfterStart = false
+            override fun start(): Boolean {
+                inStart.countDown()
+                release.await()
+                started = true
+                return true
+            }
+            override fun read(into: ShortArray) = -1
+            override fun stop() { if (started) stoppedAfterStart = true }
+        }
+        val a = CallAudio(context, src).also { opened += it }
+        var result: Boolean? = null
+        val starter = Thread { result = a.start() }.also { it.start() }
+        assertTrue(src.inStart.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        a.close()
+        src.release.countDown()
+        starter.join(3000)
+        assertEquals(false, result)
+        assertTrue("capture was stopped after it started", src.stoppedAfterStart)
+        assertFalse(a.isActive())
+        assertEquals("closed", a.stopReason)
     }
 
     @Test fun closeKeepsAnEarlierStopReason() {
