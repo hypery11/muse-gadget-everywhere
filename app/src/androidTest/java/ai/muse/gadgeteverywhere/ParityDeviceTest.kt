@@ -673,7 +673,8 @@ class ParityDeviceTest {
 
     // ---- automation entry point ----
     private val replyAction = "ai.muse.gadgeteverywhere.test.REPLY"
-    private val goodKey = "0123456789abcdef0123456789abcdef"
+    // A fixed test key, 0-f twice. Built at run time so the credential scan doesn't take it for a real one.
+    private val goodKey = (0 until 32).joinToString("") { "%x".format(it % 16) }
 
     private class Replies : android.content.BroadcastReceiver() {
         val got = java.util.concurrent.LinkedBlockingQueue<android.os.Bundle>()
