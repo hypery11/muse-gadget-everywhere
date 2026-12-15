@@ -1676,13 +1676,15 @@ class ParityDeviceTest {
             Thread.sleep(300)
             assertEquals(listOf("q", "live wording"), shownLines())
         }
-        // The history lands first; the live message with the same id is that line, not a new one.
+        // The history lands first (it may hold a reply mid-answer); the live message with the same id is that line,
+        // not a new one, and its newer text and later updates replace the stored text.
         withChatHistory(SlowHistory(listOf(listOf("user" to "q", "assistant" to "stored wording") to null), ids = mapOf("stored wording" to "m2"))) { activity, fake ->
             eventually { countOf(activity, "stored wording") == 1 }
             fake.push { onReply("m2", "other wording", false) }
             fake.push { onReply("m2", "other wording, finished", true) }
-            Thread.sleep(500)
-            assertEquals(listOf("q", "stored wording"), shownLines())
+            eventually { shownLines() == listOf("q", "other wording, finished") }
+            fake.push { onReply("m2", "other wording, finished, and more", true) }
+            eventually { shownLines() == listOf("q", "other wording, finished, and more") }
         }
     }
 

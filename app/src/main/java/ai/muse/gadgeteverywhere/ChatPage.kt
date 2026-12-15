@@ -16,22 +16,11 @@ import ai.muse.gadgeteverywhere.Ui.dp
 import org.json.JSONObject
 import java.io.File
 
+typealias Line = ChatLine
+
 /** The conversation lives here, outside any activity, so a rotation or a recreate mid-send loses nothing. */
 object ChatModel {
-    class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false) {
-        /** The text of each assistant message shown here, by message id, in arrival order; a turn can have several. */
-        val parts = LinkedHashMap<String, String>()
-        /** Set once the send's result supplied the final text; later events for these messages change nothing. */
-        var sealed = false
-        /** Order of creation, to tell the lines a history answer was asked before from the ones that came after. */
-        val seq = ++seqCounter
-        /** What the user typed for a line of their own (the shown text may add "(with photo)"); empty when there is none. */
-        var raw = ""
-        /** Made from a history answer; a later history answer replaces it, it is never "newer" than a request. */
-        var historic = false
-        /** The message id of a history row, when the Muse gave one; live messages are matched to it by this first. */
-        var id: String? = null
-    }
+    private fun Line(mine: Boolean, text: String, pending: Boolean = false, failed: Boolean = false) = ChatLine(mine, text, pending, failed, ++seqCounter)
     private var seqCounter = 0L
 
     val lines = mutableListOf<Line>()
@@ -98,66 +87,39 @@ object ChatModel {
             if (result.optBoolean("ok") && rows != null) {
                 val fetched = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
                     .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text; l.historic = true; l.id = it.optString("id").ifEmpty { null } } }.toMutableList()
-                val newer = lines.filter { !it.historic && it.seq > asked }
-                dropCovered(fetched, newer)
+                val newer = HistoryMerge.newerThan(lines, asked)
+                val merged = HistoryMerge.merge(fetched, newer)
                 val kept = HashSet<Line>(newer)
-                lines.clear(); lines.addAll(fetched); lines.addAll(newer)
+                lines.clear(); lines.addAll(merged)
                 bound.entries.removeAll { it.value !in kept }
                 if (lastFinal !in kept) lastFinal = null
-                fromHistory.clear(); fromHistory.addAll(fetched); consumed.clear(); historyAt = android.os.SystemClock.elapsedRealtime()
+                fromHistory.clear(); fromHistory.addAll(merged.filter { it.historic }); consumed.clear(); historyAt = android.os.SystemClock.elapsedRealtime()
                 historyNote = null
             } else historyNote = app.getString(R.string.chat_history_unavailable)
             refresh()
         }
     }
 
-    /**
-     * Removes the history rows that the newer lines already show. A reply message is matched by its id when the history
-     * row has one, else by exact text; at most one row per message. A sent line matches the LAST user row only (an older
-     * identical question is a different message); while its send is pending, the assistant rows after that row are the
-     * turn's reply, on its way to the pending line, so they go too (they must not show above the question).
-     */
-    private fun dropCovered(rows: MutableList<Line>, newer: List<Line>) {
-        var floor = 0
-        for ((n, line) in newer.withIndex()) {
-            if (line.mine) {
-                if (line.raw.isBlank()) continue
-                val at = rows.indexOfLast { it.mine }
-                if (at < 0 || rows[at].text.trim() != line.raw.trim()) continue
-                if (newer.getOrNull(n + 1)?.pending == true) rows.subList(at, rows.size).clear() else rows.removeAt(at)
-                floor = minOf(at, rows.size)
-            } else if (!line.pending && !line.failed && line.text.isNotBlank()) {
-                // Parts the history has by id are done; the rest are matched by text.
-                val left = line.parts.filter { (id, _) -> !rows.removeAll { !it.mine && it.id == id } }.values.map { it.trim() }
-                val whole = line.text.trim()
-                val pieces = if (line.parts.isEmpty()) listOf(whole) + whole.split("\n\n").map { it.trim() } else left
-                for (part in pieces) {
-                    if (part.isEmpty()) continue
-                    val at = rows.indexOfLast { !it.mine && it.id == null && it.text.trim() == part }
-                    if (at >= maxOf(floor, rows.size - 6) && at >= 0) { rows.removeAt(at); if (line.parts.isEmpty() && part == whole) break }
-                }
-            }
-        }
-    }
-
     fun send(message: String, photo: ByteArray?) {
         busy = true
-        lines.add(Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message).also { it.raw = message })
+        val mine = Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message).also { it.raw = message }
+        lines.add(mine)
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
         draft = ""; image = null; imageNote = null; preparing = false; photoGen++
         sendStarted(waiting)
-        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result -> answered(waiting, result) }
+        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result -> answered(waiting, mine, result) }
     }
 
     /** A recorded voice note: one line in the conversation, then Muse's reply as for a text message. */
     fun sendVoice(wav: ByteArray, seconds: Int) {
         busy = true
-        lines.add(Line(true, app.getString(R.string.chat_voice_line, seconds)))
+        val mine = Line(true, app.getString(R.string.chat_voice_line, seconds))
+        lines.add(mine)
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
         sendStarted(waiting)
-        ChatClient.sendVoice(app, wav) { result -> answered(waiting, result) }
+        ChatClient.sendVoice(app, wav) { result -> answered(waiting, mine, result) }
     }
 
     private fun sendStarted(waiting: Line) {
@@ -165,8 +127,10 @@ object ChatModel {
         current?.subscription?.sending()   // set at once: our own message must not come back as one from elsewhere
     }
 
-    private fun answered(waiting: Line, result: JSONObject) {
+    private fun answered(waiting: Line, mine: Line, result: JSONObject) {
         busy = false
+        // The id the Muse gave the sent message: the history row for it is matched by this.
+        mine.ackId = result.optJSONObject("response")?.optString("message_id")?.ifEmpty { null }
         waiting.pending = false
         if (waitingLine === waiting) waitingLine = null
         val streamed = bound.containsValue(waiting)
@@ -216,7 +180,7 @@ object ChatModel {
 
     private fun userArrived(text: String) {
         if (inHistoryGrace()) {
-            val seen = fromHistory.firstOrNull { it.mine && it !in consumed && it.text.trim() == text.trim() }
+            val seen = HistoryMerge.matchUser(fromHistory, consumed, text)
             if (seen != null) { consumed.add(seen); return }
         }
         lines.add(Line(true, text).also { it.raw = text }); refresh()
@@ -240,7 +204,7 @@ object ChatModel {
         if (existing == null && !(waiting != null && waiting.pending)) {
             // The same message the history already shows, by id: that line is the message, whatever the wording.
             val seen = fromHistory.firstOrNull { !it.mine && it.id == id }
-            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; return }
+            if (seen != null) { attachToHistory(seen, id, text); return }
         }
         val inGrace = final != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS
         if (existing == null && !(waiting != null && waiting.pending) && (inGrace || inHistoryGrace() || held.containsKey(id))) {
@@ -267,13 +231,19 @@ object ChatModel {
         if (bound[id] != null) return
         // A history answer that came after (or just before) this reply already shows it: that line is the message.
         if (fromHistory.isNotEmpty() && (inHistoryGrace() || historyAt >= since)) {
-            val t = text.trim()
-            val seen = fromHistory.firstOrNull { !it.mine && it.id == id }
-                ?: fromHistory.firstOrNull { !it.mine && it.id == null && it !in consumed && it.text.trim() == t }
-            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; refresh(); return }
+            val seen = HistoryMerge.matchReply(fromHistory, consumed, id, text)
+            if (seen != null) { attachToHistory(seen, id, text); return }
         }
         if (final != null && final.text.contains(text.trim())) bound[id] = final
-        else { bound[id] = Line(false, text).also { lines.add(it) } }
+        else { bound[id] = Line(false, text).also { it.parts[id] = text; lines.add(it) } }
+        refresh()
+    }
+
+    /** The live message is a line the history already made: the live text goes on it (older history never beats newer live text), and later events keep updating it. */
+    private fun attachToHistory(line: Line, id: String, text: String) {
+        consumed.add(line); bound[id] = line
+        line.parts[id] = text
+        line.text = line.parts.values.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
         refresh()
     }
 
