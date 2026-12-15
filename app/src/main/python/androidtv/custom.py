@@ -110,16 +110,30 @@ def validate(definition, developer):
     return definition
 
 
-def check_intent_args(args):
-    """Fixed-text checks of the optional target and component; values with placeholders wait until run time."""
+OWN_PACKAGE = "ai.muse.gadgeteverywhere"
+
+
+def check_intent_args(args, filled=False):
+    """Checks of the intent's target, component and package.
+
+    target and component must be literal text (a placeholder would let whoever fills it, Muse,
+    choose where the intent goes); package may use a placeholder, so it is checked again once filled.
+    Nothing may point at this app itself: its private components would answer.
+    """
     target = args.get("target")
-    if target is not None and (not isinstance(target, str) or (target not in _TARGETS and not _PLACEHOLDER.search(target))):
+    if target is not None and target not in _TARGETS:
         raise InvalidDefinition("intent target must be activity, broadcast or service")
     component = args.get("component")
-    if component is None:
-        return
-    if not isinstance(component, str) or (not _PLACEHOLDER.search(component) and not _valid_component(component)):
-        raise InvalidDefinition("intent component must be <package>/<class>, like com.example/.Receiver")
+    if component is not None:
+        if not isinstance(component, str) or _PLACEHOLDER.search(component) or not _valid_component(component):
+            raise InvalidDefinition("intent component must be fixed text <package>/<class>, like com.example/.Receiver")
+        if component.split("/")[0] == OWN_PACKAGE:
+            raise InvalidDefinition("intent can't target this app")
+    if target == "service" and component is None:
+        raise InvalidDefinition("intent service needs a component")
+    package = args.get("package")
+    if isinstance(package, str) and (filled or not _PLACEHOLDER.search(package)) and package == OWN_PACKAGE:
+        raise InvalidDefinition("intent can't target this app")
 
 
 def _valid_component(component):
@@ -212,7 +226,7 @@ def expand(definition, params):
         return "tv.launch", {"target": args["package"]}
     if action == "intent":
         try:
-            check_intent_args(args)
+            check_intent_args(args, filled=True)
         except InvalidDefinition as exc:
             raise ValueError(str(exc)) from None
     return ALLOWED.get(action) or "intent.send", args

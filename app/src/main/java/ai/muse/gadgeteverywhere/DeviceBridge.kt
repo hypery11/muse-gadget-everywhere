@@ -210,12 +210,16 @@ class DeviceBridge(context: Context) {
         val intent = Intent(action)
         if (target == "activity") intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (params.has("component")) intent.component = componentOf(params.get("component"))
+        require(target != "service" || intent.component != null) { "intent service needs a component" }
         if (params.has("data")) {
             val data = params.getString("data")
             require(data.isNotEmpty() && data.length <= 4096) { "invalid intent data" }
             intent.data = Uri.parse(data)
         }
-        if (params.has("package")) intent.setPackage(params.getString("package").also { require(it.length in 1..256) { "invalid package" } })
+        if (params.has("package")) intent.setPackage(params.getString("package").also {
+            require(it.length in 1..256) { "invalid package" }
+            require(it != app.packageName) { "intent can't target this app" }
+        })
         params.optJSONObject("extras")?.let { extras ->
             require(extras.length() <= 50) { "at most 50 extras" }
             for (key in extras.keys()) {
@@ -230,12 +234,15 @@ class DeviceBridge(context: Context) {
             } catch (_: SecurityException) {
                 error("not allowed")
             }
-            "service" -> try {
-                if (app.startService(intent) == null) error("no app can handle this intent")
-            } catch (_: IllegalStateException) {
-                error("this service can't be started from the background")
-            } catch (_: SecurityException) {
-                error("not allowed")
+            "service" -> {
+                val started = try {
+                    app.startService(intent)
+                } catch (_: IllegalStateException) {
+                    error("this service can't be started from the background")
+                } catch (_: SecurityException) {
+                    error("not allowed")
+                }
+                if (started == null) error("no app can handle this intent")
             }
             else -> try {
                 app.startActivity(intent)
@@ -254,6 +261,8 @@ class DeviceBridge(context: Context) {
         val match = text?.let { COMPONENT.matchEntire(it) }
         require(match != null && match.groupValues[2].trimStart('.').isNotEmpty()) { "intent component must be <package>/<class>" }
         val (pkg, cls) = match.destructured.let { it.component1() to it.component2() }
+        // This app's own private components must not be reachable from a custom command.
+        require(pkg != app.packageName) { "intent can't target this app" }
         return ComponentName(pkg, if (cls.startsWith(".")) pkg + cls else cls)
     }
 

@@ -192,8 +192,9 @@ def test_intent_target_and_component_are_validated():
     def with_args(**extra):
         return {**base, "args": {**base["args"], **extra}}
 
-    for target in ("activity", "broadcast", "service"):
+    for target in ("activity", "broadcast"):
         assert custom.validate(with_args(target=target), True)
+    assert custom.validate(with_args(target="service", component="com.example/.Svc"), True)
     for component in ("com.example/.Receiver", "com.example/com.example.Receiver", "com.example/a.b.C$Inner"):
         assert custom.validate(with_args(target="broadcast", component=component), True)
     assert custom.expand(with_args(target="service", component="com.example/.Svc"), {})[1] == {
@@ -207,17 +208,37 @@ def test_intent_target_and_component_are_validated():
             assert "intent" in str(exc)
         else:
             raise AssertionError(bad)
-    # A placeholder is checked once it has a value, when the command runs.
-    templated = {**base, "optional": {"to": {"type": "string", "description": "Receiver."}},
-                 "args": {**base["args"], "component": "{to}"}}
+
+
+def test_intent_target_and_component_must_be_fixed_and_not_this_app():
+    base = {"description": "Send.", "action": "intent", "optional": {"to": {"type": "string", "description": "x."}}}
+
+    def args(**extra):
+        return {**base, "args": {"action": "com.example.GO", **extra}}
+
+    for bad in ({"component": "{to}"}, {"target": "{to}", "component": "a.b/.C"}, {"component": "a.b/{to}"},
+                {"target": "service"}, {"component": "ai.muse.gadgeteverywhere/.GadgetService"},
+                {"target": "broadcast", "component": "ai.muse.gadgeteverywhere/ai.muse.gadgeteverywhere.SendToMuseReceiver"},
+                {"package": "ai.muse.gadgeteverywhere"}, {"target": "service", "package": "ai.muse.gadgeteverywhere", "component": "a.b/.C"}):
+        try:
+            custom.validate(args(**bad), True)
+        except custom.InvalidDefinition as exc:
+            assert "intent" in str(exc)
+            assert "com.example.GO" not in str(exc)
+        else:
+            raise AssertionError(bad)
+    assert custom.validate(args(target="service", component="a.b/.C"), True)
+    assert custom.validate(args(package="com.example"), True)
+    # A package placeholder is allowed, but its value is checked when the command runs.
+    templated = args(package="{to}")
     assert custom.validate(templated, True)
-    assert custom.expand(templated, {"to": "com.example/.R"})[1]["component"] == "com.example/.R"
+    assert custom.expand(templated, {"to": "com.example"})[1]["package"] == "com.example"
     try:
-        custom.expand(templated, {"to": "nope"})
+        custom.expand(templated, {"to": "ai.muse.gadgeteverywhere"})
     except ValueError as exc:
-        assert "component" in str(exc)
+        assert "this app" in str(exc)
     else:
-        raise AssertionError("bad component accepted at run time")
+        raise AssertionError("own package accepted at run time")
 
 
 def test_intent_is_still_developer_only(tmp_path):

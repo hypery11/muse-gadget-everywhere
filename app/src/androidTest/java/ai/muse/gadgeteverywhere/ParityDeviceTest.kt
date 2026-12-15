@@ -1565,6 +1565,46 @@ class ParityDeviceTest {
         }
     }
 
+    @Test fun intentServiceNeedsAComponentAndNeverEchoesTheIntent() {
+        withDeveloperMode(true) { bridge ->
+            val result = org.json.JSONObject(bridge.invoke("intent.send",
+                """{"action":"secret.action.name","target":"service","data":"https://secret.example/path"}"""))
+            assertFalse(result.toString(), result.optBoolean("ok", true))
+            assertEquals("intent service needs a component", result.getString("error"))
+        }
+    }
+
+    @Test fun intentServiceThatDoesNotExistIsReportedAsNotFound() {
+        withDeveloperMode(true) { bridge ->
+            androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java)).use {
+                val result = org.json.JSONObject(bridge.invoke("intent.send",
+                    """{"action":"x","target":"service","component":"$probePackage/ai.muse.gadgeteverywhere.NoSuchService"}"""))
+                assertFalse(result.toString(), result.optBoolean("ok", true))
+                assertEquals("no app can handle this intent", result.getString("error"))
+            }
+        }
+    }
+
+    @Test fun intentCannotTargetThisApp() {
+        withDeveloperMode(true) { bridge ->
+            androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java)).use {
+                val own = context.packageName
+                val running = { GadgetService.lastState }
+                val before = running()
+                for (bad in listOf("""{"action":"x","target":"service","component":"$own/.GadgetService"}""",
+                        """{"action":"x","target":"broadcast","component":"$own/.SendToMuseReceiver"}""",
+                        """{"action":"x","target":"activity","component":"$own/.CallActivity"}""",
+                        """{"action":"x","target":"broadcast","package":"$own"}""",
+                        """{"action":"x","package":"$own"}""")) {
+                    val result = org.json.JSONObject(bridge.invoke("intent.send", bad))
+                    assertFalse(result.toString(), result.optBoolean("ok", true))
+                    assertEquals("intent can't target this app", result.getString("error"))
+                }
+                assertEquals("nothing may have been started", before, running())
+            }
+        }
+    }
+
     @Test fun intentNeedsDeveloperMode() {
         withDeveloperMode(false) { bridge ->
             probeReset()

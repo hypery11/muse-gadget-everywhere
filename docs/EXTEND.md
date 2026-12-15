@@ -132,7 +132,7 @@ The command then runs exactly as if Muse had called the target itself, so the ta
 
 In normal mode only the actions above `intent` work. `intent` starts an Android activity, sends a broadcast or starts a service from an intent, and needs trusted developer mode, both when saving and when running; without it, such files are skipped.
 
-`intent` takes two more optional arguments. `target` is `activity` (the default), `broadcast` or `service`. `component` is `<package>/<class>` and makes the intent explicit; a class that starts with `.` is under that package, as with `am`. Anything else is refused. A service can be started only while the app is on screen; otherwise the command reports "this service can't be started from the background". The result is `{"state": "dispatched", "target": ...}`. Example, a broadcast to one receiver:
+`intent` takes two more optional arguments. `target` is `activity` (the default), `broadcast` or `service`. `component` is `<package>/<class>` and makes the intent explicit; a class that starts with `.` is under that package, as with `am`. Both must be fixed text in the file: they can't contain `{placeholders}`, so the target is the same on every run. A `service` needs a `component`. Neither `component` nor `package` may name this app. Anything else is refused. A service can be started only while the app is on screen; otherwise the command reports "this service can't be started from the background". The result is `{"state": "dispatched", "target": ...}`. Example, a broadcast to one receiver:
 
 ```json
 {
