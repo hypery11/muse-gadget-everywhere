@@ -16,20 +16,25 @@ fun interface CallListener { fun onEvent(json: String) }
 interface CallEngine {
     /** Blocks until the call ends; returns {"ok":true,"reason":r} or {"ok":false,"error":e}. Worker thread only. */
     fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject
-    /** Ask the running call to end; harmless when there is none. */
-    fun hangUp()
+    /** Ask the running call to end; true once the engine took the request. Never call from the main thread. */
+    fun hangUp(): Boolean
 }
 
 object PythonCallEngine : CallEngine {
     private fun voice() = Python.getInstance().getModule("androidtv.voice")
 
+    /** Set once Python is up (inside [run]); until then there is nothing to stop and Python must not be touched. */
+    @Volatile private var started = false
+
     override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
         Startup.ensurePython(GadgetApplication.app)
+        started = true
         return JSONObject(voice().callAttr("start", audio, listener, optionsJson).toString())
     }
 
-    override fun hangUp() {
-        try { voice().callAttr("hang_up") } catch (_: Exception) { }
+    override fun hangUp(): Boolean {
+        if (!started) return false
+        return try { voice().callAttr("hang_up").toBoolean() } catch (_: Exception) { false }
     }
 }
 
@@ -96,16 +101,25 @@ object CallSession {
         return true
     }
 
-    /** End the call now: ask the engine to stop and turn the microphone off at once. The first local reason wins. */
+    /**
+     * End the call now. Returns at once: the reason and the "ended" state are recorded here, and the
+     * microphone is released and the engine asked to stop on other threads. The first local reason wins.
+     */
     fun hangUp(reason: String = "hung_up") {
         val a: CallAudio?
+        val app: Context
         synchronized(lock) {
-            if (!runActive) return
-            if (localReason == null) localReason = reason
+            if (!runActive || localReason != null) return
+            localReason = reason
             a = audio
+            app = appContext ?: return
+            endReason = reason
+            endMessage = messageFor(app, reason)
+            state = "ended"
         }
-        try { engine.hangUp() } catch (_: Exception) { }
-        a?.close()
+        changed()
+        // close() releases the microphone first; it can take a moment joining the audio threads.
+        if (a != null) Thread({ try { a.close() } catch (_: Throwable) { } }, "muse-call-close").start()
     }
 
     private fun runCall(app: Context, options: String, token: Int) {
@@ -168,7 +182,7 @@ object CallSession {
     private fun handle(json: String, token: Int) {
         val e = try { JSONObject(json) } catch (_: Exception) { return }
         synchronized(lock) {
-            if (token != generation || !runActive) return
+            if (token != generation || !runActive || localReason != null) return
             when (e.optString("type")) {
                 "state" -> if (e.optString("state") == "ready") ready = true
                 "response" -> responses.getOrPut(e.optString("response_id")) { StringBuilder() }
@@ -190,22 +204,24 @@ object CallSession {
         else -> "listening"
     }
 
-    /** Every 100 ms: derive speaking from playback, and keep asking the engine to stop once a hang-up is recorded. */
+    /** Every 100 ms: derive speaking from playback; once a hang-up is recorded, send it to the engine until it is accepted. */
     private fun pollLoop(token: Int) {
+        var delivered = false
         try {
             while (true) {
                 Thread.sleep(100)
-                val hangUpPending: Boolean
                 val update: Boolean
                 synchronized(lock) {
                     if (token != generation || !runActive) return
-                    hangUpPending = localReason != null
-                    val next = if (hangUpPending) state else derive(audio?.pendingPlayback() ?: 0)
+                    val next = if (localReason != null) state else derive(audio?.pendingPlayback() ?: 0)
                     update = next != state
                     state = next
                 }
                 if (update) changed()
-                if (hangUpPending) try { engine.hangUp() } catch (_: Exception) { }
+                if (!delivered) {
+                    val send = synchronized(lock) { token == generation && runActive && localReason != null }
+                    if (send) delivered = try { engine.hangUp() } catch (_: Exception) { false }
+                }
             }
         } catch (_: InterruptedException) { }
     }

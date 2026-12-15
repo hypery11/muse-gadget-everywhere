@@ -313,7 +313,14 @@ class CallDeviceTest {
             release.await(30, java.util.concurrent.TimeUnit.SECONDS)
             return result
         }
-        override fun hangUp() { hangUps.incrementAndGet(); if (releaseOnHangUp) release.countDown() }
+        /** Refuses the first [refuse] requests, as Python does before its call has started. */
+        @Volatile var refuse = 0
+        override fun hangUp(): Boolean {
+            val n = hangUps.incrementAndGet()
+            if (n <= refuse) return false
+            if (releaseOnHangUp) release.countDown()
+            return true
+        }
         fun emit(json: String) = listener!!.onEvent(json)
     }
 
@@ -539,10 +546,14 @@ class CallDeviceTest {
             assertEquals("Still here", textOf(current(), "call_transcript"))
             assertEquals(1, engine.runs.get())
             assertFalse(tagged(current(), "call_dial")!!.isEnabled)
+            // A TV (no touch mode) lands on Hang up after the screen is rebuilt mid-call.
+            if (!onMain { current().window.decorView.isInTouchMode }) {
+                eventually(3000) { onMain { current().currentFocus?.tag } == "call_hangup" }
+            }
             click(current(), "call_hangup")
             eventually { textOf(current(), "call_status") == "Call ended" }
             assertEquals("hung_up", CallSession.endReason)
-            assertTrue(engine.hangUps.get() >= 1)
+            eventually(1000) { engine.hangUps.get() >= 1 }
         }
     }
 
@@ -552,19 +563,34 @@ class CallDeviceTest {
         eventually { engine.runs.get() == 1 }
         val audio = engine.audio!!
         CallSession.hangUp("mic_lost")
-        assertFalse("the microphone is off at once", audio.isActive())
-        assertTrue(engine.hangUps.get() >= 1)
+        // Immediately: the screen says ended and the reason is set, while the engine is still running.
+        assertEquals("ended", CallSession.state)
+        assertEquals("mic_lost", CallSession.endReason)
+        assertEquals("Microphone disconnected", CallSession.endMessage)
+        eventually(1000) { !audio.isActive() }
+        eventually(1000) { engine.hangUps.get() >= 1 }
         CallSession.hangUp("left_screen") // the first local reason stays
         assertFalse("no second engine run while the first is on its worker", CallSession.start(context))
         assertEquals(1, engine.runs.get())
         engine.result = JSONObject().put("ok", false).put("error", "Microphone stopped")
         engine.release.countDown()
-        eventually { CallSession.state == "ended" }
+        eventually { !CallSession.isActive() }
         assertEquals("mic_lost", CallSession.endReason)
         assertEquals("Microphone disconnected", CallSession.endMessage)
         val again = FakeEngine(); useFake(again)
         assertTrue(CallSession.start(context))
         eventually { again.runs.get() == 1 }
+    }
+
+    @Test fun hangUpIsResentUntilTheEngineAcceptsItThenStops() {
+        val engine = FakeEngine(releaseOnHangUp = true); engine.refuse = 2; useFake(engine)
+        assertTrue(CallSession.start(context))
+        eventually { engine.runs.get() == 1 }
+        CallSession.hangUp()
+        eventually(3000) { !CallSession.isActive() }
+        assertEquals(3, engine.hangUps.get())
+        Thread.sleep(400)
+        assertEquals("no re-send after it was accepted or the call ended", 3, engine.hangUps.get())
     }
 
     @Test fun engineResultsMapToReasonsAndMessages() {
@@ -589,7 +615,7 @@ class CallDeviceTest {
     @Test fun anEngineThatThrowsEndsTheCallWithItsClassName() {
         val engine = object : CallEngine {
             override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("secret")
-            override fun hangUp() {}
+            override fun hangUp() = true
         }
         useFake(FakeEngine()); CallSession.engine = engine
         assertTrue(CallSession.start(context))

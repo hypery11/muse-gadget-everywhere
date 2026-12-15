@@ -76,13 +76,13 @@ class CallActivity : Activity() {
         hangUp = Ui.secondaryButton(this, getString(R.string.call_hang_up)).apply { tag = "call_hangup"; setOnClickListener { CallSession.hangUp() } }
         content.addView(Ui.actions(this, dial, hangUp))
         dial.id = View.generateViewId(); hangUp.id = View.generateViewId(); transcriptScroll.id = View.generateViewId()
-        dial.nextFocusDownId = hangUp.id; dial.nextFocusForwardId = hangUp.id
-        hangUp.nextFocusDownId = transcriptScroll.id; hangUp.nextFocusForwardId = transcriptScroll.id
-        hangUp.nextFocusUpId = dial.id; transcriptScroll.nextFocusUpId = hangUp.id
+        // Natural D-pad directions: the buttons sit side by side under the transcript.
+        dial.nextFocusUpId = transcriptScroll.id; hangUp.nextFocusUpId = transcriptScroll.id
         setContentView(scroll)
         refresh()
-        if (android.os.Build.VERSION.SDK_INT >= 26) dial.isFocusedByDefault = true
-        dial.requestFocus()
+        val first = if (inCall()) hangUp else dial
+        if (android.os.Build.VERSION.SDK_INT >= 26) first.isFocusedByDefault = true
+        first.requestFocus()
     }
 
     override fun onStart() {
@@ -104,6 +104,8 @@ class CallActivity : Activity() {
         noticeDialog?.dismiss(); noticeDialog = null
         super.onDestroy()
     }
+
+    private fun inCall() = CallSession.state.let { it == "connecting" || it == "listening" || it == "thinking" || it == "speaking" }
 
     private fun refresh() {
         val state = CallSession.state
