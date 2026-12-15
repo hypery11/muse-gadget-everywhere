@@ -245,3 +245,102 @@ def test_history_parses_the_shape_a_real_muse_returned(monkeypatch):
         {"role": "user", "text": "first question"},
         {"role": "assistant", "text": "raw answer"},
         {"role": "assistant", "text": "shown answer"}]}
+
+
+# --- voice notes ---
+
+def wav_bytes(n=100):
+    return b"RIFF" + (n).to_bytes(4, "little") + b"WAVE" + b"\0" * n
+
+
+class VoiceSession:
+    """A session whose send_voice is upstream's own, with the network stubbed."""
+    class _Device:
+        node_id = "node-1"
+    _device = _Device()
+
+    def __init__(self):
+        self.bodies = []
+
+    async def _post_chat(self, body):
+        self.bodies.append(body)
+        return {"ok": True, "status": 200}
+
+    send_voice = __import__("musegadget.link_client", fromlist=["LinkSession"]).LinkSession.send_voice
+
+
+class VoiceService:
+    def __init__(self, session, reply, gate=None):
+        self.session, self.reply, self.gate, self.waited = session, reply, gate, []
+
+    def _routable(self):
+        return self.session
+
+    async def _send_and_wait(self, session, send, session_id, wait_s):
+        self.waited.append((session_id, wait_s))
+        if self.gate is not None:
+            await self.gate()
+        sent = await send()
+        return {**sent, "reply": self.reply}
+
+
+def patch_service(monkeypatch, svc):
+    import asyncio
+    monkeypatch.setattr(service, "with_service",
+                        lambda fn, timeout: asyncio.run(fn(svc, svc.session)))
+
+
+def test_send_voice_relays_the_reply(monkeypatch):
+    session = VoiceSession()
+    svc = VoiceService(session, "I heard you")
+    patch_service(monkeypatch, svc)
+    wav = wav_bytes()
+    out = chat.send_voice(wav, 30)
+    assert out["ok"] is True and out["reply"] == "I heard you"
+    item = session.bodies[0]["items"][-1]
+    assert item["type"] == "file" and item["mime_type"] == "audio/wav"
+    import base64
+    assert base64.b64decode(item["data_base64"]) == wav
+    assert svc.waited == [(None, 30.0)]
+    assert json.loads(chat.send_voice_json(wav, 30))["reply"] == "I heard you"
+
+
+def test_send_voice_does_not_send_when_the_pairing_changed(monkeypatch):
+    session = VoiceSession()
+    svc = VoiceService(session, "x")
+    svc._routable = lambda: None
+    patch_service(monkeypatch, svc)
+    assert chat.send_voice(wav_bytes(), 5) == {"ok": False, "error": "Not connected to Muse"}
+    assert session.bodies == []
+
+
+def test_send_voice_rejects_non_wav_and_oversize():
+    from musegadget.link_client import MAX_VOICE_BYTES
+    for bad in (b"", b"not a wav at all", b"RIFF\0\0\0\0AVI " + b"\0" * 8,
+                wav_bytes(MAX_VOICE_BYTES)):
+        with pytest.raises(ValueError):
+            chat.send_voice(bad)
+    assert json.loads(chat.send_voice_json(b"nope", 5))["ok"] is False
+
+
+def test_send_voice_without_a_session_fails_fast():
+    started = time.monotonic()
+    assert chat.send_voice(wav_bytes(), 120) == {"ok": False, "error": "Not connected to Muse"}
+    assert time.monotonic() - started < 15
+
+
+def test_send_voice_counts_as_in_flight(monkeypatch):
+    seen = []
+
+    def fake(fn, timeout):
+        seen.append(chat.in_flight())
+        return {"ok": True, "reply": "r"}
+    monkeypatch.setattr(service, "with_service", fake)
+    assert chat.in_flight() == 0
+    chat.send_voice(wav_bytes(), 5)
+    assert seen == [1] and chat.in_flight() == 0
+
+    def boom(fn, timeout):
+        raise TimeoutError("x")
+    monkeypatch.setattr(service, "with_service", boom)
+    assert chat.send_voice(wav_bytes(), 5)["ok"] is False and chat.in_flight() == 0

@@ -298,6 +298,14 @@
     <string name="automation_key_label">Automation key</string>
     <string name="automation_new_key">New key</string>
     <string name="chat_call">Call Muse</string>
+    <string name="chat_voice_record">Record voice note</string>
+    <string name="chat_voice_stop">Stop and send</string>
+    <string name="chat_voice_cancel">Cancel</string>
+    <string name="chat_voice_recording">Recording… %1$d s</string>
+    <string name="chat_voice_line">(voice note, %1$d s)</string>
+    <string name="chat_voice_empty">Nothing was recorded.</string>
+    <string name="chat_voice_permission">Voice notes need microphone permission.</string>
+    <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
     <string name="chat_call_needs_mic">Voice calls and voice notes need a microphone (USB or Bluetooth headset).</string>
     <string name="call_title_a">Call</string>
     <string name="call_title_b">Muse</string>

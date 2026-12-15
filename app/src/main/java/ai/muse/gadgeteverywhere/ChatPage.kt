@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import ai.muse.gadgeteverywhere.Ui.dp
+import org.json.JSONObject
 import java.io.File
 
 /** The conversation lives here, outside any activity, so a rotation or a recreate mid-send loses nothing. */
@@ -57,13 +58,24 @@ object ChatModel {
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
         draft = ""; image = null; imageNote = null
-        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result ->
-            busy = false
-            waiting.pending = false
-            if (result.optBoolean("ok")) waiting.text = ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }
-            else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
-            refresh()
-        }
+        ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result -> answered(waiting, result) }
+    }
+
+    /** A recorded voice note: one line in the conversation, then Muse's reply as for a text message. */
+    fun sendVoice(wav: ByteArray, seconds: Int) {
+        busy = true
+        lines.add(Line(true, app.getString(R.string.chat_voice_line, seconds)))
+        val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
+        lines.add(waiting)
+        ChatClient.sendVoice(app, wav) { result -> answered(waiting, result) }
+    }
+
+    private fun answered(waiting: Line, result: JSONObject) {
+        busy = false
+        waiting.pending = false
+        if (result.optBoolean("ok")) waiting.text = ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }
+        else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+        refresh()
     }
 
     fun prepare(uri: Uri) {
@@ -93,6 +105,16 @@ class ChatPage(private val activity: Activity) {
     private var fixedButtons: List<Button> = emptyList()
     private var audio: android.media.AudioManager? = null
     private var shownMic: Boolean? = null
+    private var recorder: VoiceNoteRecorder? = null
+    private var recordButton: Button? = null
+    private var timeLabel: TextView? = null
+    private val ticker = object : Runnable {
+        override fun run() {
+            val r = recorder ?: return
+            timeLabel?.text = activity.getString(R.string.chat_voice_recording, (r.elapsedMs / 1000).toInt())
+            timeLabel?.postDelayed(this, 250)
+        }
+    }
     private fun micMaybeChanged() { if (Hardware.micAvailable(activity) != shownMic) renderActions() }
     private val deviceCallback = object : android.media.AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = micMaybeChanged()
@@ -102,6 +124,13 @@ class ChatPage(private val activity: Activity) {
     companion object {
         const val PICK_IMAGE = 41
         const val DICTATE = 42
+        const val REQUEST_MIC = 62
+
+        /** Asks for the microphone; device tests replace these so no system dialog appears. */
+        @Volatile var requestMic: (Activity) -> Unit = { it.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQUEST_MIC) }
+        @Volatile var micGranted: (Activity) -> Boolean =
+            { it.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        @Volatile var recorderFactory: (android.content.Context) -> VoiceNoteRecorder = { VoiceNoteRecorder(it) }
     }
 
     /** Keep what was typed; the views stay (the activity may only be stopped, not destroyed). */
@@ -109,10 +138,11 @@ class ChatPage(private val activity: Activity) {
 
     /** Drop the views: another page is shown, or the activity is going away. */
     fun detach() {
+        cancelRecording()
         snapshot()
         audio?.unregisterAudioDeviceCallback(deviceCallback); audio = null
         actionHost = null
-        container = null; field = null; imageLabel = null; sendButton = null
+        container = null; field = null; imageLabel = null; sendButton = null; recordButton = null; timeLabel = null
         if (model.page === this) model.page = null
     }
 
@@ -161,15 +191,30 @@ class ChatPage(private val activity: Activity) {
         val list = container ?: return
         val hadFocus = host.findFocus()?.tag
         shownMic = Hardware.micAvailable(activity)
+        timeLabel?.removeCallbacks(ticker)
+        if (shownMic != true) recorder?.let { it.cancel(); recorder = null }   // the microphone left mid-recording
         host.removeAllViews()
         val buttons = fixedButtons.toMutableList()
         val mic = shownMic == true
-        if (mic) {
+        recordButton = null; timeLabel = null
+        if (mic && recorder != null) {
+            // While recording only the recording controls are added: a call or dictation would fight for the microphone.
+            buttons.add(Ui.primaryButton(activity, activity.getString(R.string.chat_voice_stop)).apply { tag = "chat_voice_stop"; setOnClickListener { finishRecording(send = true) } })
+            buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_voice_cancel)).apply { tag = "chat_voice_cancel"; setOnClickListener { finishRecording(send = false) } })
+        } else if (mic) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_call)).apply { tag = "chat_call"; setOnClickListener { activity.startActivity(Intent(activity, CallActivity::class.java)) } })
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_dictate)).apply { tag = "chat_dictate"; setOnClickListener { dictate() } })
+            buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_voice_record)).apply {
+                tag = "chat_voice"; isEnabled = !model.busy; setOnClickListener { startRecording() }
+            }.also { recordButton = it })
         }
         buttons.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         host.addView(Ui.actions(activity, *buttons.toTypedArray()))
+        if (mic && recorder != null) host.addView(note("").apply {
+            tag = "chat_voice_time"; setPadding(0, activity.dp(8), 0, 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+            timeLabel = this; ticker.run()
+        })
         if (!mic) host.addView(note(activity.getString(R.string.chat_call_needs_mic)).apply { tag = "chat_call_note"; setPadding(0, activity.dp(8), 0, 0) })
         val order = listOf<View>(input) + buttons + list
         order.forEach { it.id = if (it.id == View.NO_ID) View.generateViewId() else it.id }
@@ -194,7 +239,49 @@ class ChatPage(private val activity: Activity) {
             })
         }
         sendButton?.isEnabled = !model.busy
+        recordButton?.isEnabled = !model.busy
         updateImageLabel()
+    }
+
+    /** Tap to start; the button row changes to Stop and send / Cancel. Needs the microphone permission. */
+    private fun startRecording() {
+        if (recorder != null || model.busy) return
+        if (!micGrantedNow()) { requestMic(activity); return }
+        val r = recorderFactory(activity)
+        r.onLimit = { activity.runOnUiThread { if (recorder === r) finishRecording(send = true) } }
+        if (!r.start()) { showImageNote(activity.getString(R.string.chat_voice_mic_failed)); return }
+        recorder = r
+        renderActions()
+        activity.window.decorView.findViewWithTag<View>("chat_voice_stop")?.requestFocus()
+    }
+    private fun micGrantedNow() = micGranted(activity)
+
+    /** The permission dialog answered; a grant starts the recording the user asked for. */
+    fun onMicPermission(granted: Boolean) {
+        if (granted) startRecording() else showImageNote(activity.getString(R.string.chat_voice_permission))
+    }
+
+    private fun finishRecording(send: Boolean) {
+        val r = recorder ?: return
+        recorder = null
+        val seconds = ((r.elapsedMs + 500) / 1000).toInt().coerceAtLeast(1)
+        val wav = if (send) r.stop() else { r.cancel(); null }
+        renderActions()
+        recordButton?.requestFocus()
+        if (!send) return
+        if (wav == null) { showImageNote(activity.getString(R.string.chat_voice_empty)); return }
+        model.sendVoice(wav, seconds)
+        render()
+        if (recordButton?.isEnabled != true) container?.requestFocus()   // the record button waits for the reply
+    }
+
+    /** Leaving the page or the app ends a recording with nothing sent; the temp file goes. */
+    fun cancelRecording() {
+        val r = recorder ?: return
+        recorder = null
+        r.cancel()
+        timeLabel?.removeCallbacks(ticker)
+        if (actionHost != null) renderActions()
     }
     private fun note(text: String) = Ui.bodyText(activity, 14f).apply { this.text = text; setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, 0, 0, activity.dp(8)) }
 

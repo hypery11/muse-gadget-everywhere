@@ -15,7 +15,7 @@ import threading
 import uuid
 
 from musegadget import config
-from musegadget.link_client import MAX_IMAGE_BYTES
+from musegadget.link_client import MAX_IMAGE_BYTES, MAX_VOICE_BYTES
 
 from androidtv import service
 
@@ -110,6 +110,44 @@ def send(message: str, image: dict | None = None, session_id: str | None = None,
     if session_id:
         request["session_id"] = session_id
     return _socket_request(request, max(wait_s, 0) + CONNECT_TIMEOUT_S)
+
+
+def send_voice(wav: bytes, wait_s: int = 120) -> dict:
+    """Send a WAV voice note on the service's session and wait for Muse's reply, as ``send`` does.
+
+    Raises ValueError for an empty, oversize or non-WAV recording."""
+    global _in_flight
+    if not wav:
+        raise ValueError("the voice note is empty")
+    if len(wav) > MAX_VOICE_BYTES:
+        raise ValueError("voice notes must be 2 MiB or less")
+    if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+        raise ValueError("voice notes must be WAV audio")
+    wait_s = max(int(wait_s), 1)
+
+    async def call(svc, session):
+        async def send():
+            # As upstream does for text: the note goes only to the session of the pairing there is now.
+            if svc._routable() is not session:
+                raise ConnectionError("the pairing changed before the message went; it was not sent")
+            return await session.send_voice(wav)
+        # Private on purpose: it carries the per-chat lock that serializes waiting requests with the
+        # local socket's; the public send_and_wait doesn't.
+        return await svc._send_and_wait(session, send, None, float(wait_s))
+
+    with _in_flight_lock:
+        _in_flight += 1
+    try:
+        return service.with_service(call, wait_s + CONNECT_TIMEOUT_S)
+    except ConnectionError:
+        return {"ok": False, "error": NOT_CONNECTED}
+    except TimeoutError:
+        return {"ok": False, "error": "The Muse did not answer in time"}
+    except Exception:
+        return {"ok": False, "error": "Couldn't send the voice note"}
+    finally:
+        with _in_flight_lock:
+            _in_flight -= 1
 
 
 def _history_rows(response) -> list:
@@ -229,3 +267,10 @@ def history_json(limit: int = 20) -> str:
 
 def upload_json(name: str, data: bytes, mime: str, overwrite: bool = False) -> str:
     return json.dumps(upload(name, bytes(data), mime, bool(overwrite)))
+
+
+def send_voice_json(wav: bytes, wait_s: int = 120) -> str:
+    try:
+        return json.dumps(send_voice(bytes(wav), int(wait_s)))
+    except ValueError:
+        return json.dumps({"ok": False, "error": "That recording can't be sent"})

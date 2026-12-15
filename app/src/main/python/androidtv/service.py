@@ -53,6 +53,11 @@ def _live(service):
 
 def with_session(fn, timeout: float):
     """Run ``await fn(session)`` on the service loop with the live session, from any thread."""
+    return with_service(lambda _service, session: fn(session), timeout)
+
+
+def with_service(fn, timeout: float):
+    """Like ``with_session``, but runs ``await fn(service, session)``."""
     loop, service = _running()
     if loop is None or service is None:
         raise ConnectionError("Not connected to Muse")
@@ -61,7 +66,7 @@ def with_session(fn, timeout: float):
         session = _live(service)
         if session is None:
             raise ConnectionError("Not connected to Muse")
-        return await fn(session)
+        return await fn(service, session)
 
     try:
         future = asyncio.run_coroutine_threadsafe(call(), loop)

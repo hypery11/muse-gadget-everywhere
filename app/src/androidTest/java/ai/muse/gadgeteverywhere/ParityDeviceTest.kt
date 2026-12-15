@@ -188,6 +188,7 @@ class ParityDeviceTest {
             sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             return org.json.JSONObject().put("ok", true).put("reply", reply)
         }
+        override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
         @Volatile var historyRows: List<String> = emptyList()
         override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages",
@@ -318,6 +319,7 @@ class ParityDeviceTest {
             override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
                 calls.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", "stub")
             }
+            override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
             override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject = org.json.JSONObject().put("ok", true)
             override fun history(limit: Int): org.json.JSONObject = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
         }
@@ -344,6 +346,7 @@ class ParityDeviceTest {
             sessions.add(sessionId); waits.add(waitS); mimes.add(mime); imageSizes.add(image?.size ?: 0)
             texts.add(text); sends.incrementAndGet(); return org.json.JSONObject().put("ok", true).put("reply", sendReply)
         }
+        override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String): org.json.JSONObject { uploads.incrementAndGet(); return uploadReply }
         override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
     }
@@ -582,6 +585,7 @@ class ParityDeviceTest {
                 sends.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS)
                 return org.json.JSONObject().put("ok", true).put("reply", "reply for A")
             }
+            override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
             override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
             override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
         }

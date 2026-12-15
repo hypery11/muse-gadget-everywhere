@@ -364,6 +364,8 @@ class CallDeviceTest {
 
     private fun tagged(activity: android.app.Activity, tag: String): View? =
         onMain { activity.window.decorView.findViewWithTag<View>(tag) }
+    private fun focused(activity: android.app.Activity, tag: String): Boolean =
+        onMain { activity.window.decorView.findViewWithTag<View>(tag)?.isFocused == true }
     private fun textOf(activity: android.app.Activity, tag: String): String =
         onMain { (activity.window.decorView.findViewWithTag<View>(tag) as? TextView)?.text?.toString().orEmpty() }
     private fun click(activity: android.app.Activity, tag: String) =
@@ -371,8 +373,161 @@ class CallDeviceTest {
 
     private class QuietSender : ChatSender {
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int) = JSONObject().put("ok", true)
+        override fun sendVoice(wav: ByteArray, waitS: Int) = JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = JSONObject().put("ok", true)
         override fun history(limit: Int) = JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    // ---- Voice notes (Task 6). Fake senders and a WAV-file microphone; nothing connects to Muse. ----
+
+    private class VoiceSender(val reply: String = "voice reply", val gate: CountDownLatch? = null) : ChatSender {
+        val wavs = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        val texts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): JSONObject { texts += text; return JSONObject().put("ok", true).put("reply", "text reply") }
+        override fun sendVoice(wav: ByteArray, waitS: Int): JSONObject {
+            wavs += wav; gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            return JSONObject().put("ok", true).put("reply", reply)
+        }
+        override fun upload(name: String, bytes: ByteArray, mime: String) = JSONObject().put("ok", true)
+        override fun history(limit: Int) = JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    private fun tone16k(seconds: Int): File {
+        val n = 16000 * seconds
+        val pcm = ByteArray(n * 2)
+        for (i in 0 until n) { val v = (9000 * sin(2 * PI * 440 * i / 16000)).toInt(); pcm[2 * i] = v.toByte(); pcm[2 * i + 1] = (v shr 8).toByte() }
+        return File(context.cacheDir, "tone16k.wav").also { it.writeBytes(Wav.encode(pcm, 16000)) }
+    }
+
+    private fun voiceNoteFiles() = context.cacheDir.listFiles { f -> f.name.startsWith("voice-note") }.orEmpty().toList()
+
+    private val savedFactory2 = ChatPage.recorderFactory
+    @After fun restoreVoice() { ChatPage.recorderFactory = savedFactory2; ChatModel.reset(); voiceNoteFiles().forEach { it.delete() } }
+
+    private fun useWavMic() { ChatPage.recorderFactory = { VoiceNoteRecorder(it, WavCapture(tone16k(5), 16000)) } }
+
+    private fun chatIntent() = Intent(context, ControlActivity::class.java).putExtra("page", 5)
+
+    @Test fun voiceNoteEntryFollowsTheMicRule() {
+        val old = ChatClient.sender
+        ChatClient.sender = QuietSender(); ChatModel.reset()
+        try {
+            Hardware.micOverride = false
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_send") != null }
+                assertNull(tagged(current(), "chat_voice"))
+                assertEquals("Voice calls and voice notes need a microphone (USB or Bluetooth headset).", textOf(current(), "chat_call_note"))
+            }
+            Hardware.micOverride = true
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_send") != null }
+                assertEquals("Record voice note", textOf(current(), "chat_voice"))
+                assertNull(tagged(current(), "chat_call_note"))
+                assertNull(tagged(current(), "chat_voice_stop"))
+            }
+        } finally { ChatClient.sender = old }
+    }
+
+    @Test fun voiceNoteRecordsAWavUnderTheCap() {
+        Hardware.micOverride = null
+        val recorder = VoiceNoteRecorder(context)
+        assertTrue("start", recorder.start())
+        val temp = recorder.tempFile
+        assertNotNull(temp); assertTrue(temp!!.exists())
+        Thread.sleep(1000)
+        assertTrue(recorder.elapsedMs in 500..1500)
+        val wav = recorder.stop()
+        assertNotNull(wav)
+        val (rate, samples) = Wav.read(wav!!)
+        assertEquals(16000, rate)
+        assertEquals(1, java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).getShort(22).toInt())
+        assertTrue("size ${wav.size}", wav.size in (32044 * 0.9).toInt()..(32044 * 1.1).toInt())
+        assertEquals(wav.size - 44, samples.size * 2)
+        assertFalse("temp file removed", temp.exists())
+        assertTrue(voiceNoteFiles().isEmpty())
+        assertNull("a second stop has nothing", recorder.stop())
+    }
+
+    @Test fun voiceNoteCapIsUnderTwoMiB() {
+        assertEquals(1_920_044, 44 + (VoiceNoteRecorder.MAX_MS * 32).toInt())
+        assertTrue(1_920_044 < 2 * 1024 * 1024)
+    }
+
+    @Test fun voiceNoteSendShowsTheReply() {
+        Hardware.micOverride = true; useWavMic()
+        val sender = VoiceSender(); val old = ChatClient.sender
+        ChatClient.sender = sender; ChatModel.reset()
+        try {
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_stop") != null }
+                assertEquals("Stop and send", textOf(current(), "chat_voice_stop"))
+                assertEquals("Cancel", textOf(current(), "chat_voice_cancel"))
+                assertTrue("focus is on Stop and send", focused(current(), "chat_voice_stop"))
+                eventually { textOf(current(), "chat_voice_time").contains("Recording") }
+                Thread.sleep(1200)
+                assertTrue(textOf(current(), "chat_voice_time").matches(Regex("Recording… [1-9] s")))
+                click(current(), "chat_voice_stop")
+                eventually { sender.wavs.size == 1 }
+                eventually { onMain { ChatModel.lines.any { !it.mine && it.text == "voice reply" } } }
+                val wav = sender.wavs[0]
+                assertEquals(16000, Wav.read(wav).first)
+                assertTrue(wav.size < 2 * 1024 * 1024)
+                val lines = onMain { ChatModel.lines.map { it.text } }
+                assertTrue("lines $lines", lines.any { Regex("\\(voice note, [1-9] s\\)").matches(it) })
+                assertNull(tagged(current(), "chat_voice_stop"))
+                eventually { voiceNoteFiles().isEmpty() }
+                assertTrue(sender.texts.isEmpty())
+            }
+        } finally { ChatClient.sender = old }
+    }
+
+    @Test fun cancelSendsNothing() {
+        Hardware.micOverride = true; useWavMic()
+        val sender = VoiceSender(); val old = ChatClient.sender
+        ChatClient.sender = sender; ChatModel.reset()
+        try {
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_cancel") != null }
+                assertEquals(1, voiceNoteFiles().size)
+                click(current(), "chat_voice_cancel")
+                eventually { tagged(current(), "chat_voice") != null }
+                assertTrue("focus back on the record button", focused(current(), "chat_voice"))
+                assertTrue(voiceNoteFiles().isEmpty())
+                Thread.sleep(300)
+                assertTrue(sender.wavs.isEmpty())
+                assertTrue(onMain { ChatModel.lines.isEmpty() })
+            }
+        } finally { ChatClient.sender = old }
+    }
+
+    @Test fun leavingThePageOrTheAppCancelsTheRecording() {
+        Hardware.micOverride = true; useWavMic()
+        val sender = VoiceSender(); val old = ChatClient.sender
+        ChatClient.sender = sender; ChatModel.reset()
+        try {
+            withActivity(ControlActivity::class.java, chatIntent()) { scenario, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_stop") != null }
+                assertEquals(1, voiceNoteFiles().size)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)   // the app is no longer visible: onStop
+                eventually { voiceNoteFiles().isEmpty() }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                eventually { tagged(current(), "chat_voice") != null }
+                assertNull(tagged(current(), "chat_voice_stop"))
+                // Switching to another page cancels too.
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_stop") != null }
+                click(current(), "nav_0")
+                eventually { voiceNoteFiles().isEmpty() }
+            }
+            assertTrue(voiceNoteFiles().isEmpty())
+            assertTrue(sender.wavs.isEmpty())
+        } finally { ChatClient.sender = old }
     }
 
     private fun <A : android.app.Activity> withActivity(cls: Class<A>, intent: Intent = Intent(context, cls), block: (androidx.test.core.app.ActivityScenario<A>, () -> android.app.Activity) -> Unit) {

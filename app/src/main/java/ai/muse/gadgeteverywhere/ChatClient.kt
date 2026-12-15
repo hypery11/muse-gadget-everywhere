@@ -11,6 +11,7 @@ import java.util.concurrent.Executors
 /** What the chat screens, the share target and the receiver talk to; tests swap in a counting stand-in. */
 interface ChatSender {
     fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): JSONObject
+    fun sendVoice(wav: ByteArray, waitS: Int): JSONObject
     fun upload(name: String, bytes: ByteArray, mime: String): JSONObject
     fun history(limit: Int): JSONObject
 }
@@ -37,6 +38,9 @@ object ChatClient {
             } else null
             JSONObject(module.callAttr("send_json", text, payload, sessionId, waitS).toString())
         } catch (e: Exception) { failure(e) }
+        override fun sendVoice(wav: ByteArray, waitS: Int): JSONObject = try {
+            JSONObject(chat().callAttr("send_voice_json", wav, waitS).toString())
+        } catch (_: Exception) { failure("Couldn't send the voice note") }
         override fun upload(name: String, bytes: ByteArray, mime: String): JSONObject = try {
             JSONObject(chat().callAttr("upload_json", name, bytes, mime).toString())
         } catch (e: Exception) { failure(e) }
@@ -60,6 +64,8 @@ object ChatClient {
 
     fun send(context: Context, text: String, image: ByteArray?, mime: String?, done: (JSONObject) -> Unit) =
         background(context, done) { it.send(text, image, mime, null, 120) }
+    fun sendVoice(context: Context, wav: ByteArray, done: (JSONObject) -> Unit) =
+        background(context, done) { it.sendVoice(wav, 120) }
     fun history(context: Context, done: (JSONObject) -> Unit) = background(context, done) { it.history(20) }
     fun upload(context: Context, name: String, bytes: ByteArray, mime: String, done: (JSONObject) -> Unit) =
         background(context, done) { it.upload(name, bytes, mime) }

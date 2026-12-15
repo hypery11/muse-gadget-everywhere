@@ -357,6 +357,11 @@ class ControlActivity : Activity() {
         super.onActivityResult(request, result, data)
         chat.onResult(request, result, data)
     }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ChatPage.REQUEST_MIC && page == 5) chat.onMicPermission(grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    override fun onStop() { chat.cancelRecording(); super.onStop() }
     override fun onDestroy() { chat.detach(); super.onDestroy() }
     override fun onResume() { super.onResume(); handler.post(refresh) }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
