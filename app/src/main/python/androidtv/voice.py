@@ -1,0 +1,312 @@
+"""Realtime voice calls with the Muse: upstream's VoiceCall over the phone or TV's microphone and speaker.
+
+The call runs as upstream ``musegadget voice-call`` runs one (cli.cmd_voice_call): its own LinkSession to the VM
+the service uses (service.select_vm with the pairing's preferred VM), without registering the device, and a
+VoiceCall on it. Kotlin calls ``start`` from a worker thread with its CallAudio; it blocks until the call ends and
+returns JSON. ``hang_up`` ends it from any thread; upstream's run() still sends the explicit end-call.
+
+Nothing here logs audio, transcripts, tokens or node ids: failures are logged and reported by class name only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import threading
+
+from musegadget import __version__, config, identity, server_hosts
+from musegadget.link_client import DeviceDescription, LinkSession
+from musegadget.muse_api import FETCH_TIMEOUT_S, api_root, fetch_vms_with_status, vm_session_id
+from musegadget.service import select_vm
+from musegadget.voice_audio import WavAudio
+from musegadget.voice_call import (FRAME_BYTES, TRANSPORT_READY_TIMEOUT_S, PlaybackFlushed, ResponseStarted,
+                                   TranscriptDelta, TranscriptDone, VoiceCall, Working, positive_seconds)
+
+from androidtv import service
+
+log = logging.getLogger(__name__)
+
+APP_ID = "hatch-web"          # upstream voice-call's default connection identity
+DEVICE_NAME = "Muse voice"    # as upstream voice-call describes its connection
+CONNECTED_CHECK_S = 5
+MAX_TIMEOUT_S = 900
+DEFAULT_OPTIONS = {"full_duplex": False, "idle_timeout": 45, "overall_timeout": 300}   # upstream CLI defaults
+
+NOT_CONNECTED = "Not connected to Muse"
+IN_PROGRESS = "A call is already in progress"
+NO_VM = "Couldn't find your Muse's computer; pair again if this keeps happening"
+NO_PICKUP = "Muse didn't pick up in time"
+MIC_STOPPED = "Microphone stopped"
+BAD_OPTIONS = "Invalid call options"
+
+_lock = threading.Lock()
+_busy = False
+_hangup = False
+_loop = None
+_task = None
+
+
+class AudioStopped(OSError):
+    """The Android audio stopped or can't take more playback (an OSError, as upstream LiveAudio raises)."""
+
+
+class _NotConnected(Exception):
+    pass
+
+
+class _NoVm(Exception):
+    pass
+
+
+class AndroidAudio:
+    """Upstream LiveAudio's interface over Kotlin's CallAudio (24 kHz PCM16LE mono, 40 ms frames).
+
+    The caller owns the CallAudio: a call never closes it.
+    """
+
+    def __init__(self, bridge) -> None:
+        self._bridge = bridge
+
+    async def frames(self):
+        # Admission can take seconds: do not replay pre-call capture.
+        self._bridge.clearCapture()
+        while True:
+            if not self._bridge.isActive():
+                raise AudioStopped("audio device stopped")
+            frame = self._bridge.readFrame()
+            if frame is None:
+                await asyncio.sleep(0.01)
+            else:
+                yield bytes(frame)   # a Java byte[] arrives as a jarray
+
+    def write(self, pcm: bytes) -> int:
+        """Queue PCM and return the bytes not yet heard."""
+        if not pcm or len(pcm) > FRAME_BYTES or len(pcm) % 2:
+            raise ValueError("playback needs 1–960 PCM16 samples")
+        pending = self._bridge.write(pcm)
+        if pending < 0:
+            raise AudioStopped("audio device playback queue full")
+        return pending
+
+    def flush(self) -> int:
+        """Discard queued PCM and return the number of bytes removed."""
+        return int(self._bridge.flush())
+
+    def close(self) -> None:
+        self._bridge.close()
+
+
+def start(audio, listener, options_json: str) -> str:
+    """Call the Muse over Kotlin's CallAudio until the call ends. Worker threads only; returns JSON."""
+    return _run(lambda: AndroidAudio(audio), False, True, listener, options_json)
+
+
+def start_wav(in_path: str, out_path: str, listener, options_json: str) -> str:
+    """A call from a 24 kHz WAV to a WAV (upstream WavAudio), for device tests; otherwise as ``start``."""
+    return _run(lambda: WavAudio(in_path, out_path), True, False, listener, options_json)
+
+
+def hang_up() -> bool:
+    """End the call in progress (from any thread). False if there is none."""
+    global _hangup
+    with _lock:
+        if not _busy:
+            return False
+        _hangup = True
+        if _loop is not None and _task is not None:
+            try:
+                _loop.call_soon_threadsafe(_task.cancel)
+            except RuntimeError:   # the loop just closed: the call is over
+                pass
+    return True
+
+
+def active() -> bool:
+    with _lock:
+        return _busy
+
+
+def _options(options_json: str) -> dict:
+    options = json.loads(options_json)
+    if not isinstance(options, dict) or set(options) - set(DEFAULT_OPTIONS):
+        raise ValueError("unknown call options")
+    options = {**DEFAULT_OPTIONS, **options}
+    if not isinstance(options["full_duplex"], bool):
+        raise ValueError("full_duplex must be true or false")
+    for name in ("idle_timeout", "overall_timeout"):
+        value = options[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{name} must be a number")
+        if positive_seconds(value) > MAX_TIMEOUT_S:
+            raise ValueError(f"{name} must be at most {MAX_TIMEOUT_S} s")
+    return options
+
+
+def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: str) -> str:
+    global _busy, _hangup
+    try:
+        options = _options(options_json)
+    except (TypeError, ValueError):   # ValueError includes bad JSON
+        return _failed(BAD_OPTIONS)
+    with _lock:
+        if _busy:
+            return _failed(IN_PROGRESS)
+        _busy, _hangup = True, False
+    audio = None
+    try:
+        try:
+            # Pairing, proxy and state dir are the running service's: a call needs it connected and registered.
+            service.with_session(_nothing, CONNECTED_CHECK_S)
+        except Exception:
+            return _failed(NOT_CONNECTED)
+        audio = make_audio()
+        reason = asyncio.run(_call(audio, realtime, listener, options))
+        log.info("voice call ended: %s", reason)
+        return json.dumps({"ok": True, "reason": reason})
+    except asyncio.CancelledError:
+        return _hung_up() or _failed("The call failed (CancelledError)")
+    except AudioStopped:
+        # Kotlin hangs up and then closes the audio at once: either may reach the call first.
+        return _hung_up() or _failed(MIC_STOPPED)
+    except _NotConnected:
+        return _failed(NOT_CONNECTED)
+    except _NoVm:
+        return _failed(NO_VM)
+    except asyncio.TimeoutError:
+        return _failed(NO_PICKUP)
+    except Exception as exc:
+        # Exception text from network and device libraries may carry credentials or call content.
+        return _failed(f"The call failed ({type(exc).__name__})")
+    finally:
+        if owns_audio and audio is not None:
+            try:
+                audio.close()
+            except Exception as exc:
+                log.warning("could not close call audio (%s)", type(exc).__name__)
+        with _lock:
+            _busy = _hangup = False
+
+
+async def _nothing(session) -> None:
+    return None
+
+
+def _hung_up() -> str | None:
+    with _lock:
+        requested = _hangup
+    if not requested:
+        return None
+    log.info("voice call ended: hung_up")
+    return json.dumps({"ok": True, "reason": "hung_up"})
+
+
+def _failed(error: str) -> str:
+    log.warning("voice call: %s", error)
+    return json.dumps({"ok": False, "error": error})
+
+
+async def _call(audio, realtime: bool, listener, options: dict) -> str:
+    global _loop, _task
+    with _lock:
+        _loop, _task = asyncio.get_running_loop(), asyncio.current_task()
+        requested = _hangup
+    try:
+        if requested:   # hung up while the service check ran
+            raise asyncio.CancelledError
+        _emit(listener, {"type": "state", "state": "connecting"})
+        return await _invoke(audio, realtime, listener, options)
+    finally:
+        with _lock:
+            _loop = _task = None
+
+
+async def _invoke(audio, realtime: bool, listener, options: dict) -> str:
+    """Upstream cli.cmd_voice_call's invoke(), with the service's VM choice."""
+    # WebSocket debug logs include the Authorization header: never for a credentialed call.
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+    pairing = config.load_json(config.PAIRING_FILE)
+    if not pairing or not pairing.get("access_token"):
+        raise _NotConnected
+    # This call's pairing names the id its tokens are for.
+    node_id = identity.load_or_create().paired_node_id(pairing)
+    if node_id is None:
+        raise _NotConnected
+    try:
+        vms, status = await asyncio.wait_for(asyncio.to_thread(
+            fetch_vms_with_status, pairing["access_token"], api_root(pairing.get("api_url_v2", "")),
+        ), FETCH_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise _NoVm from None
+    if status != 200:
+        raise _NoVm
+    vm = select_vm(vms, pairing.get("preferred_vm_id"))
+    if vm is None or not vm_session_id(vm):
+        raise _NoVm
+    owner = config.pairing_owner(pairing)
+    session = LinkSession(
+        noise_host=server_hosts.noise_host(pairing.get("noise_host")),
+        vm_id=vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id=APP_ID,
+        register_device=False,
+        device=DeviceDescription(node_id, DEVICE_NAME, __version__, {}),
+        run_command=lambda *unused: {"ok": False, "error": "unsupported command"},
+        # Audio goes only while this pairing is the saved one: an unpair or a new pairing ends the call.
+        owner_guard=lambda: config.pairing_is(owner),
+    )
+    stop = asyncio.Event()
+    connection = asyncio.create_task(session.run(stop))
+    ready = None
+    try:
+        await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
+        call = VoiceCall(session, device_id=node_id, thread_id=None,
+                         half_duplex=not options["full_duplex"], mic_threshold=0,
+                         idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
+                         on_event=lambda event: _forward(listener, event))
+        ready = asyncio.create_task(_announce_ready(call, listener))
+        return await call.run(audio.frames(), audio, realtime_input=realtime)
+    finally:
+        if ready is not None:
+            ready.cancel()
+        stop.set()
+        try:
+            await asyncio.wait_for(connection, 3)
+        except asyncio.CancelledError:
+            connection.cancel()
+            await asyncio.gather(connection, return_exceptions=True)
+            raise
+        except Exception:
+            connection.cancel()
+            await asyncio.gather(connection, return_exceptions=True)
+
+
+async def _announce_ready(call, listener) -> None:
+    await call.ready.wait()
+    _emit(listener, {"type": "state", "state": "ready"})
+
+
+def _forward(listener, event) -> None:
+    """Upstream VoiceEvents the call screen shows; reply audio (AudioChunk) and ResponseDone stay here."""
+    if isinstance(event, ResponseStarted):
+        message = {"type": "response", "response_id": event.response_id}
+    elif isinstance(event, TranscriptDelta):
+        message = {"type": "transcript", "response_id": event.response_id, "text": event.text}
+    elif isinstance(event, TranscriptDone):
+        message = {"type": "transcript_done", "response_id": event.response_id, "text": event.text}
+    elif isinstance(event, Working):
+        message = {"type": "working", "working": event.working}
+    elif isinstance(event, PlaybackFlushed):
+        message = {"type": "flushed"}
+    else:
+        return
+    _emit(listener, message)
+
+
+def _emit(listener, message: dict) -> None:
+    if listener is None:
+        return
+    try:
+        listener.onEvent(json.dumps(message))
+    except Exception as exc:
+        # The screen missing an event must not end the call.
+        log.warning("call listener failed (%s)", type(exc).__name__)
