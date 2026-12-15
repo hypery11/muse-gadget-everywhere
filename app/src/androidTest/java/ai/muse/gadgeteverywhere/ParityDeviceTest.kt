@@ -266,6 +266,88 @@ class ParityDeviceTest {
         } finally { gate.countDown(); ChatClient.sender = old; ChatModel.reset() }
     }
 
+    /** Stands in for the live subscription: the test pushes events through [listener] from its own thread. */
+    private class FakeSubscriber : ChatSubscriber {
+        @Volatile var listener: ChatListener? = null
+        @Volatile var opened = 0
+        val log = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun subscribe(listener: ChatListener): ChatSubscription? {
+            this.listener = listener; opened++
+            return object : ChatSubscription {
+                override fun sending() { log.add("sending") }
+                override fun sent(responseJson: String?) { log.add("sent") }
+                override fun close() { log.add("closed") }
+            }
+        }
+        fun push(block: ChatListener.() -> Unit) { Thread { listener!!.block() }.also { it.start(); it.join() } }
+    }
+
+    @Test fun chatShowsTheReplyAsItStreams() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val old = ChatClient.sender; val stub = Stub(gate); val fake = FakeSubscriber()
+        val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null && fake.listener != null }
+                instrumentation.runOnMainSync {
+                    findEdit(activity!!.window.decorView)!!.setText("[gadget test] stream")
+                    activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { stub.sent.size == 1 }
+                assertTrue(fake.log.contains("sending"))
+                assertTrue(chatTexts(activity!!).any { it.contains("answering") })
+                fake.push { onReply("r-stream-1", "First part", false) }
+                eventually { chatTexts(activity!!).contains("First part") }
+                assertFalse("the pending line became the reply", chatTexts(activity!!).any { it.contains("answering") })
+                fake.push { onReply("r-stream-1", "First part, second part", false) }
+                eventually { chatTexts(activity!!).contains("First part, second part") }
+                assertFalse(chatTexts(activity!!).contains("First part"))
+                assertEquals("one line, not one per chunk", 1, chatTexts(activity!!).count { it.startsWith("First part") })
+                gate.countDown()
+                eventually { chatTexts(activity!!).contains("stub reply") }
+                assertFalse(chatTexts(activity!!).contains("First part, second part"))
+                eventually { fake.log.contains("sent") }
+                // A late event for the same message must not add a second line.
+                fake.push { onReply("r-stream-1", "stub reply", true) }
+                Thread.sleep(300)
+                assertEquals(1, chatTexts(activity!!).count { it == "stub reply" })
+            }
+            eventually { fake.log.contains("closed") }
+        } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
+    @Test fun messagesFromElsewhereAppear() {
+        val old = ChatClient.sender; val stub = Stub(); val fake = FakeSubscriber()
+        val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { fake.listener != null }
+                fake.push { onUser("from the phone app") }
+                fake.push { onReply("r-elsewhere", "an answer", true) }
+                eventually { chatTexts(activity!!).any { it.contains("from the phone app") } && chatTexts(activity!!).contains("an answer") }
+                assertTrue("no send is pending", ChatModel.lines.none { it.pending })
+                // The subscription ends while the page is open: it opens again after the retry delay.
+                val opened = fake.opened
+                ChatModel.retryMs = 100
+                fake.push { onEnded("Live chat disconnected") }
+                eventually { fake.opened == opened + 1 }
+                assertTrue(fake.log.contains("closed"))
+                // Leaving the page closes it and stops the retries.
+                instrumentation.runOnMainSync { activity!!.window.decorView.findViewWithTag<View>("nav_0").performClick() }
+                eventually { fake.log.count { it == "closed" } >= 2 }
+                val after = fake.opened
+                Thread.sleep(400)
+                assertEquals(after, fake.opened)
+            }
+        } finally { ChatModel.retryMs = 3000; ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
     /** Run alone (-e class ...#defaultSenderNeedsNoEarlierChatClientCall) it is the very first use of ChatClient in the process. */
     @Test fun defaultSenderNeedsNoEarlierChatClientCall() {
         val idle = GadgetService.lastState == "stopped" || GadgetService.lastState == "error"

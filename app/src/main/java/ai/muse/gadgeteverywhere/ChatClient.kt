@@ -16,6 +16,26 @@ interface ChatSender {
     fun history(limit: Int): JSONObject
 }
 
+/** What the live subscription reports. Called on the subscription's own thread; never log what it carries. */
+interface ChatListener {
+    fun onUser(text: String)
+    fun onReply(messageId: String, text: String, done: Boolean)
+    /** [text] is fixed wording, never anything Muse sent. */
+    fun onEnded(text: String)
+}
+
+/** One open subscription. [sending] and [sent] wrap every send the page makes so our own messages aren't shown again. */
+interface ChatSubscription {
+    fun sending()
+    fun sent(responseJson: String?)
+    fun close()
+}
+
+/** Opens a subscription, or returns null when there is nothing to subscribe to (no connected service). May block; call off the main thread. */
+fun interface ChatSubscriber {
+    fun subscribe(listener: ChatListener): ChatSubscription?
+}
+
 /** Chat with the Muse through the shared Python module. Workers do the waiting; callbacks run on the main thread. */
 object ChatClient {
     private val workers = Executors.newFixedThreadPool(2)
@@ -47,6 +67,23 @@ object ChatClient {
         override fun history(limit: Int): JSONObject = try {
             JSONObject(chat().callAttr("history_json", limit).toString())
         } catch (e: Exception) { failure(e).put("status", 0).put("messages", JSONArray()) }
+    }
+
+    /** Subscribes through Python's live_chat, and only while the service is connected. Device tests replace [ChatModel.subscriber]. */
+    object PythonSubscriber : ChatSubscriber {
+        override fun subscribe(listener: ChatListener): ChatSubscription? {
+            val state = DeviceBridge.current?.connection?.optString("state") ?: GadgetService.lastState
+            if (state != "connected") return null
+            return try {
+                Startup.ensurePython(GadgetApplication.app)
+                val sub = Python.getInstance().getModule("androidtv.live_chat").callAttr("subscribe", listener)
+                object : ChatSubscription {
+                    override fun sending() { try { sub.callAttr("sending") } catch (_: Exception) { } }
+                    override fun sent(responseJson: String?) { try { sub.callAttr("sent", responseJson) } catch (_: Exception) { } }
+                    override fun close() { try { sub.callAttr("close") } catch (_: Exception) { } }
+                }
+            } catch (_: Exception) { null }
+        }
     }
 
     /** The answer in a send result, or "" when Muse gave none ("reply" missing or JSON null, which optString turns into "null"). */

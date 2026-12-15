@@ -29,7 +29,23 @@ object ChatModel {
     /** The page currently showing the conversation, if any. */
     var page: ChatPage? = null
 
+    /** Opens the live subscription; device tests replace it so nothing connects to a Muse. */
+    @Volatile var subscriber: ChatSubscriber = ChatClient.PythonSubscriber
+    /** How long to wait before subscribing again after it ended or couldn't open, while the page is showing. */
+    @Volatile var retryMs = 3000L
+
+    private class Live(val owner: Any = Any()) { var subscription: ChatSubscription? = null }
+    private var current: Live? = null
+    /** The line showing "Muse is answering…" for the send in flight, and the replies already attached to lines. */
+    private var waitingLine: Line? = null
+    private val bound = object : LinkedHashMap<String, Line>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Line>?) = size > 32
+    }
+    private val retry = Runnable { startLive() }
+
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** Opens and closes subscriptions and relays send outcomes to Python, one at a time, off the main thread. */
+    private val live = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val app get() = GadgetApplication.app
 
@@ -43,7 +59,7 @@ object ChatModel {
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 if (!busy) {
-                    lines.clear()
+                    lines.clear(); bound.clear()
                     lines.addAll((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { Line(it.optString("role") == "user", it.optString("text")) })
                     historyNote = null
                 }
@@ -58,6 +74,7 @@ object ChatModel {
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
         draft = ""; image = null; imageNote = null
+        sendStarted(waiting)
         ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result -> answered(waiting, result) }
     }
 
@@ -67,14 +84,76 @@ object ChatModel {
         lines.add(Line(true, app.getString(R.string.chat_voice_line, seconds)))
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
+        sendStarted(waiting)
         ChatClient.sendVoice(app, wav) { result -> answered(waiting, result) }
+    }
+
+    private fun sendStarted(waiting: Line) {
+        waitingLine = waiting
+        current?.subscription?.sending()   // set at once: our own message must not come back as one from elsewhere
     }
 
     private fun answered(waiting: Line, result: JSONObject) {
         busy = false
         waiting.pending = false
-        if (result.optBoolean("ok")) waiting.text = ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }
-        else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+        if (waitingLine === waiting) waitingLine = null
+        val streamed = bound.containsValue(waiting)
+        val ok = result.optBoolean("ok")
+        if (ok) {
+            // The result's reply is the final text; a reply that streamed in stays when the result carries none.
+            val text = ChatClient.replyText(result)
+            if (text.isNotBlank() || !streamed) waiting.text = text.ifBlank { app.getString(R.string.chat_no_reply) }
+        } else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+        val sub = current?.subscription
+        if (sub != null) live.execute { sub.sent(if (ok) result.toString() else null) }
+        refresh()
+    }
+
+    /** Subscribe while the page shows; a subscription that ends or can't open is tried again after [retryMs]. */
+    fun startLive() {
+        main.removeCallbacks(retry)
+        if (page == null || current != null) return
+        val mine = Live(); current = mine
+        val mineListener = object : ChatListener {
+            override fun onUser(text: String) { main.post { if (current === mine) userArrived(text) } }
+            override fun onReply(messageId: String, text: String, done: Boolean) { main.post { if (current === mine) replyArrived(messageId, text) } }
+            override fun onEnded(text: String) { main.post { if (current === mine) { dropLive(); scheduleRetry() } } }
+        }
+        live.execute {
+            val sub = try { subscriber.subscribe(mineListener) } catch (_: Throwable) { null }
+            main.post {
+                if (current !== mine) sub?.let { s -> live.execute { s.close() } }
+                else if (sub == null) { current = null; scheduleRetry() }
+                else { mine.subscription = sub; if (busy) sub.sending() }
+            }
+        }
+    }
+
+    private fun scheduleRetry() { if (page != null) main.postDelayed(retry, retryMs) }
+
+    private fun dropLive() {
+        val sub = current?.subscription
+        current = null
+        if (sub != null) live.execute { sub.close() }
+    }
+
+    /** The page went away: close the subscription and stop retrying. */
+    fun stopLive() { main.removeCallbacks(retry); dropLive() }
+
+    private fun userArrived(text: String) { lines.add(Line(true, text)); refresh() }
+
+    /** A reply, whole so far: it goes on the line already showing it; else on the pending line of a send in flight; else on a new line. */
+    private fun replyArrived(id: String, text: String) {
+        if (text.isBlank()) return
+        val existing = bound[id]
+        val waiting = waitingLine
+        val line = when {
+            existing != null -> existing
+            waiting != null && waiting.pending && !bound.containsValue(waiting) -> waiting
+            else -> Line(false, text).also { lines.add(it) }
+        }
+        bound[id] = line
+        line.text = text
         refresh()
     }
 
@@ -91,7 +170,7 @@ object ChatModel {
         }
     }
 
-    fun reset() { lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+    fun reset() { stopLive(); bound.clear(); waitingLine = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
 }
 
 /** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
@@ -143,7 +222,7 @@ class ChatPage(private val activity: Activity) {
         audio?.unregisterAudioDeviceCallback(deviceCallback); audio = null
         actionHost = null
         container = null; field = null; imageLabel = null; sendButton = null; recordButton = null; timeLabel = null
-        if (model.page === this) model.page = null
+        if (model.page === this) { model.page = null; model.stopLive() }
     }
 
     fun build(content: LinearLayout) {
@@ -182,6 +261,7 @@ class ChatPage(private val activity: Activity) {
         model.page = this
         render()
         ChatModel.loadHistory()
+        ChatModel.startLive()
     }
 
     /** The button row and, without a microphone, the one-line explanation. D-pad order: text box, Send, Attach, the rest, the list. */
