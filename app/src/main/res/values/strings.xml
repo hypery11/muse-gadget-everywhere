@@ -65,7 +65,7 @@
     <string name="mqtt_password">MQTT password</string>
     <string name="mqtt_tls">Verify TLS for MQTT</string>
     <string name="mqtt_publish">Allow MQTT publishing</string>
-    <string name="notify_muse">Forward device events and queued voice messages to Muse</string>
+    <string name="notify_muse">Forward device events to Muse</string>
     <string name="developer_mode">Trusted developer shell</string>
     <string name="developer_warning">Shell commands run as this app and can access pairing tokens, integration credentials and all app files. Enable only if you trust every command sent by Muse. File workspace restrictions do not isolate an enabled shell.</string>
     <string name="enable_developer">Enable trusted shell</string>
@@ -300,6 +300,7 @@
     <string name="settings_automation_help">Lets another app on this device send a message to your Muse. Off by default. Only apps that know the key below can use it, and anything they send goes to your Muse like a message you typed.</string>
     <string name="automation_api">Allow other apps to message Muse</string>
     <string name="automation_key_label">Automation key</string>
+    <string name="automation_key_hint">Press Save to use the new key. Saving stops the service; start it again to apply.</string>
     <string name="automation_new_key">New key</string>
     <string name="chat_call">Call Muse</string>
     <string name="chat_voice_record">Record voice note</string>

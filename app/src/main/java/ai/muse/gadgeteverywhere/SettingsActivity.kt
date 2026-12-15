@@ -93,13 +93,17 @@ class SettingsActivity : Activity() {
         val keyView = Ui.bodyText(this, 16f).apply { tag = "automation_key"; setTextIsSelectable(true); text = automationKey }
         fun showKey() { keyView.text = automationKey; keyLabel.visibility = if (automationKey.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE; keyView.visibility = keyLabel.visibility }
         showKey()
-        group.addView(keyLabel); group.addView(keyView)
+        val keyHint = Ui.bodyText(this, 14f).apply {
+            tag = "automation_key_hint"; text = getString(R.string.automation_key_hint); visibility = android.view.View.GONE
+        }
+        fun newKey() { automationKey = Automation.newKey(); showKey(); keyHint.visibility = android.view.View.VISIBLE }
+        group.addView(keyLabel); group.addView(keyView); group.addView(keyHint)
         group.addView(Ui.secondaryButton(this, getString(R.string.automation_new_key)).apply {
             tag = "automation_new_key"
-            setOnClickListener { automationKey = Automation.newKey(); showKey() }
+            setOnClickListener { newKey() }
         })
         toggles.getValue("automation_api").setOnCheckedChangeListener { _, on ->
-            if (on && automationKey.isEmpty()) { automationKey = Automation.newKey(); showKey() }
+            if (on && automationKey.isEmpty()) newKey()
         }
         content.addView(Ui.primaryButton(this, getString(R.string.save_settings)).apply {
             setOnClickListener {
@@ -119,6 +123,7 @@ class SettingsActivity : Activity() {
                         try {
                             AppSettings.write(this@SettingsActivity, result)
                             GadgetService.stop(this@SettingsActivity)
+                            keyHint.visibility = android.view.View.GONE
                             Toast.makeText(this@SettingsActivity, R.string.settings_saved, Toast.LENGTH_LONG).show()
                             finish()
                         } catch (_: Exception) {

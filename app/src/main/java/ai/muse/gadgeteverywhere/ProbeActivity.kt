@@ -36,6 +36,33 @@ class ProbeActivity : Activity() {
     private lateinit var healthRows: LinearLayout
     private lateinit var healthNote: TextView
     @Volatile private var lastReport = ""
+    private var checking = false
+    private lateinit var againButton: android.widget.Button
+    private lateinit var saveButton: android.widget.Button
+    private var shareButton: android.widget.Button? = null
+
+    companion object {
+        /** The health check itself: a JSON result, or the failure's class name. Replaceable so tests can hold it. */
+        @androidx.annotation.VisibleForTesting
+        internal var diagnoser: (Context) -> Any = { app ->
+            try {
+                Startup.ensurePython(app)
+                val (proxy, noProxy) = ProxyEnv.current(app)
+                val android = Doctor.androidChecks(app).toString()
+                val state = JSONObject().put("state", GadgetService.lastState).apply {
+                    // The running service's last registration with Muse, for the Service row.
+                    val registeredAt = DeviceBridge.current?.connection?.optLong("registered_at", 0L) ?: 0L
+                    if (registeredAt > 0) put("registered_at", registeredAt)
+                }.toString()
+                JSONObject(Python.getInstance().getModule("androidtv.doctor")
+                    .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
+            } catch (e: Exception) {
+                // The class only: messages can carry paths or parameters.
+                Log.e("ProbeActivity", "Health check failed: ${e.javaClass.simpleName}")
+                e.javaClass.simpleName
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,57 +98,66 @@ class ProbeActivity : Activity() {
     private fun buildHealthCard() {
         healthRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         healthNote = Ui.bodyText(this, 13f)
-        val again = Ui.secondaryButton(this, getString(R.string.health_run_again)).apply {
+        againButton = Ui.secondaryButton(this, getString(R.string.health_run_again)).apply {
+            tag = "health_run_again"
             setOnClickListener { runHealthCheck() }
         }
-        val save = Ui.secondaryButton(this, getString(R.string.health_save)).apply {
+        saveButton = Ui.secondaryButton(this, getString(R.string.health_save)).apply {
+            tag = "health_save"
             setOnClickListener { saveReport() }
         }
-        val buttons = mutableListOf<android.widget.Button>(again, save)
-        if (!Hardware.isTv(this)) buttons.add(Ui.secondaryButton(this, getString(R.string.health_share)).apply {
-            setOnClickListener { shareReport() }
-        })
+        val buttons = mutableListOf<android.widget.Button>(againButton, saveButton)
+        if (!Hardware.isTv(this)) {
+            shareButton = Ui.secondaryButton(this, getString(R.string.health_share)).apply {
+                tag = "health_share"
+                setOnClickListener { shareReport() }
+            }
+            buttons.add(shareButton!!)
+        }
+        updateHealthButtons()
         healthCard.addView(healthRows)
         healthCard.addView(healthNote)
         healthCard.addView(Ui.actions(this, *buttons.toTypedArray()))
     }
 
+    /** Run again waits for a running check; Save and Share wait for a report. Disabled buttons are skipped by the D-pad. */
+    private fun updateHealthButtons() {
+        againButton.isEnabled = !checking
+        val hasReport = lastReport.isNotEmpty()
+        saveButton.isEnabled = hasReport
+        shareButton?.isEnabled = hasReport
+    }
+
     /** Runs on a worker and straight into Python: it must work while the service is stopped. */
     private fun runHealthCheck() {
+        if (checking) return
+        checking = true
+        lastReport = ""
+        val hadFocus = againButton.hasFocus()
+        updateHealthButtons()
+        if (hadFocus) firstAction.requestFocus()   // a disabled button drops focus; the D-pad keeps a place to start
         healthRows.removeAllViews()
         healthNote.text = getString(R.string.health_running)
         val app = applicationContext
         Thread {
-            val result = try {
-                Startup.ensurePython(app)
-                val (proxy, noProxy) = ProxyEnv.current(app)
-                val android = Doctor.androidChecks(app).toString()
-                val state = JSONObject().put("state", GadgetService.lastState).apply {
-                    // The running service's last registration with Muse, for the Service row.
-                    val registeredAt = DeviceBridge.current?.connection?.optLong("registered_at", 0L) ?: 0L
-                    if (registeredAt > 0) put("registered_at", registeredAt)
-                }.toString()
-                JSONObject(Python.getInstance().getModule("androidtv.doctor")
-                    .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
-            } catch (e: Exception) {
-                // The class only: messages can carry paths or parameters.
-                Log.e("ProbeActivity", "Health check failed: ${e.javaClass.simpleName}")
-                e.javaClass.simpleName
-            }
+            val result = diagnoser(app)
             runOnUiThread { if (!isDestroyed) showHealth(result) }
         }.start()
     }
 
     private fun showHealth(outcome: Any) {
+        checking = false
         healthRows.removeAllViews()
         val result = outcome as? JSONObject
         if (result == null) {
             lastReport = ""
             healthNote.text = getString(R.string.health_failed, outcome.toString())
+            updateHealthButtons()
             return
         }
         lastReport = result.getString("report")
         healthNote.text = ""
+        updateHealthButtons()
         val checks = result.getJSONArray("checks")
         for (i in 0 until checks.length()) {
             val check = checks.getJSONObject(i)

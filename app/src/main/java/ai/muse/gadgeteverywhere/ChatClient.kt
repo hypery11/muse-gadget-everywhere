@@ -139,6 +139,7 @@ object ErrorText {
         "This image is too large",
         "the file is empty",
         "files must be 8 MiB or less",
+        "A file with this name is already in Muse's files",
         "History isn't available to this device",
         "A call is already in progress",
         "Couldn't find your Muse's computer; pair again if this keeps happening",

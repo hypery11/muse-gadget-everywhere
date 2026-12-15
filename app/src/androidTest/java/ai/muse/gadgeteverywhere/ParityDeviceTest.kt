@@ -49,6 +49,109 @@ class ParityDeviceTest {
         }
     }
 
+    private fun tagged(activity: android.app.Activity, tag: String): View? {
+        var found: View? = null
+        instrumentation.runOnMainSync { found = activity.window.decorView.findViewWithTag(tag) }
+        return found
+    }
+
+    private fun isEnabled(activity: android.app.Activity, tag: String): Boolean? {
+        var on: Boolean? = null
+        instrumentation.runOnMainSync { on = activity.window.decorView.findViewWithTag<View>(tag)?.isEnabled }
+        return on
+    }
+
+    /** Runs [body] on a Health check whose diagnosis waits for [gate] and returns [outcome]; counts the runs. */
+    private fun <T> withHealthCheck(gate: java.util.concurrent.CountDownLatch, outcome: Any, runs: java.util.concurrent.atomic.AtomicInteger,
+                                    body: (android.app.Activity) -> T): T {
+        val old = ProbeActivity.diagnoser
+        ProbeActivity.diagnoser = { runs.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS); outcome }
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ProbeActivity>(Intent(context, ProbeActivity::class.java)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                return body(activity!!)
+            }
+        } finally { gate.countDown(); ProbeActivity.diagnoser = old }
+    }
+
+    @Test fun healthCheckRunsOnceAtATime() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        val report = org.json.JSONObject().put("report", "r").put("checks", org.json.JSONArray())
+        withHealthCheck(gate, report, runs) { activity ->
+            eventually { runs.get() == 1 }
+            assertEquals("Run again is off while checking", false, isEnabled(activity, "health_run_again"))
+            instrumentation.runOnMainSync { activity.window.decorView.findViewWithTag<View>("health_run_again").performClick() }
+            Thread.sleep(300)
+            assertEquals("a second run did not start", 1, runs.get())
+            gate.countDown()
+            eventually { isEnabled(activity, "health_run_again") == true }
+            instrumentation.runOnMainSync { activity.window.decorView.findViewWithTag<View>("health_run_again").performClick() }
+            eventually { runs.get() == 2 }
+        }
+    }
+
+    @Test fun saveAndShareWaitForAReport() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        val report = org.json.JSONObject().put("report", "r").put("checks", org.json.JSONArray())
+        withHealthCheck(gate, report, runs) { activity ->
+            eventually { runs.get() == 1 }
+            assertEquals(false, isEnabled(activity, "health_save"))
+            if (!Hardware.isTv(context)) assertEquals(false, isEnabled(activity, "health_share"))
+            gate.countDown()
+            eventually { isEnabled(activity, "health_save") == true }
+            if (!Hardware.isTv(context)) assertEquals(true, isEnabled(activity, "health_share"))
+        }
+        // A check that could not run leaves no report, so there is nothing to save or share.
+        val failing = java.util.concurrent.CountDownLatch(0)
+        withHealthCheck(failing, "IOException", java.util.concurrent.atomic.AtomicInteger()) { activity ->
+            eventually { isEnabled(activity, "health_run_again") == true }
+            assertEquals(false, isEnabled(activity, "health_save"))
+            if (!Hardware.isTv(context)) assertEquals(false, isEnabled(activity, "health_share"))
+        }
+    }
+
+    /** Merges nothing, saves nothing: restores the exact settings JSON that was there. */
+    private fun <T> keepingSettings(body: () -> T): T {
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val oldSettings = prefs.getString("json", null)
+        try { return body() } finally {
+            val restored = prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
+            check(restored) { "could not restore the settings" }
+        }
+    }
+
+    @Test fun newKeyExplainsSave() {
+        keepingSettings {
+            val before = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getString("json", null)
+            androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                val hint = tagged(activity!!, "automation_key_hint") as TextView
+                assertEquals(View.GONE, hint.visibility)
+                instrumentation.runOnMainSync { activity!!.window.decorView.findViewWithTag<View>("automation_new_key").performClick() }
+                instrumentation.runOnMainSync {
+                    assertEquals(View.VISIBLE, hint.visibility)
+                    assertEquals("Press Save to use the new key. Saving stops the service; start it again to apply.", hint.text.toString())
+                }
+            }
+            // Generating a key does not save it.
+            assertEquals(before, context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getString("json", null))
+        }
+    }
+
+    @Test fun shareShowsTheExistingFileError() {
+        val stub = ShareStub(org.json.JSONObject().put("ok", false).put("status", 409)
+            .put("error", "A file with this name is already in Muse's files"))
+        withShare(stub, sendIntent("application/octet-stream", sharedFile("exists.bin", byteArrayOf(9))), true) { activity ->
+            eventually { enabled(activity, "share_save") }
+            click(activity, "share_save")
+            eventually { chatTexts(activity).any { it.contains("A file with this name is already in Muse's files") } }
+        }
+    }
+
     @Test fun micDetectionIgnoresAStubBuiltInMic() {
         val builtIn = android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC
         assertFalse(Hardware.micAvailable(false, intArrayOf(builtIn)))

@@ -228,6 +228,24 @@ def _multipart(fields: dict, file_name: str, data: bytes, mime: str) -> tuple[by
     return bytes(out), f"multipart/form-data; boundary={boundary}"
 
 
+_MIME = re.compile(r"[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}")
+EXISTS = "A file with this name is already in Muse's files"
+
+
+def _clean_mime(mime: str | None) -> str:
+    """CR and LF would let a caller add part headers; only ``type/subtype`` (RFC 6838 token characters) is kept."""
+    text = (mime or "").replace("\r", "").replace("\n", "").strip()
+    return text if _MIME.fullmatch(text) else "application/octet-stream"
+
+
+def _already_exists(reply: dict) -> bool:
+    """The Muse documents no code for this: HTTP 409, or a refusal whose body says the file exists."""
+    if reply.get("status") == 409:
+        return True
+    body = reply.get("response")
+    return isinstance(body, (dict, str)) and "exists" in json.dumps(body).lower()
+
+
 def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
     """Save into gadget-data/. By default the Muse keeps an existing file; ``overwrite`` asks it to replace it."""
     if not data:
@@ -238,7 +256,7 @@ def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
     path = f"{UPLOAD_DIR}/{safe}"
     body, content_type = _multipart(
         {"path": path, "overwrite": "true" if overwrite else "false", "create_parent": "true"},
-        safe, data, mime or "application/octet-stream")
+        safe, data, _clean_mime(mime))
 
     async def call(session):
         from musegadget.link_client import Header
@@ -251,6 +269,8 @@ def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
     except (ConnectionError, TimeoutError) as exc:
         return {"ok": False, "error": str(exc) or NOT_CONNECTED}
     if not reply.get("ok"):
+        if not overwrite and _already_exists(reply):
+            return {"ok": False, "status": reply.get("status", 0), "error": EXISTS}
         return {"ok": False, "status": reply.get("status", 0),
                 "error": f"The Muse refused the upload (HTTP {reply.get('status', 0)})"}
     return {"ok": True, "path": path}

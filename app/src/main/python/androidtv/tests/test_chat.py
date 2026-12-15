@@ -191,6 +191,32 @@ def test_upload_overwrites_only_when_asked(monkeypatch):
     assert b'name="overwrite"\r\n\r\ntrue\r\n' in second and b'name="overwrite"\r\n\r\nfalse' not in second
 
 
+def test_upload_reports_an_existing_file(monkeypatch):
+    for reply in ({"ok": False, "status": 409, "response": {"error": "conflict"}},
+                  {"ok": False, "status": 400, "response": {"error": "file exists and overwrite is false"}}):
+        patch_session(monkeypatch, FakeSession(reply))
+        out = chat.upload("a.txt", b"data", "text/plain")
+        assert out["ok"] is False and out["error"] == "A file with this name is already in Muse's files"
+    # Replacing is allowed to succeed, and other refusals keep their own text.
+    patch_session(monkeypatch, FakeSession({"ok": False, "status": 500, "response": None}))
+    assert "HTTP 500" in chat.upload("a.txt", b"data", "text/plain")["error"]
+    patch_session(monkeypatch, FakeSession({"ok": False, "status": 409, "response": None}))
+    assert "already in Muse's files" not in chat.upload("a.txt", b"data", "text/plain", True)["error"]
+
+
+def test_upload_strips_crlf_from_mime(monkeypatch):
+    s = FakeSession({"ok": True, "status": 200, "response": {}})
+    patch_session(monkeypatch, s)
+    chat.upload("a.txt", b"data", "text/plain\r\nX-Evil: 1")
+    body = s.calls[0][2]
+    assert b"X-Evil" not in body and b"Content-Type: text/plainX-Evil" not in body
+    assert b"Content-Type: application/octet-stream\r\n" in body  # not a valid type/subtype after stripping
+    chat.upload("a.txt", b"data", "image/png\r\n")
+    assert b"Content-Type: image/png\r\n" in s.calls[1][2]
+    chat.upload("a.txt", b"data", "not a type")
+    assert b"Content-Type: application/octet-stream\r\n" in s.calls[2][2]
+
+
 def test_upload_refuses_over_8_mib():
     assert chat.upload("a", b"x" * (8 * 1024 * 1024 + 1), "text/plain")["ok"] is False
 
