@@ -92,9 +92,11 @@ class ChatPage(private val activity: Activity) {
     private var actionHost: LinearLayout? = null
     private var fixedButtons: List<Button> = emptyList()
     private var audio: android.media.AudioManager? = null
+    private var shownMic: Boolean? = null
+    private fun micMaybeChanged() { if (Hardware.micAvailable(activity) != shownMic) renderActions() }
     private val deviceCallback = object : android.media.AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = renderActions()
-        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) = renderActions()
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = micMaybeChanged()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) = micMaybeChanged()
     }
 
     companion object {
@@ -158,9 +160,10 @@ class ChatPage(private val activity: Activity) {
         val input = field ?: return
         val list = container ?: return
         val hadFocus = host.findFocus()?.tag
+        shownMic = Hardware.micAvailable(activity)
         host.removeAllViews()
         val buttons = fixedButtons.toMutableList()
-        val mic = Hardware.micAvailable(activity)
+        val mic = shownMic == true
         if (mic) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_call)).apply { tag = "chat_call"; setOnClickListener { activity.startActivity(Intent(activity, CallActivity::class.java)) } })
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_dictate)).apply { tag = "chat_dictate"; setOnClickListener { dictate() } })
@@ -174,7 +177,8 @@ class ChatPage(private val activity: Activity) {
             if (i + 1 < order.size) { view.nextFocusDownId = order[i + 1].id; view.nextFocusForwardId = order[i + 1].id }
         }
         // The button that had focus may be gone (the microphone left); keep focus inside the row.
-        if ((hadFocus == "chat_call" || hadFocus == "chat_dictate") && !mic) fixedButtons.first().requestFocus()
+        // Focus goes back to the button that had it, or to the first fixed button when that one is gone.
+        if (hadFocus != null) (buttons.firstOrNull { it.tag == hadFocus } ?: fixedButtons.first()).requestFocus()
     }
 
     internal fun render() {

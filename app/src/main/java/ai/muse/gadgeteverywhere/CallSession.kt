@@ -81,9 +81,14 @@ object CallSession {
     }
     private var watching = false
 
-    private fun watchDevices(app: Context, on: Boolean) {
+    /** True while a call runs and nobody has hung up; the device watch and the service's microphone state follow it. */
+    internal fun isLive(): Boolean = synchronized(lock) { runActive && localReason == null }
+
+    /** Level-triggered: the posted block reads the state when it runs, so a stale "off" cannot undo a newer call. */
+    private fun watchDevices(app: Context) {
         val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         main.post {
+            val on = isLive()
             if (on == watching) return@post
             watching = on
             if (on) audio.registerAudioDeviceCallback(deviceCallback, main) else audio.unregisterAudioDeviceCallback(deviceCallback)
@@ -118,8 +123,8 @@ object CallSession {
             state = "connecting"
         }
         changed()
-        watchDevices(app, true)
-        GadgetService.microphoneActive(true)
+        watchDevices(app)
+        GadgetService.callStateChanged()
         Thread({ runCall(app, options, token) }, "muse-call").start()
         return true
     }
@@ -141,8 +146,8 @@ object CallSession {
             state = "ended"
         }
         changed()
-        watchDevices(app, false)
-        GadgetService.microphoneActive(false)
+        watchDevices(app)
+        GadgetService.callStateChanged()
         // close() releases the microphone first; it can take a moment joining the audio threads.
         if (a != null) Thread({ try { a.close() } catch (_: Throwable) { } }, "muse-call-close").start()
     }
@@ -193,8 +198,8 @@ object CallSession {
             poller?.interrupt(); poller = null
         }
         changed()
-        watchDevices(app, false)
-        GadgetService.microphoneActive(false)
+        watchDevices(app)
+        GadgetService.callStateChanged()
     }
 
     private fun messageFor(app: Context, reason: String): String = app.getString(when (reason) {

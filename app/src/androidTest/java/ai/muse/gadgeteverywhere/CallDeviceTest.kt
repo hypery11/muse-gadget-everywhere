@@ -689,6 +689,58 @@ class CallDeviceTest {
         }
     }
 
+    private fun shell(command: String) {
+        instrumentation.uiAutomation.executeShellCommand(command)
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
+    }
+
+    @Test fun phoneCallEndsOnHomeWhenNotificationsAreOff() {
+        org.junit.Assume.assumeFalse(isTv)
+        val engine = FakeEngine(); useFake(engine)
+        val saved = GadgetService.notificationCheck
+        withService {
+            try {
+                // Denying POST_NOTIFICATIONS restarts the process, so the check is swapped instead.
+                GadgetService.notificationCheck = { false }
+                withActivity(CallActivity::class.java) { _, current ->
+                    dialAndWaitForRun(current, engine)
+                    val audio = engine.audio!!
+                    pressHome()
+                    eventually(3000) { CallSession.state == "ended" }
+                    assertEquals("left_screen", CallSession.endReason)
+                    eventually(1000) { !audio.isActive() }
+                }
+            } finally { GadgetService.notificationCheck = saved }
+        }
+    }
+
+    @Test fun theNotificationCheckFollowsTheSystemSwitch() {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        assertEquals(manager.areNotificationsEnabled(), GadgetService.notificationsVisible(context))
+    }
+
+    @Test fun aRedialRightAfterTheEndKeepsTheMicrophoneType() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30)
+        val mic = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        withService {
+            repeat(5) {
+                val engine = FakeEngine(); useFake(engine)
+                assertTrue(CallSession.start(context))
+                eventually { engine.runs.get() == 1 }
+                CallSession.hangUp()
+                eventually(3000) { !CallSession.isActive() }
+                val next = FakeEngine(); useFake(next)
+                assertTrue(CallSession.start(context))
+                eventually { next.runs.get() == 1 }
+                Thread.sleep(300)
+                assertTrue("mic type on the new call", GadgetService.foregroundTypeForTest() and mic != 0)
+                CallSession.hangUp()
+                next.release.countDown()
+                eventually(3000) { !CallSession.isActive() }
+            }
+        }
+    }
+
     @Test fun microphoneServiceTypeOnlyDuringTheCall() {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30)
         val engine = FakeEngine(); useFake(engine)

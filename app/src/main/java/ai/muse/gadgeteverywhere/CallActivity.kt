@@ -94,8 +94,11 @@ class CallActivity : Activity() {
     }
 
     override fun onStop() {
-        // A TV shows no notification, so a call must not outlive its screen. A rotation is not leaving.
-        if (!isChangingConfigurations && Hardware.isTv(this)) CallSession.hangUp("left_screen")
+        // A TV shows no notification, and a phone whose notification is hidden or whose microphone service type was
+        // refused has nothing to show either, so the call must not outlive its screen. A rotation is not leaving.
+        if (!isChangingConfigurations && (Hardware.isTv(this) || !GadgetService.notificationsVisible(this) || GadgetService.micRefused)) {
+            CallSession.hangUp("left_screen")
+        }
         started = false
         handler.removeCallbacks(ticker)
         CallSession.unobserve(observer)

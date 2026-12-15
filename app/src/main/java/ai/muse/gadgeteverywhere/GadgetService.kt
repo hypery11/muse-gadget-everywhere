@@ -41,13 +41,41 @@ class GadgetService : Service() {
 
         /** Adds the microphone type and the in-call notification while a call runs, and removes them after. */
         fun microphoneActive(active: Boolean) {
-            Handler(Looper.getMainLooper()).post {
-                instance.get()?.let {
-                    if (it.inCall == active) return@let
-                    it.inCall = active
-                    it.foreground()
-                }
+            Handler(Looper.getMainLooper()).post { apply(active) }
+        }
+
+        /** Level-triggered: reads the call's state when it runs, so a stale "off" cannot undo a newer call. */
+        internal fun callStateChanged() {
+            Handler(Looper.getMainLooper()).post { apply(CallSession.isLive()) }
+        }
+
+        private fun apply(active: Boolean) {
+            instance.get()?.let {
+                if (it.inCall == active) return@let
+                it.inCall = active
+                if (active) micRefused = false
+                it.foreground()
             }
+        }
+
+        /** The system refused the microphone service type during the current call. */
+        @Volatile var micRefused = false
+            private set
+
+        /** True when the in-call notification can actually be seen: notifications allowed and its channel not blocked. */
+        fun notificationsVisible(context: Context): Boolean = notificationCheck(context)
+
+        /** Tests only: revoking the permission restarts the app's process, so a test swaps the answer instead. */
+        @Volatile internal var notificationCheck: (Context) -> Boolean = ::systemNotificationsVisible
+
+        private fun systemNotificationsVisible(context: Context): Boolean {
+            val manager = context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (!manager.areNotificationsEnabled()) return false
+            if (Build.VERSION.SDK_INT >= 26) {
+                val channel = manager.getNotificationChannel(CHANNEL)
+                if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+            }
+            return true
         }
 
         /** Tests only: the foreground type last given to the system, or -1 when the service is not running. */
@@ -68,6 +96,7 @@ class GadgetService : Service() {
     private var state = "starting"
     private val playing = mutableSetOf<String>()
     private var inCall = false
+    private var lastType = -1
     @Volatile private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -142,15 +171,25 @@ class GadgetService : Service() {
             if (Build.VERSION.SDK_INT >= 29) {
                 var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
                     if (playing.isEmpty()) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                if (Build.VERSION.SDK_INT >= 30 && inCall) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                try {
-                    startForeground(NOTIFICATION_ID, note, type)
-                } catch (e: RuntimeException) {
-                    // The system refuses the microphone type when the app is not visible or lacks the permission.
-                    // That must not take the service down: carry on without it.
-                    if (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0) throw e
-                    Log.w("GadgetService", "Microphone service type refused: ${e.javaClass.simpleName}")
-                    startForeground(NOTIFICATION_ID, note, type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+                if (Build.VERSION.SDK_INT >= 30 && inCall && !micRefused) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (type == lastType) {
+                    // Same type set: only the text changed. Asking again could be refused while in the background.
+                    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, note)
+                } else {
+                    try {
+                        startForeground(NOTIFICATION_ID, note, type)
+                        lastType = type
+                    } catch (e: RuntimeException) {
+                        // The system refuses the microphone type when the app is not visible or lacks the permission.
+                        // That must not take the service down: carry on without it, and let the screen know so a
+                        // phone hangs up when it is left, as a TV does.
+                        if (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0) throw e
+                        Log.w("GadgetService", "Microphone service type refused: ${e.javaClass.simpleName}")
+                        micRefused = true
+                        val without = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv()
+                        startForeground(NOTIFICATION_ID, note, without)
+                        lastType = without
+                    }
                 }
             } else startForeground(NOTIFICATION_ID, note)
         } catch (_: RuntimeException) {
