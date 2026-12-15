@@ -68,7 +68,7 @@ object ChatModel {
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 if (!busy) {
-                    lines.clear(); bound.clear(); lastFinal = null
+                    lines.clear(); bound.clear(); held.clear(); lastFinal = null
                     lines.addAll((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { Line(it.optString("role") == "user", it.optString("text")) })
                     historyNote = null
                 }
@@ -112,7 +112,8 @@ object ChatModel {
             // The result's reply is the final text (upstream joins a turn's messages); a reply that streamed in stays when the result carries none.
             val text = ChatClient.replyText(result)
             if (text.isNotBlank() || !streamed) waiting.text = text.ifBlank { app.getString(R.string.chat_no_reply) }
-            if (text.isNotBlank()) { waiting.sealed = true; lastFinal = waiting; lastFinalAt = android.os.SystemClock.elapsedRealtime() }
+            // A partial result (the wait ran out mid-answer) is not final: the stream keeps filling the line.
+            if (text.isNotBlank() && !result.optBoolean("partial")) { waiting.sealed = true; lastFinal = waiting; lastFinalAt = android.os.SystemClock.elapsedRealtime() }
         } else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
         // On the main thread like sending(), so a quick next send's flag can't be cleared by this one.
         current?.subscription?.sent(if (ok) result.toString() else null)
@@ -126,7 +127,7 @@ object ChatModel {
         val mine = Live(); current = mine
         val mineListener = object : ChatListener {
             override fun onUser(text: String) { main.post { if (current === mine) userArrived(text) } }
-            override fun onReply(messageId: String, text: String, done: Boolean) { main.post { if (current === mine) replyArrived(messageId, text) } }
+            override fun onReply(messageId: String, text: String, done: Boolean) { main.post { if (current === mine) replyArrived(messageId, text, done) } }
             override fun onEnded(text: String) { main.post { if (current === mine) { dropLive(); scheduleRetry() } } }
         }
         live.execute {
@@ -152,29 +153,43 @@ object ChatModel {
 
     private fun userArrived(text: String) { lines.add(Line(true, text)); refresh() }
 
+    /** New replies seen just after a send's result, kept off screen until they finish, by id. */
+    private val held = LinkedHashMap<String, String>()
+
     /**
-     * A reply, whole so far. It goes on the line already showing it; else, while a send is pending, on that send's line
-     * (every message of the turn, joined with a blank line in arrival order, as upstream's reply is); else on a new line,
-     * unless the send's result just delivered text that already contains it.
+     * A reply, whole so far ([done] when Muse finished it). It goes on the line already showing it; else, while a send is
+     * pending, on that send's line (every message of the turn, joined with a blank line in arrival order, as upstream's
+     * reply is). Just after a send's result a new id is held back until it is done, because it may be a message the result
+     * already delivered: if its whole text is in the final reply it is dropped, else it gets its own line (and so does one
+     * that is still unfinished after [GRACE_MS]).
      */
-    private fun replyArrived(id: String, text: String) {
+    private fun replyArrived(id: String, text: String, done: Boolean) {
         if (text.isBlank()) return
         val existing = bound[id]
         val waiting = waitingLine
-        val line = when {
-            existing != null -> existing
-            waiting != null && waiting.pending -> waiting
-            else -> {
-                val done = lastFinal
-                if (done != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS && done.text.contains(text.trim())) done
-                else Line(false, text).also { lines.add(it) }
-            }
+        val final = lastFinal
+        val inGrace = final != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS
+        if (existing == null && !(waiting != null && waiting.pending) && (inGrace || held.containsKey(id))) {
+            if (!held.containsKey(id)) main.postDelayed({ releaseHeld(id) }, GRACE_MS)
+            held[id] = text
+            if (done) releaseHeld(id)
+            return
         }
+        val line = existing ?: if (waiting != null && waiting.pending) waiting else Line(false, text).also { lines.add(it) }
         bound[id] = line
         if (!line.sealed) {
             line.parts[id] = text
             line.text = line.parts.values.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
         }
+        refresh()
+    }
+
+    private fun releaseHeld(id: String) {
+        val text = held.remove(id) ?: return
+        val final = lastFinal
+        if (bound[id] != null) return
+        if (final != null && final.text.contains(text.trim())) bound[id] = final
+        else { bound[id] = Line(false, text).also { lines.add(it) } }
         refresh()
     }
 
@@ -191,7 +206,7 @@ object ChatModel {
         }
     }
 
-    fun reset() { stopLive(); bound.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+    fun reset() { stopLive(); bound.clear(); held.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
 }
 
 /** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
@@ -234,8 +249,10 @@ class ChatPage(private val activity: Activity) {
     }
 
     /** The activity stopped / started again with this page showing. */
-    fun pauseLive() { if (model.page === this) model.stopLive() }
-    fun resumeLive() { if (model.page === this) model.startLive() }
+    private var paused = false
+    fun pauseLive() { if (model.page === this) { paused = true; model.stopLive() } }
+    /** Back from the background: subscribe again and fetch what arrived meanwhile. */
+    fun resumeLive() { if (model.page === this && paused) { paused = false; model.startLive(); model.loadHistory() } }
 
     /** Keep what was typed; the views stay (the activity may only be stopped, not destroyed). */
     fun snapshot() { field?.let { model.draft = it.text.toString() } }

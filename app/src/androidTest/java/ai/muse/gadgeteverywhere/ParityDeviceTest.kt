@@ -182,13 +182,13 @@ class ParityDeviceTest {
     }
 
     /** [reply] may be JSONObject.NULL: what the Muse sends when no answer came in time. */
-    private class Stub(val gate: java.util.concurrent.CountDownLatch? = null, val reply: Any = "stub reply") : ChatSender {
+    private class Stub(val gate: java.util.concurrent.CountDownLatch? = null, val reply: Any = "stub reply", val partial: Boolean = false) : ChatSender {
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             // The shape upstream's send_and_wait gives: the acknowledgement is under "response".
             return org.json.JSONObject().put("ok", true).put("status", 200)
-                .put("response", org.json.JSONObject().put("message_id", "mine-1")).put("reply", reply)
+                .put("response", org.json.JSONObject().put("message_id", "mine-1")).put("reply", reply).put("partial", partial)
         }
         override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
@@ -357,12 +357,72 @@ class ParityDeviceTest {
         } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
     }
 
+    private fun sendAndAwaitResult(activity: android.app.Activity, stub: Stub, fake: FakeSubscriber, gate: java.util.concurrent.CountDownLatch, text: String) {
+        eventually { chatView(activity, "chat_send") != null && fake.listener != null }
+        instrumentation.runOnMainSync {
+            findEdit(activity.window.decorView)!!.setText(text)
+            activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+        }
+        eventually { stub.sent.size == 1 }
+    }
+
+    @Test fun aNewReplyJustAfterTheResultIsKeptUnlessTheResultHadIt() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val old = ChatClient.sender; val stub = Stub(gate, "I think so"); val fake = FakeSubscriber()
+        val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                sendAndAwaitResult(activity!!, stub, fake, gate, "[gadget test] grace")
+                gate.countDown()
+                eventually { chatTexts(activity!!).contains("I think so") }
+                // The result's own message arrives late, short chunk first: never shown twice.
+                fake.push { onReply("late-own", "I", false) }
+                fake.push { onReply("late-own", "I think so", true) }
+                // A different answer starting within the grace period streams in as its own line.
+                fake.push { onReply("late-new", "I", false) }
+                Thread.sleep(300)
+                assertFalse("held until it is done", chatTexts(activity!!).contains("I"))
+                fake.push { onReply("late-new", "I am", false) }
+                fake.push { onReply("late-new", "I am a different answer", true) }
+                eventually { chatTexts(activity!!).contains("I am a different answer") }
+                assertEquals(listOf("I think so", "I am a different answer"), ChatModel.lines.filter { !it.mine }.map { it.text })
+                fake.push { onReply("late-new", "I am a different answer, really", true) }
+                eventually { chatTexts(activity!!).contains("I am a different answer, really") }
+                assertEquals(2, ChatModel.lines.count { !it.mine })
+            }
+        } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
+    @Test fun aPartialResultDoesNotCutTheStreamOff() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val old = ChatClient.sender; val stub = Stub(gate, "Half", partial = true); val fake = FakeSubscriber()
+        val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                sendAndAwaitResult(activity!!, stub, fake, gate, "[gadget test] partial")
+                fake.push { onReply("p1", "Half", false) }
+                gate.countDown()
+                eventually { fake.log.contains("sent") }
+                fake.push { onReply("p1", "Half and the rest", true) }
+                eventually { chatTexts(activity!!).contains("Half and the rest") }
+                assertEquals(1, ChatModel.lines.count { !it.mine })
+            }
+        } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
     @Test fun theSubscriptionPausesWhileTheAppIsStopped() {
         val old = ChatClient.sender; val fake = FakeSubscriber(); val oldSubscriber = ChatModel.subscriber
-        ChatClient.sender = Stub(); ChatModel.reset(); ChatModel.subscriber = fake
+        val stub = Stub(); ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
         try {
             androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
                 eventually { fake.opened == 1 }
+                stub.historyRows = listOf("while stopped")
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)   // stopped
                 eventually { fake.log.contains("closed") }
                 ChatModel.retryMs = 50
@@ -370,6 +430,7 @@ class ParityDeviceTest {
                 assertEquals("no retries while stopped", 1, fake.opened)
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
                 eventually { fake.opened == 2 }
+                eventually { ChatModel.lines.any { it.text == "while stopped" } }
             }
         } finally { ChatModel.retryMs = 3000; ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
     }
