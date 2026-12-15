@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -43,6 +44,7 @@ class DeviceBridge(context: Context) {
     init { current = this }
 
     companion object {
+        private val COMPONENT = Regex("([A-Za-z0-9_.]{1,256})/(\\.?[A-Za-z0-9_.$]{1,256})")
         // The bridge holds only application context and is cleared on service stop.
         @android.annotation.SuppressLint("StaticFieldLeak")
         @Volatile var current: DeviceBridge? = null
@@ -203,7 +205,11 @@ class DeviceBridge(context: Context) {
         check(AppSettings.read(app).optBoolean("developer", false)) { "intent.send needs trusted developer mode" }
         val action = params.getString("action")
         require(action.isNotBlank() && action.length <= 256) { "invalid intent action" }
-        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val target = if (params.has("target")) params.getString("target") else "activity"
+        require(target == "activity" || target == "broadcast" || target == "service") { "intent target must be activity, broadcast or service" }
+        val intent = Intent(action)
+        if (target == "activity") intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (params.has("component")) intent.component = componentOf(params.get("component"))
         if (params.has("data")) {
             val data = params.getString("data")
             require(data.isNotEmpty() && data.length <= 4096) { "invalid intent data" }
@@ -218,14 +224,37 @@ class DeviceBridge(context: Context) {
                 intent.putExtra(key, value)
             }
         }
-        try {
-            app.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            error("no app can handle this intent")
-        } catch (_: SecurityException) {
-            error("no app can handle this intent")
+        when (target) {
+            "broadcast" -> try {
+                app.sendBroadcast(intent)
+            } catch (_: SecurityException) {
+                error("not allowed")
+            }
+            "service" -> try {
+                if (app.startService(intent) == null) error("no app can handle this intent")
+            } catch (_: IllegalStateException) {
+                error("this service can't be started from the background")
+            } catch (_: SecurityException) {
+                error("not allowed")
+            }
+            else -> try {
+                app.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                error("no app can handle this intent")
+            } catch (_: SecurityException) {
+                error("no app can handle this intent")
+            }
         }
-        return JSONObject().put("state", "dispatched")
+        return JSONObject().put("state", "dispatched").put("target", target)
+    }
+
+    /** "<package>/<class>"; a class starting with "." is under the package, as in `am`. Rejects anything else with a fixed error. */
+    private fun componentOf(value: Any): ComponentName {
+        val text = value as? String
+        val match = text?.let { COMPONENT.matchEntire(it) }
+        require(match != null && match.groupValues[2].trimStart('.').isNotEmpty()) { "intent component must be <package>/<class>" }
+        val (pkg, cls) = match.destructured.let { it.component1() to it.component2() }
+        return ComponentName(pkg, if (cls.startsWith(".")) pkg + cls else cls)
     }
 
     private fun vision(params: JSONObject): JSONObject {

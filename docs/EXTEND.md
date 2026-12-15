@@ -126,11 +126,27 @@ Run a saved scene, with Muse waiting up to two minutes for it:
 | `mqtt` | `mqtt.publish` | `topic`, `payload` |
 | `speech` | `speech.say` | `text`, optional `language`, `rate` |
 | `screen` | `screen.show` | the `screen.show` fields |
-| `intent` | `intent.send` | `action`, optional `data`, `package`, `extras` (developer mode only) |
+| `intent` | `intent.send` | `action`, optional `data`, `package`, `extras`, `target`, `component` (developer mode only) |
 
 The command then runs exactly as if Muse had called the target itself, so the target's own checks and your local settings still apply: Home Assistant actions and MQTT publishing stay off until you allow them.
 
-In normal mode only the actions above `intent` work. `intent` starts an Android activity from an intent and needs trusted developer mode, both when saving and when running; without it, such files are skipped.
+In normal mode only the actions above `intent` work. `intent` starts an Android activity, sends a broadcast or starts a service from an intent, and needs trusted developer mode, both when saving and when running; without it, such files are skipped.
+
+`intent` takes two more optional arguments. `target` is `activity` (the default), `broadcast` or `service`. `component` is `<package>/<class>` and makes the intent explicit; a class that starts with `.` is under that package, as with `am`. Anything else is refused. A service can be started only while the app is on screen; otherwise the command reports "this service can't be started from the background". The result is `{"state": "dispatched", "target": ...}`. Example, a broadcast to one receiver:
+
+```json
+{
+  "description": "Tell my receiver to switch the lights.",
+  "optional": {"scene": {"type": "string", "description": "Scene name."}},
+  "action": "intent",
+  "args": {
+    "action": "com.example.lights.SET_SCENE",
+    "target": "broadcast",
+    "component": "com.example.lights/.SceneReceiver",
+    "extras": {"scene": "{scene}"}
+  }
+}
+```
 
 Files must be plain files (no symlinks), at most 64 KiB each, and at most 50 of them. They count toward the same registration size limit as other commands; ones that don't fit are skipped and logged by name. `commands.list` shows whether each one was included.
 

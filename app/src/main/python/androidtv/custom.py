@@ -29,6 +29,8 @@ MAX_FILES = 50
 MAX_EXPANDED_BYTES = 128 * 1024
 _PARAM_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_TARGETS = ("activity", "broadcast", "service")
+_COMPONENT_RE = re.compile(r"[A-Za-z0-9_.]{1,256}/\.?[A-Za-z0-9_.$]{1,256}")
 _KEYS = {"description", "required", "optional", "timeout_ms", "action", "args"}
 
 
@@ -97,6 +99,8 @@ def validate(definition, developer):
     for key, need in (("url", "url"), ("launch", "package")):
         if action == key and not isinstance(args.get(need), str):
             raise InvalidDefinition(f"the {action} action needs args.{need} as text")
+    if action == "intent":
+        check_intent_args(args)
     unknown = set(_placeholders(args)) - set(_declared(definition))
     if unknown:
         raise InvalidDefinition("args use placeholders that are not declared in required or optional: "
@@ -104,6 +108,25 @@ def validate(definition, developer):
     if len(json.dumps(definition, allow_nan=False).encode()) > MAX_FILE_BYTES:
         raise InvalidDefinition(f"the definition exceeds {MAX_FILE_BYTES} bytes")
     return definition
+
+
+def check_intent_args(args):
+    """Fixed-text checks of the optional target and component; values with placeholders wait until run time."""
+    target = args.get("target")
+    if target is not None and (not isinstance(target, str) or (target not in _TARGETS and not _PLACEHOLDER.search(target))):
+        raise InvalidDefinition("intent target must be activity, broadcast or service")
+    component = args.get("component")
+    if component is None:
+        return
+    if not isinstance(component, str) or (not _PLACEHOLDER.search(component) and not _valid_component(component)):
+        raise InvalidDefinition("intent component must be <package>/<class>, like com.example/.Receiver")
+
+
+def _valid_component(component):
+    if not _COMPONENT_RE.fullmatch(component):
+        return False
+    package, cls = component.split("/")
+    return bool(package) and cls.lstrip(".") != "" and not package.startswith(".")
 
 
 def timeout_ms(definition):
@@ -187,6 +210,11 @@ def expand(definition, params):
         return "tv.launch", {"target": args["url"]}
     if action == "launch":
         return "tv.launch", {"target": args["package"]}
+    if action == "intent":
+        try:
+            check_intent_args(args)
+        except InvalidDefinition as exc:
+            raise ValueError(str(exc)) from None
     return ALLOWED.get(action) or "intent.send", args
 
 

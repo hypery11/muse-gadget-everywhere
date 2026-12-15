@@ -6,5 +6,16 @@
             android:name="ai.muse.gadgeteverywhere.TestFileProvider"
             android:authorities="ai.muse.gadgeteverywhere.test.files"
             android:exported="true" />
+        <!-- Targets of the developer-mode intent action tests. -->
+        <receiver
+            android:name="ai.muse.gadgeteverywhere.IntentProbeReceiver"
+            android:exported="true" />
+        <service
+            android:name="ai.muse.gadgeteverywhere.IntentProbeService"
+            android:exported="true" />
+        <provider
+            android:name="ai.muse.gadgeteverywhere.IntentProbeProvider"
+            android:authorities="ai.muse.gadgeteverywhere.test.probe"
+            android:exported="true" />
     </application>
 </manifest>

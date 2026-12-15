@@ -186,6 +186,59 @@ def test_intent_actions_need_developer_mode(tmp_path):
         runtime.close()
 
 
+def test_intent_target_and_component_are_validated():
+    base = {"description": "Send.", "action": "intent", "args": {"action": "com.example.GO"}}
+
+    def with_args(**extra):
+        return {**base, "args": {**base["args"], **extra}}
+
+    for target in ("activity", "broadcast", "service"):
+        assert custom.validate(with_args(target=target), True)
+    for component in ("com.example/.Receiver", "com.example/com.example.Receiver", "com.example/a.b.C$Inner"):
+        assert custom.validate(with_args(target="broadcast", component=component), True)
+    assert custom.expand(with_args(target="service", component="com.example/.Svc"), {})[1] == {
+        "action": "com.example.GO", "target": "service", "component": "com.example/.Svc"}
+    for bad in ({"target": "provider"}, {"target": 3}, {"component": "com.example"}, {"component": "com.example/"},
+                {"component": "/Receiver"}, {"component": "com.example/."}, {"component": "a/b/c"},
+                {"component": "com.example/Re ceiver"}, {"component": 7}):
+        try:
+            custom.validate(with_args(**bad), True)
+        except custom.InvalidDefinition as exc:
+            assert "intent" in str(exc)
+        else:
+            raise AssertionError(bad)
+    # A placeholder is checked once it has a value, when the command runs.
+    templated = {**base, "optional": {"to": {"type": "string", "description": "Receiver."}},
+                 "args": {**base["args"], "component": "{to}"}}
+    assert custom.validate(templated, True)
+    assert custom.expand(templated, {"to": "com.example/.R"})[1]["component"] == "com.example/.R"
+    try:
+        custom.expand(templated, {"to": "nope"})
+    except ValueError as exc:
+        assert "component" in str(exc)
+    else:
+        raise AssertionError("bad component accepted at run time")
+
+
+def test_intent_is_still_developer_only(tmp_path):
+    intent = {"description": "Ping.", "action": "intent",
+              "args": {"action": "com.example.GO", "target": "broadcast", "component": "com.example/.R"}}
+    runtime, directory = android(tmp_path, {"ping.it": intent})
+    try:
+        assert "ping.it" not in runtime.specs()
+        assert not runtime.run("commands.put", {"name": "other.one", "definition": intent})["ok"]
+        assert custom.load(directory, False, set()) == {}
+    finally:
+        runtime.close()
+    runtime, directory = android(tmp_path, {"ping.it": intent}, developer=True)
+    try:
+        result = runtime.run("ping.it", {})
+        assert result["ok"], result
+        assert runtime.native.calls == [("intent.send", intent["args"])]
+    finally:
+        runtime.close()
+
+
 def test_malformed_and_colliding_files_are_skipped(tmp_path):
     directory = tmp_path / "d"
     directory.mkdir()

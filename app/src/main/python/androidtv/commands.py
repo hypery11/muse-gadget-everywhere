@@ -82,9 +82,11 @@ SPECS = {
 
 # Run only on behalf of an Android custom command in developer mode; never offered to Muse.
 INTERNAL = {
-    "intent.send": spec("Developer mode: start an activity from an intent.",
+    "intent.send": spec("Developer mode: start an activity, send a broadcast or start a service from an intent.",
                         {"action": field("string", "Intent action.")},
                         {"data": field("string", "URI."), "package": field("string", "Target package."),
+                         "target": field("string", "activity (default), broadcast or service."),
+                         "component": field("string", "Explicit component, <package>/<class>; a class starting with . is under the package."),
                          "extras": field("object", "String extras.")}),
 }
 

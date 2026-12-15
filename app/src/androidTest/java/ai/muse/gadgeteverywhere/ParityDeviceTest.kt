@@ -1489,6 +1489,93 @@ class ParityDeviceTest {
         for (name in listOf("Pairing", "SDK token", "Service", "Network", "Root CAs")) assertEquals("$name in $status", "ok", status[name])
     }
 
+    /** Developer mode on (or off) for [body]; merges the key and restores the exact previous settings JSON. */
+    private fun <T> withDeveloperMode(on: Boolean, body: (DeviceBridge) -> T): T {
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val oldSettings = prefs.getString("json", null)
+        val merged = try { org.json.JSONObject(oldSettings ?: "{}") } catch (_: org.json.JSONException) { org.json.JSONObject() }
+        var bridge: DeviceBridge? = null
+        return thenCleanUp({
+            AppSettings.write(context, merged.put("developer", on))
+            instrumentation.runOnMainSync { bridge = DeviceBridge(context) }
+            body(bridge!!)
+        }) {
+            val restored = prefs.edit().apply { if (oldSettings == null) remove("json") else putString("json", oldSettings) }.commit()
+            instrumentation.runOnMainSync { bridge?.close() }
+            check(restored) { "could not restore the settings" }
+        }
+    }
+
+    private val probePackage: String get() = instrumentation.context.packageName
+    private val probeUri = android.net.Uri.parse("content://ai.muse.gadgeteverywhere.test.probe")
+
+    private fun probeReset() { context.contentResolver.call(probeUri, "reset", null, null) }
+
+    /** What the probe in the test package received, or null if nothing arrived in [millis]. */
+    private fun probeAwait(millis: Long): android.os.Bundle? =
+        context.contentResolver.call(probeUri, "await", millis.toString(), null)?.takeIf { it.getBoolean("received") }
+
+    @Test fun intentBroadcastReachesAnExplicitReceiver() {
+        withDeveloperMode(true) { bridge ->
+            probeReset()
+            val params = org.json.JSONObject().put("action", "ai.muse.gadgeteverywhere.test.PING").put("target", "broadcast")
+                .put("component", "$probePackage/ai.muse.gadgeteverywhere.IntentProbeReceiver")
+                .put("extras", org.json.JSONObject().put("k", "v"))
+            val result = org.json.JSONObject(bridge.invoke("intent.send", params.toString()))
+            assertTrue(result.toString(), result.optBoolean("ok"))
+            assertEquals("broadcast", result.getJSONObject("payload").getString("target"))
+            assertEquals("dispatched", result.getJSONObject("payload").getString("state"))
+            val seen = probeAwait(3000)
+            assertNotNull("receiver was not reached in 3s", seen)
+            assertEquals("ai.muse.gadgeteverywhere.test.PING", seen!!.getString("action"))
+            val extras = seen.getBundle("extras")!!
+            assertEquals(setOf("k"), extras.keySet())
+            assertEquals("v", extras.getString("k"))
+        }
+    }
+
+    @Test fun intentServiceStartsAnExplicitService() {
+        withDeveloperMode(true) { bridge ->
+            probeReset()
+            // A leading "." puts the class under the package, so the full class name is spelled out here.
+            // Services start only while the app is in the foreground, so keep a screen up.
+            androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java)).use {
+            val params = org.json.JSONObject().put("action", "ai.muse.gadgeteverywhere.test.START").put("target", "service")
+                .put("component", "$probePackage/ai.muse.gadgeteverywhere.IntentProbeService")
+                .put("extras", org.json.JSONObject().put("k", "s"))
+            val result = org.json.JSONObject(bridge.invoke("intent.send", params.toString()))
+            assertTrue(result.toString(), result.optBoolean("ok"))
+            assertEquals("service", result.getJSONObject("payload").getString("target"))
+            val seen = probeAwait(3000)
+            assertNotNull("service was not started in 3s", seen)
+            assertEquals("s", seen!!.getBundle("extras")!!.getString("k"))
+            }
+        }
+    }
+
+    @Test fun intentRejectsABadTargetOrComponentWithAFixedError() {
+        withDeveloperMode(true) { bridge ->
+            for (bad in listOf("""{"action":"x","target":"provider"}""", """{"action":"x","target":"broadcast","component":"nope"}""",
+                    """{"action":"x","target":"broadcast","component":"a.b/"}""", """{"action":"x","target":"broadcast","component":"a.b/."}""",
+                    """{"action":"x","target":"broadcast","component":5}""")) {
+                val result = org.json.JSONObject(bridge.invoke("intent.send", bad))
+                assertFalse(result.toString(), result.optBoolean("ok", true))
+                assertTrue(result.toString(), result.getString("error").startsWith("intent "))
+            }
+        }
+    }
+
+    @Test fun intentNeedsDeveloperMode() {
+        withDeveloperMode(false) { bridge ->
+            probeReset()
+            val params = org.json.JSONObject().put("action", "ai.muse.gadgeteverywhere.test.PING").put("target", "broadcast")
+                .put("component", "$probePackage/ai.muse.gadgeteverywhere.IntentProbeReceiver")
+            val result = org.json.JSONObject(bridge.invoke("intent.send", params.toString()))
+            assertFalse(result.toString(), result.optBoolean("ok", true))
+            assertNull("nothing may be sent without developer mode", probeAwait(1000))
+        }
+    }
+
     companion object {
         private const val CLOUD_TAG = "GadgetCloudTest"
 
