@@ -89,6 +89,18 @@ object ChatClient {
     /** The answer in a send result, or "" when Muse gave none ("reply" missing or JSON null, which optString turns into "null"). */
     fun replyText(result: JSONObject): String = if (result.isNull("reply")) "" else result.optString("reply")
 
+    /**
+     * The ids the Muse acknowledged a sent message with, read as upstream's `_acknowledged_message_ids` reads the
+     * acknowledgement (`{"response": {"result": {"message_id": …}}}`): the response's "result" (the response itself when
+     * it has none), its non-empty string "message_id" and "reply_to_message_id". As live_chat.sent, only an ok result counts.
+     */
+    fun acknowledgedIds(result: JSONObject): Set<String> {
+        if (!result.optBoolean("ok")) return emptySet()
+        val response = result.optJSONObject("response") ?: return emptySet()
+        val ack = if (response.has("result")) response.optJSONObject("result") ?: return emptySet() else response
+        return listOf("message_id", "reply_to_message_id").mapNotNull { (ack.opt(it) as? String)?.ifEmpty { null } }.toSet()
+    }
+
     /** The default talks to Python; device tests replace it so they never reach a real Muse. */
     @Volatile var sender: ChatSender = PythonSender
 

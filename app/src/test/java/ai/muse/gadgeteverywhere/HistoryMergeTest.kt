@@ -11,7 +11,7 @@ class HistoryMergeTest {
     private fun row(mine: Boolean, text: String, id: String? = null) = ChatLine(mine, text, seq = ++seq).also { it.raw = text; it.historic = true; it.id = id }
     private fun u(text: String, id: String? = null) = row(true, text, id)
     private fun a(text: String, id: String? = null) = row(false, text, id)
-    private fun sent(text: String, ack: String? = null) = ChatLine(true, text, seq = ++seq).also { it.raw = text; it.ackId = ack }
+    private fun sent(text: String, ack: String? = null) = ChatLine(true, text, seq = ++seq).also { it.raw = text; it.acks = setOfNotNull(ack) }
     private fun reply(text: String, vararg parts: Pair<String, String>) = ChatLine(false, text, seq = ++seq).also { l -> parts.forEach { l.parts[it.first] = it.second } }
     private fun pending() = ChatLine(false, "Muse is answering…", pending = true, seq = ++seq)
     private fun shown(lines: List<ChatLine>) = lines.map { (if (it.mine) "U:" else "A:") + it.text }
@@ -99,8 +99,41 @@ class HistoryMergeTest {
         val rows = listOf(u("old"), a("old a"), u("what the recording said", "m7"), a("reply", "m8"))
         val voice = ChatLine(true, "(voice note, 3 s)", seq = ++seq)   // no raw text
         assertEquals(listOf("U:old", "A:old a", "U:what the recording said", "A:reply", "U:(voice note, 3 s)"), merged(rows, voice))
-        voice.ackId = "m7"
-        assertEquals(listOf("U:old", "A:old a", "A:reply", "U:(voice note, 3 s)"), merged(rows, voice))
+        voice.acks = setOf("m7")
+        // As ChatModel always has it: the waiting line after the note, holding the result's reply (streamed or not).
+        assertEquals(listOf("U:old", "A:old a", "U:(voice note, 3 s)", "A:reply"), merged(rows, voice, reply("reply", "m8" to "reply")))
+        assertEquals(listOf("U:old", "A:old a", "U:(voice note, 3 s)", "A:reply"), merged(rows, voice, reply("reply")))
+    }
+
+    private fun doneRowsWithIds() = listOf(u("lights on", "u1"), a("Done.", "a1"), u("lights off", "u2"), a("Done.", "a2"))
+
+    @Test fun aLiveMessageWithAnIdIsNeverTheRowOfAnotherId() {
+        assertNull("both have ids and they differ: another message", HistoryMerge.matchReply(doneRowsWithIds(), emptySet(), "a9", "Done."))
+    }
+
+    @Test fun aLiveReplyWithAnIdKeepsEveryRowThatHasAnotherId() {
+        val out = HistoryMerge.merge(doneRowsWithIds(), listOf(reply("Done.", "a9" to "Done.")))
+        assertEquals(listOf("U:lights on", "A:Done.", "U:lights off", "A:Done.", "A:Done."), shown(out))
+        assertEquals(listOf("u1", "a1", "u2", "a2"), out.filter { it.historic }.map { it.id })
+    }
+
+    @Test fun anAcknowledgedSendIsNeverTheRowOfAnotherId() {
+        // The snapshot predates the send (no row m3): the older identical question is another message, and so is its answer.
+        val rows = listOf(u("q", "m0"), a("a0", "m1"))
+        val out = HistoryMerge.merge(rows, listOf(sent("q", ack = "m3"), reply("a3", "m4" to "a3")))
+        assertEquals(listOf("U:q", "A:a0", "U:q", "A:a3"), shown(out))
+        assertEquals(listOf("m0", "m1"), out.filter { it.historic }.map { it.id })
+    }
+
+    @Test fun everyMessageTheFinalLineShowsIsMatchedById() {
+        // m1 streamed onto the line, the result joined m1 and m2, and m2's own event was bound to the line after it.
+        val rows = listOf(u("old", "u0"), a("old a", "a0"), u("q", "u1"), a("A1", "m1"), a("B", "m2"))
+        assertEquals(listOf("U:old", "A:old a", "U:q", "A:A1\n\nB"), merged(rows, sent("q"), reply("A1\n\nB", "m1" to "A1", "m2" to "B")))
+    }
+
+    @Test fun aTurnShownAsOneLineCoversTheNewestRunOfRows() {
+        val rows = listOf(u("q1"), a("A1"), a("A2"), u("x"), a("A1"), a("A2"))
+        assertEquals(listOf("U:q1", "A:A1", "A:A2", "U:x", "U:q2", "A:A1\n\nA2"), merged(rows, sent("q2"), reply("A1\n\nA2")))
     }
 
     @Test fun anOlderHistoryAnswersRowsAreNeverNewerLines() {

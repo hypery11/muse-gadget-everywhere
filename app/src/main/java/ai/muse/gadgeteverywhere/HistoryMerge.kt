@@ -12,13 +12,17 @@ class ChatLine(val mine: Boolean, var text: String, var pending: Boolean = false
     var historic = false
     /** The message id of a history row, when the Muse gave one. */
     var id: String? = null
-    /** The id the Muse acknowledged a sent message with (the send result's response.message_id). */
-    var ackId: String? = null
+    /** The ids the Muse acknowledged a sent message with (see [ChatClient.acknowledgedIds]); empty until the send's result. */
+    var acks: Set<String> = emptySet()
 }
 
 /**
  * Merging a history snapshot with the lines the page made since the request (live events, sends). The snapshot may be
  * older than the live lines, so the live lines win and the rows they already show are left out.
+ *
+ * One rule for which row is which message: when the live side (a message's id, a line's parts, a sent line's
+ * acknowledgement) and the row both carry an id, only the ids are compared. Text is compared only for a row without an id,
+ * or for a live line or message that has none.
  */
 object HistoryMerge {
     /** The lines made after the request was sent: not history lines (an earlier answer's rows are replaced, never kept). */
@@ -32,52 +36,60 @@ object HistoryMerge {
     }
 
     /**
-     * Per live line: by message id when the line carries ids and a row has that id; otherwise by exact text, the whole
-     * text first, at most one row per message. A sent line is matched by the id the Muse acknowledged it with, else by
-     * its text. A pending send's own row is the LAST user row of the snapshot (an older identical question is a different
-     * message and stays); the assistant rows after it are that turn's reply, on its way to the pending line, so they go too.
+     * Per live line, newest row first. A reply line with parts is matched by their ids; a part no row has by id may still
+     * match a row without an id by exact text (the whole text first). A reply line without ids is matched by exact text
+     * against any row, at most one row per message. A sent line is matched by the id the Muse acknowledged it with; else
+     * by its text, against rows without an id once it has an acknowledgement. A pending send has none yet: its own row is
+     * the LAST user row of the snapshot (an older identical question is a different message and stays), and the assistant
+     * rows after it are that turn's reply, on its way to the pending line, so they go too.
      */
     private fun dropCovered(rows: MutableList<ChatLine>, newer: List<ChatLine>) {
         var floor = 0
         for ((n, line) in newer.withIndex()) {
             if (line.mine) {
-                val ack = line.ackId
-                val byAck = if (ack != null) rows.indexOfFirst { it.mine && it.id == ack } else -1
+                val byAck = if (line.acks.isNotEmpty()) rows.indexOfFirst { it.mine && it.id in line.acks } else -1
                 if (byAck >= 0) { rows.removeAt(byAck); floor = minOf(byAck, rows.size); continue }
                 if (line.raw.isBlank()) continue
+                // With an acknowledgement, a row with an id is another message.
+                val textMay = { row: ChatLine -> line.acks.isEmpty() || row.id == null }
                 if (newer.getOrNull(n + 1)?.pending == true) {
                     val at = rows.indexOfLast { it.mine }
-                    if (at >= 0 && rows[at].text.trim() == line.raw.trim()) { rows.subList(at, rows.size).clear(); floor = at }
+                    if (at >= 0 && textMay(rows[at]) && rows[at].text.trim() == line.raw.trim()) { rows.subList(at, rows.size).clear(); floor = at }
                 } else {
-                    val at = rows.indexOfLast { it.mine && it.text.trim() == line.raw.trim() }
+                    val at = rows.indexOfLast { it.mine && textMay(it) && it.text.trim() == line.raw.trim() }
                     if (at >= 0) { rows.removeAt(at); floor = minOf(at, rows.size) }
                 }
             } else if (!line.pending && !line.failed && line.text.isNotBlank()) {
-                // Parts the history has by id are done; the others, and a line with no ids, are matched by text.
+                // Parts the history has by id are done; the others are matched by text to rows without an id, and a line
+                // with no ids by text to any row.
+                val hasIds = line.parts.isNotEmpty()
                 val left = ArrayList<String>()
                 var byId = 0
                 for ((id, text) in line.parts) {
                     if (rows.removeAll { !it.mine && it.id == id }) byId++ else left.add(text.trim())
                 }
-                if (line.parts.isNotEmpty() && left.isEmpty()) continue
+                if (hasIds && left.isEmpty()) continue
                 val whole = line.text.trim()
                 val window = { maxOf(floor, rows.size - 6) }
                 fun removeOne(part: String): Boolean {
-                    val at = rows.indexOfLast { !it.mine && it.text.trim() == part }
+                    val at = rows.indexOfLast { !it.mine && (!hasIds || it.id == null) && it.text.trim() == part }
                     if (at < 0 || at < window()) return false
                     rows.removeAt(at); return true
                 }
                 if (byId == 0 && removeOne(whole)) continue
-                if (line.parts.isEmpty() && removeRun(rows, whole, window())) continue
+                if (!hasIds && removeRun(rows, whole, window())) continue
                 val pieces = if (line.parts.isNotEmpty()) left else whole.split("\n\n").map { it.trim() }
                 for (part in pieces) if (part.isNotEmpty()) removeOne(part)
             }
         }
     }
 
-    /** A turn of several messages shown as one line (joined by a blank line): the run of rows that make that text. */
+    /**
+     * A turn of several messages shown as one line (joined by a blank line) that carries no ids: the newest run of rows
+     * that make that text, as [dropCovered] takes the newest row.
+     */
     private fun removeRun(rows: MutableList<ChatLine>, whole: String, from: Int): Boolean {
-        for (i in maxOf(from, 0) until rows.size) {
+        for (i in rows.size - 1 downTo maxOf(from, 0)) {
             var joined = ""
             for (j in i until rows.size) {
                 if (rows[j].mine) break
@@ -90,14 +102,15 @@ object HistoryMerge {
     }
 
     /**
-     * The history line a live message is, if there is one: by id when a row has it, else (rows without an id) by exact
-     * text. [consumed] rows are taken by an earlier message, except that an id match is always the same message.
+     * The history line a live message is, if there is one: by id when a row has it, else by exact text among the rows
+     * without an id (a live message always has one, so a row with another id is another message). [consumed] rows are
+     * taken by an earlier message, except that an id match is always the same message.
      */
     fun matchReply(rows: List<ChatLine>, consumed: Set<ChatLine>, id: String, text: String): ChatLine? =
         rows.firstOrNull { !it.mine && it.id == id }
-            ?: rows.firstOrNull { !it.mine && it !in consumed && it.text.trim() == text.trim() }
+            ?: rows.firstOrNull { !it.mine && it.id == null && it !in consumed && it.text.trim() == text.trim() }
 
-    /** A user message from elsewhere that the history already shows (it has no id of its own live). */
+    /** A user message from elsewhere that the history already shows: it has no id live, so any row may match by text. */
     fun matchUser(rows: List<ChatLine>, consumed: Set<ChatLine>, text: String): ChatLine? =
         rows.firstOrNull { it.mine && it !in consumed && it.text.trim() == text.trim() }
 }

@@ -186,9 +186,10 @@ class ParityDeviceTest {
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
-            // The shape upstream's send_and_wait gives: the acknowledgement is under "response".
+            // The shape upstream's send_and_wait gives: the acknowledgement is under "response", Muse's id under its "result".
             return org.json.JSONObject().put("ok", true).put("status", 200)
-                .put("response", org.json.JSONObject().put("message_id", "mine-1")).put("reply", reply).put("partial", partial)
+                .put("response", org.json.JSONObject().put("result", org.json.JSONObject().put("message_id", "mine-1")))
+                .put("reply", reply).put("partial", partial)
         }
         override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
@@ -315,7 +316,7 @@ class ParityDeviceTest {
                 eventually { fake.log.contains("sent") }
                 // The page hands over the whole send result; its acknowledgement is what live_chat reads.
                 val handed = org.json.JSONObject(fake.sentJson.single()!!)
-                assertEquals("mine-1", handed.getJSONObject("response").getString("message_id"))
+                assertEquals("mine-1", handed.getJSONObject("response").getJSONObject("result").getString("message_id"))
                 // A late event for the same message must not add a second line.
                 fake.push { onReply("r-stream-1", "stub reply", true) }
                 Thread.sleep(300)
@@ -1457,14 +1458,18 @@ class ParityDeviceTest {
     /** History answers wait for the test to let them go; the rows come from the call's own list. */
     private class SlowHistory(private val calls: List<Pair<List<Pair<String, String>>, java.util.concurrent.CountDownLatch?>>,
                             val reply: String = "stub reply", val sendGate: java.util.concurrent.CountDownLatch? = null,
-                            val ids: Map<String, String> = emptyMap()) : ChatSender {
+                            val ids: Map<String, String> = emptyMap(), val ack: String? = null) : ChatSender {
         val calledCount = java.util.concurrent.atomic.AtomicInteger()
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sent.add(text); sendGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
-            return org.json.JSONObject().put("ok", true).put("reply", reply).put("partial", false)
+            return result()
         }
-        override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
+        /** With [ack], upstream's acknowledgement: {"response": {"result": {"message_id": ack}}}. */
+        private fun result() = org.json.JSONObject().put("ok", true).put("reply", reply).put("partial", false).apply {
+            ack?.let { put("response", org.json.JSONObject().put("result", org.json.JSONObject().put("message_id", it))) }
+        }
+        override fun sendVoice(wav: ByteArray, waitS: Int) = result()
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
         override fun history(limit: Int): org.json.JSONObject {
             val (rows, gate) = calls[minOf(calledCount.getAndIncrement(), calls.size - 1)]
@@ -1686,6 +1691,51 @@ class ParityDeviceTest {
             fake.push { onReply("m2", "other wording, finished, and more", true) }
             eventually { shownLines() == listOf("q", "other wording, finished, and more") }
         }
+    }
+
+    @Test fun aSentMessageIsMatchedByTheAcknowledgementUpstreamGives() {
+        // A voice note's line has no text of its own: only the id the Muse acknowledged it with
+        // (response.result.message_id) finds its row in a history requested before the note and answered after it.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val rows = listOf("assistant" to "older", "user" to "what the recording said", "assistant" to "stub reply")
+        val sender = SlowHistory(listOf(rows to gate), ids = mapOf("older" to "m5", "what the recording said" to "m7", "stub reply" to "m8"), ack = "m7")
+        withChatHistory(sender) { _, _ ->
+            instrumentation.runOnMainSync { ChatModel.sendVoice(ByteArray(64), 3) }
+            eventually { !ChatModel.busy && shownLines().contains("stub reply") }
+            gate.countDown()
+            eventually { shownLines().contains("older") }
+            Thread.sleep(300)
+            assertEquals(listOf("older", context.getString(R.string.chat_voice_line, 3), "stub reply"), shownLines())
+        }
+    }
+
+    @Test fun aMessageTheFinalLineAlreadyShowsIsMatchedByItsId() {
+        // m1 streams onto the pending line; the result joins m1 and m2; m2's own event comes just after, and the final line
+        // already shows it. A history requested before the send holds both rows by id: neither shows again.
+        val gate = java.util.concurrent.CountDownLatch(1); val sendGate = java.util.concurrent.CountDownLatch(1)
+        val rows = listOf("user" to "older", "assistant" to "older answer", "user" to "[gadget test] q", "assistant" to "A1", "assistant" to "B")
+        val sender = SlowHistory(listOf(rows to gate), reply = "A1\n\nB", sendGate = sendGate,
+            ids = mapOf("older" to "u0", "older answer" to "a0", "[gadget test] q" to "u1", "A1" to "m1", "B" to "m2"))
+        try {
+            withChatHistory(sender) { activity, fake ->
+                instrumentation.runOnMainSync {
+                    findEdit(activity.window.decorView)!!.setText("[gadget test] q")
+                    activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { sender.sent.size == 1 }
+                fake.push { onReply("m1", "A1", true) }
+                eventually { shownLines() == listOf("[gadget test] q", "A1") }
+                sendGate.countDown()
+                eventually { !ChatModel.busy && shownLines() == listOf("[gadget test] q", "A1\n\nB") }
+                fake.push { onReply("m2", "B", true) }
+                Thread.sleep(300)
+                assertEquals(listOf("[gadget test] q", "A1\n\nB"), shownLines())
+                gate.countDown()
+                eventually { shownLines().contains("older") }
+                Thread.sleep(300)
+                assertEquals(listOf("older", "older answer", "[gadget test] q", "A1\n\nB"), shownLines())
+            }
+        } finally { sendGate.countDown() }
     }
 
     /** Answers every send, voice note and upload with the same failure. */

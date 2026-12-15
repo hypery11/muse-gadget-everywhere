@@ -129,8 +129,8 @@ object ChatModel {
 
     private fun answered(waiting: Line, mine: Line, result: JSONObject) {
         busy = false
-        // The id the Muse gave the sent message: the history row for it is matched by this.
-        mine.ackId = result.optJSONObject("response")?.optString("message_id")?.ifEmpty { null }
+        // The ids the Muse gave the sent message: the history row for it is matched by these.
+        mine.acks = ChatClient.acknowledgedIds(result)
         waiting.pending = false
         if (waitingLine === waiting) waitingLine = null
         val streamed = bound.containsValue(waiting)
@@ -234,7 +234,8 @@ object ChatModel {
             val seen = HistoryMerge.matchReply(fromHistory, consumed, id, text)
             if (seen != null) { attachToHistory(seen, id, text); return }
         }
-        if (final != null && final.text.contains(text.trim())) bound[id] = final
+        // The final line already shows it: record its id there (the line is sealed, its text stays), so a history row with it is that line.
+        if (final != null && final.text.contains(text.trim())) { bound[id] = final; final.parts[id] = text }
         else { bound[id] = Line(false, text).also { it.parts[id] = text; lines.add(it) } }
         refresh()
     }
