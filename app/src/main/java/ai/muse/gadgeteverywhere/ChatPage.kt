@@ -29,6 +29,8 @@ object ChatModel {
         var raw = ""
         /** Made from a history answer; a later history answer replaces it, it is never "newer" than a request. */
         var historic = false
+        /** The message id of a history row, when the Muse gave one; live messages are matched to it by this first. */
+        var id: String? = null
     }
     private var seqCounter = 0L
 
@@ -95,7 +97,7 @@ object ChatModel {
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 val fetched = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-                    .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text; l.historic = true } }.toMutableList()
+                    .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text; l.historic = true; l.id = it.optString("id").ifEmpty { null } } }.toMutableList()
                 val newer = lines.filter { !it.historic && it.seq > asked }
                 dropCovered(fetched, newer)
                 val kept = HashSet<Line>(newer)
@@ -110,26 +112,29 @@ object ChatModel {
     }
 
     /**
-     * Removes the history rows that the newer lines already show: the sent text, and each reply message, by exact text and
-     * at most one row per message. Rows after a still-pending send's own row are that turn's reply, which is on its way
-     * to the pending line, so they go too (they must not show above the question).
+     * Removes the history rows that the newer lines already show. A reply message is matched by its id when the history
+     * row has one, else by exact text; at most one row per message. A sent line matches the LAST user row only (an older
+     * identical question is a different message); while its send is pending, the assistant rows after that row are the
+     * turn's reply, on its way to the pending line, so they go too (they must not show above the question).
      */
     private fun dropCovered(rows: MutableList<Line>, newer: List<Line>) {
         var floor = 0
         for ((n, line) in newer.withIndex()) {
             if (line.mine) {
                 if (line.raw.isBlank()) continue
-                val at = rows.indexOfLast { it.mine && it.text.trim() == line.raw.trim() }
-                if (at < 0) continue
+                val at = rows.indexOfLast { it.mine }
+                if (at < 0 || rows[at].text.trim() != line.raw.trim()) continue
                 if (newer.getOrNull(n + 1)?.pending == true) rows.subList(at, rows.size).clear() else rows.removeAt(at)
                 floor = minOf(at, rows.size)
             } else if (!line.pending && !line.failed && line.text.isNotBlank()) {
+                // Parts the history has by id are done; the rest are matched by text.
+                val left = line.parts.filter { (id, _) -> !rows.removeAll { !it.mine && it.id == id } }.values.map { it.trim() }
                 val whole = line.text.trim()
-                val parts = if (line.parts.isNotEmpty()) line.parts.values.map { it.trim() } else whole.split("\n\n").map { it.trim() }
-                for (part in listOf(whole) + parts) {
+                val pieces = if (line.parts.isEmpty()) listOf(whole) + whole.split("\n\n").map { it.trim() } else left
+                for (part in pieces) {
                     if (part.isEmpty()) continue
-                    val at = rows.indexOfLast { !it.mine && it.text.trim() == part }
-                    if (at >= maxOf(floor, rows.size - 6) && at >= 0) { rows.removeAt(at); if (part == whole) break }
+                    val at = rows.indexOfLast { !it.mine && it.id == null && it.text.trim() == part }
+                    if (at >= maxOf(floor, rows.size - 6) && at >= 0) { rows.removeAt(at); if (line.parts.isEmpty() && part == whole) break }
                 }
             }
         }
@@ -232,6 +237,11 @@ object ChatModel {
         val existing = bound[id]
         val waiting = waitingLine
         val final = lastFinal
+        if (existing == null && !(waiting != null && waiting.pending)) {
+            // The same message the history already shows, by id: that line is the message, whatever the wording.
+            val seen = fromHistory.firstOrNull { !it.mine && it.id == id }
+            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; return }
+        }
         val inGrace = final != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS
         if (existing == null && !(waiting != null && waiting.pending) && (inGrace || inHistoryGrace() || held.containsKey(id))) {
             if (!held.containsKey(id)) { heldSince[id] = android.os.SystemClock.elapsedRealtime(); main.postDelayed({ releaseHeld(id) }, GRACE_MS) }
@@ -258,7 +268,8 @@ object ChatModel {
         // A history answer that came after (or just before) this reply already shows it: that line is the message.
         if (fromHistory.isNotEmpty() && (inHistoryGrace() || historyAt >= since)) {
             val t = text.trim()
-            val seen = fromHistory.firstOrNull { !it.mine && it !in consumed && it.text.trim() == t }
+            val seen = fromHistory.firstOrNull { !it.mine && it.id == id }
+                ?: fromHistory.firstOrNull { !it.mine && it.id == null && it !in consumed && it.text.trim() == t }
             if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; refresh(); return }
         }
         if (final != null && final.text.contains(text.trim())) bound[id] = final

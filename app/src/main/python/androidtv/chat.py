@@ -162,7 +162,7 @@ def _history_rows(response) -> list:
 
 
 def parse_history(response) -> list[dict]:
-    """Rows to ``{"role", "text"}``; rows this does not understand are skipped.
+    """Rows to ``{"role", "text"}`` (plus ``"id"`` when the row has a non-empty string message_id); rows this does not understand are skipped.
 
     Documented shape (esp32 muse_apps_chat.c): ``{"ok": true, "result":
     {"chat_events": [{"role", "display_text", "event_name", "message_id"}]}}``;
@@ -185,7 +185,12 @@ def parse_history(response) -> list[dict]:
                      if isinstance(payload.get(key), str) and payload[key].strip()), None)
         if text is None:
             continue
-        messages.append({"role": role, "text": text})
+        message = {"role": role, "text": text}
+        message_id = next((v for v in (payload.get("message_id"), row.get("message_id"))
+                           if isinstance(v, str) and v), None)
+        if message_id is not None:
+            message["id"] = message_id   # lets the app match a row with the same message from the live stream
+        messages.append(message)
     return messages
 
 

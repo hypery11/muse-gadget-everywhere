@@ -1456,7 +1456,8 @@ class ParityDeviceTest {
 
     /** History answers wait for the test to let them go; the rows come from the call's own list. */
     private class SlowHistory(private val calls: List<Pair<List<Pair<String, String>>, java.util.concurrent.CountDownLatch?>>,
-                            val reply: String = "stub reply", val sendGate: java.util.concurrent.CountDownLatch? = null) : ChatSender {
+                            val reply: String = "stub reply", val sendGate: java.util.concurrent.CountDownLatch? = null,
+                            val ids: Map<String, String> = emptyMap()) : ChatSender {
         val calledCount = java.util.concurrent.atomic.AtomicInteger()
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
@@ -1469,7 +1470,7 @@ class ParityDeviceTest {
             val (rows, gate) = calls[minOf(calledCount.getAndIncrement(), calls.size - 1)]
             gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             return org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray(rows.map { (role, text) ->
-                org.json.JSONObject().put("role", role).put("text", text) }))
+                org.json.JSONObject().put("role", role).put("text", text).apply { ids[text]?.let { put("id", it) } } }))
         }
     }
 
@@ -1611,6 +1612,77 @@ class ParityDeviceTest {
             Thread.sleep(500)
             assertEquals(0, countOf(activity, "stale"))
             assertEquals(1, countOf(activity, "fresh"))
+        }
+    }
+
+    private fun shownLines() = ChatModel.lines.map { it.text }
+
+    @Test fun aPendingSendDoesNotMatchAnOlderIdenticalQuestion() {
+        val gate = java.util.concurrent.CountDownLatch(1); val sendGate = java.util.concurrent.CountDownLatch(1)
+        val rows = listOf("user" to "lights on", "assistant" to "A", "user" to "other", "assistant" to "A2")
+        try {
+            withChatHistory(SlowHistory(listOf(rows to gate), sendGate = sendGate)) { activity, _ ->
+                instrumentation.runOnMainSync {
+                    findEdit(activity.window.decorView)!!.setText("lights on")
+                    activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { ChatModel.busy }
+                gate.countDown()
+                eventually { shownLines().contains("A2") }
+                Thread.sleep(300)
+                assertEquals(listOf("lights on", "A", "other", "A2", "lights on", "Muse is answering…"), shownLines())
+            }
+        } finally { sendGate.countDown() }
+    }
+
+    @Test fun aLiveReplyCoversOneHistoryRowNotAll() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val rows = listOf("user" to "a", "assistant" to "Done.", "user" to "b", "assistant" to "Done.")
+        withChatHistory(SlowHistory(listOf(rows to gate))) { activity, fake ->
+            fake.push { onReply("r-live", "Done.", true) }
+            eventually { countOf(activity, "Done.") == 1 }
+            gate.countDown()
+            eventually { countOf(activity, "You: a") == 1 }
+            Thread.sleep(300)
+            assertEquals("one history row is the live one, the other stays; the live line is not doubled", 2, shownLines().count { it == "Done." })
+            assertEquals(listOf("a", "Done.", "b", "Done."), shownLines())
+        }
+    }
+
+    @Test fun aHeldReplyIsNotAddedWhenTheTimerReleasesItAfterHistoryShowedIt() {
+        val rows = listOf("user" to "[gadget test] go", "assistant" to "stub reply", "assistant" to "late message")
+        withChatHistory(SlowHistory(listOf(emptyList<Pair<String, String>>() to null, rows to null))) { activity, fake ->
+            instrumentation.runOnMainSync {
+                findEdit(activity.window.decorView)!!.setText("[gadget test] go")
+                activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+            }
+            eventually { countOf(activity, "stub reply") == 1 }
+            fake.push { onReply("r-late", "late message", false) }   // held: just after a send's result, and never finished
+            instrumentation.runOnMainSync { ChatModel.loadHistory() }
+            eventually { countOf(activity, "late message") == 1 }
+            Thread.sleep(6500)   // the 5 s release timer has fired
+            assertEquals(1, shownLines().count { it == "late message" })
+        }
+    }
+
+    @Test fun historyRowsAndLiveLinesAreMatchedByIdWhenBothHaveOne() {
+        // A live line is there before the history lands; the row with its id is left out, whatever its wording.
+        var gate = java.util.concurrent.CountDownLatch(1)
+        withChatHistory(SlowHistory(listOf(listOf("user" to "q", "assistant" to "stored wording") to gate), ids = mapOf("stored wording" to "m1"))) { activity, fake ->
+            fake.push { onReply("m1", "live wording", true) }
+            eventually { countOf(activity, "live wording") == 1 }
+            gate.countDown()
+            eventually { countOf(activity, "You: q") == 1 }
+            Thread.sleep(300)
+            assertEquals(listOf("q", "live wording"), shownLines())
+        }
+        // The history lands first; the live message with the same id is that line, not a new one.
+        withChatHistory(SlowHistory(listOf(listOf("user" to "q", "assistant" to "stored wording") to null), ids = mapOf("stored wording" to "m2"))) { activity, fake ->
+            eventually { countOf(activity, "stored wording") == 1 }
+            fake.push { onReply("m2", "other wording", false) }
+            fake.push { onReply("m2", "other wording, finished", true) }
+            Thread.sleep(500)
+            assertEquals(listOf("q", "stored wording"), shownLines())
         }
     }
 

@@ -206,7 +206,21 @@ def test_history_parses_the_documented_upstream_reply(monkeypatch):
     ]}}
     patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
     assert chat.history() == {"ok": True, "messages": [
-        {"role": "user", "text": "hello"}, {"role": "assistant", "text": "hi there"}]}
+        {"role": "user", "text": "hello", "id": "m1"}, {"role": "assistant", "text": "hi there", "id": "m4"}]}
+
+
+def test_history_id_is_carried_only_when_it_is_a_non_empty_string(monkeypatch):
+    reply = {"messages": [
+        {"role": "user", "text": "a", "message_id": ""},
+        {"role": "user", "text": "b", "message_id": 7},
+        {"role": "user", "text": "c", "message_id": None},
+        {"role": "user", "text": "d", "message_id": "m9"},
+        {"role": "assistant", "payload": {"display_text": "e", "message_id": "m10"}},
+    ]}
+    patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
+    assert chat.history() == {"ok": True, "messages": [
+        {"role": "user", "text": "a"}, {"role": "user", "text": "b"}, {"role": "user", "text": "c"},
+        {"role": "user", "text": "d", "id": "m9"}, {"role": "assistant", "text": "e", "id": "m10"}]}
 
 
 def _captured_row(role, text, seq, content=None, ready=True):
@@ -242,9 +256,9 @@ def test_history_parses_the_shape_a_real_muse_returned(monkeypatch):
                                     ]}}
     patch_session(monkeypatch, FakeSession({"ok": True, "status": 200, "response": reply}))
     assert chat.history() == {"ok": True, "messages": [
-        {"role": "user", "text": "first question"},
-        {"role": "assistant", "text": "raw answer"},
-        {"role": "assistant", "text": "shown answer"}]}
+        {"role": "user", "text": "first question", "id": "m1"},
+        {"role": "assistant", "text": "raw answer", "id": "m2"},
+        {"role": "assistant", "text": "shown answer", "id": "m3"}]}
 
 
 # --- voice notes ---
