@@ -18,6 +18,9 @@ class VoiceNoteRecorder(
     /** Called on the recording thread when the length limit is reached; the recording is still to be stopped. */
     @Volatile var onLimit: (() -> Unit)? = null
 
+    /** Called on the recording thread when the capture ended by itself (the microphone died or the file failed). */
+    @Volatile var onEnded: (() -> Unit)? = null
+
     private val lock = Any()
     private var file: File? = null
     private var thread: Thread? = null
@@ -35,10 +38,15 @@ class VoiceNoteRecorder(
 
     fun start(): Boolean = synchronized(lock) {
         if (thread != null) return false
-        val target = File.createTempFile("voice-note", ".pcm", context.cacheDir)
-        val out = try { FileOutputStream(target) } catch (_: Exception) { target.delete(); return false }
+        if (active.get() == 0) sweep(context)   // raw audio left by a process that died mid-recording
+        var target: File? = null
+        val out = try {
+            val made = File.createTempFile("voice-note", ".pcm", context.cacheDir)
+            target = made
+            FileOutputStream(made)
+        } catch (_: Exception) { target?.delete(); return false }
         if (!capture.start()) { out.close(); target.delete(); return false }
-        file = target; bytes = 0; lastLevel = 0f; running = true
+        file = target; bytes = 0; lastLevel = 0f; running = true; active.incrementAndGet()
         thread = Thread({ pump(out) }, "voice-note").also { it.start() }
         true
     }
@@ -46,10 +54,11 @@ class VoiceNoteRecorder(
     private fun pump(out: FileOutputStream) {
         val frame = ShortArray(RATE / 10)
         val buf = ByteArray(frame.size * 2)
+        var failed = false
         try {
             while (running) {
                 val n = capture.read(frame)
-                if (n < 0) break
+                if (n < 0) { failed = true; break }
                 val room = (MAX_BYTES - bytes) / 2
                 val take = minOf(n, room)
                 var sum = 0.0
@@ -66,8 +75,15 @@ class VoiceNoteRecorder(
                 if (bytes >= MAX_BYTES) { onLimit?.invoke(); break }
             }
         } catch (_: Exception) {
+            failed = true
         } finally {
             try { out.close() } catch (_: Exception) {}
+            if (failed) {
+                // Nothing more will come: release the microphone now rather than when the user next acts.
+                running = false
+                capture.stop()
+                onEnded?.invoke()
+            }
         }
     }
 
@@ -85,13 +101,25 @@ class VoiceNoteRecorder(
     private fun end(): File? {
         val t: Thread?
         val target: File?
-        synchronized(lock) { t = thread; target = file; thread = null; file = null; running = false }
+        synchronized(lock) {
+            t = thread; target = file
+            if (t != null) active.decrementAndGet()
+            thread = null; file = null; running = false
+        }
         if (t != null && t !== Thread.currentThread()) t.join(2000)
         capture.stop()
         return target
     }
 
     companion object {
+        private val active = java.util.concurrent.atomic.AtomicInteger()
+
+        /** Deletes every voice-note temp file in the cache dir; run at app start and before a recording. */
+        fun sweep(context: Context) {
+            context.cacheDir.listFiles { f -> f.name.startsWith("voice-note") && (f.name.endsWith(".pcm") || f.name.endsWith(".wav")) }
+                ?.forEach { it.delete() }
+        }
+
         const val RATE = 16000
         const val MAX_MS = 60_000L
         private const val BYTES_PER_MS = RATE * 2 / 1000

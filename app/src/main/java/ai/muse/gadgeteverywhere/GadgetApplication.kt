@@ -16,6 +16,7 @@ class GadgetApplication : Application(), Application.ActivityLifecycleCallbacks 
         super.onCreate()
         app = this
         registerActivityLifecycleCallbacks(this)
+        VoiceNoteRecorder.sweep(this)
     }
     override fun onActivityResumed(activity: Activity) { visibleActivity = WeakReference(activity) }
     override fun onActivityPaused(activity: Activity) {

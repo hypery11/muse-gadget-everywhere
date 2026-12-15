@@ -197,6 +197,8 @@ class ChatPage(private val activity: Activity) {
         val buttons = fixedButtons.toMutableList()
         val mic = shownMic == true
         recordButton = null; timeLabel = null
+        val recording = mic && recorder != null
+        fixedButtons.forEach { it.isEnabled = !recording && (it !== sendButton || !model.busy) }   // no second request while recording
         if (mic && recorder != null) {
             // While recording only the recording controls are added: a call or dictation would fight for the microphone.
             buttons.add(Ui.primaryButton(activity, activity.getString(R.string.chat_voice_stop)).apply { tag = "chat_voice_stop"; setOnClickListener { finishRecording(send = true) } })
@@ -238,7 +240,7 @@ class ChatPage(private val activity: Activity) {
                 setPadding(0, activity.dp(6), 0, activity.dp(6))
             })
         }
-        sendButton?.isEnabled = !model.busy
+        sendButton?.isEnabled = !model.busy && recorder == null
         recordButton?.isEnabled = !model.busy
         updateImageLabel()
     }
@@ -249,6 +251,11 @@ class ChatPage(private val activity: Activity) {
         if (!micGrantedNow()) { requestMic(activity); return }
         val r = recorderFactory(activity)
         r.onLimit = { activity.runOnUiThread { if (recorder === r) finishRecording(send = true) } }
+        r.onEnded = { activity.runOnUiThread { if (recorder === r) {
+            val kept = r.elapsedMs > 0
+            finishRecording(send = kept)
+            showImageNote(activity.getString(R.string.chat_voice_mic_stopped))
+        } } }
         if (!r.start()) { showImageNote(activity.getString(R.string.chat_voice_mic_failed)); return }
         recorder = r
         renderActions()
@@ -270,6 +277,7 @@ class ChatPage(private val activity: Activity) {
         recordButton?.requestFocus()
         if (!send) return
         if (wav == null) { showImageNote(activity.getString(R.string.chat_voice_empty)); return }
+        if (model.busy) { showImageNote(activity.getString(R.string.chat_voice_busy)); return }
         model.sendVoice(wav, seconds)
         render()
         if (recordButton?.isEnabled != true) container?.requestFocus()   // the record button waits for the reply
@@ -286,7 +294,7 @@ class ChatPage(private val activity: Activity) {
     private fun note(text: String) = Ui.bodyText(activity, 14f).apply { this.text = text; setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, 0, 0, activity.dp(8)) }
 
     private fun submit() {
-        if (model.busy) return
+        if (model.busy || recorder != null) return
         snapshot()
         val text = model.draft.trim()
         val photo = model.image

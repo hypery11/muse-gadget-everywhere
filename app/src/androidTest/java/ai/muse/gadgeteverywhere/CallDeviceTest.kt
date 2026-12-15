@@ -448,6 +448,82 @@ class CallDeviceTest {
         assertNull("a second stop has nothing", recorder.stop())
     }
 
+    @Test fun staleVoiceNoteFilesAreSweptAtStartAndAtAppStart() {
+        voiceNoteFiles().forEach { it.delete() }
+        val stale = File(context.cacheDir, "voice-note123.pcm").also { it.writeBytes(ByteArray(64)) }
+        val staleWav = File(context.cacheDir, "voice-note9.wav").also { it.writeBytes(ByteArray(64)) }
+        val keep = File(context.cacheDir, "other.pcm").also { it.writeBytes(ByteArray(8)) }
+        try {
+            VoiceNoteRecorder.sweep(context)   // what GadgetApplication.onCreate runs
+            assertFalse(stale.exists()); assertFalse(staleWav.exists()); assertTrue(keep.exists())
+            stale.writeBytes(ByteArray(64))
+            val recorder = VoiceNoteRecorder(context, WavCapture(tone16k(2), 16000))
+            assertTrue(recorder.start())
+            assertFalse("a start sweeps the stale file", stale.exists())
+            assertEquals(1, voiceNoteFiles().size)
+            recorder.cancel()
+            assertTrue(voiceNoteFiles().isEmpty())
+        } finally { keep.delete(); stale.delete(); staleWav.delete() }
+    }
+
+    @Test fun aDeadMicrophoneEndsTheRecordingAndReleasesIt() {
+        val ended = CountDownLatch(1)
+        val stopped = AtomicInteger()
+        val dead = object : CaptureSource {
+            override val sampleRate = 16000
+            override fun start() = true
+            override fun read(into: ShortArray): Int { Thread.sleep(20); return -6 }
+            override fun stop() { stopped.incrementAndGet() }
+        }
+        val recorder = VoiceNoteRecorder(context, dead)
+        recorder.onEnded = { ended.countDown() }
+        assertTrue(recorder.start())
+        assertTrue(ended.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse(recorder.recording); assertEquals(0f, recorder.level(), 0f)
+        assertTrue("the microphone was released", stopped.get() >= 1)
+        assertNull(recorder.stop())
+        assertTrue(voiceNoteFiles().isEmpty())
+    }
+
+    @Test fun aDeadMicrophoneEndsTheRecordingOnThePage() {
+        Hardware.micOverride = true
+        ChatPage.recorderFactory = { VoiceNoteRecorder(it, object : CaptureSource {
+            override val sampleRate = 16000
+            override fun start() = true
+            override fun read(into: ShortArray): Int { Thread.sleep(20); return -6 }
+            override fun stop() {}
+        }) }
+        val sender = VoiceSender(); val old = ChatClient.sender
+        ChatClient.sender = sender; ChatModel.reset()
+        try {
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_stop") == null && tagged(current(), "chat_voice") != null }
+                assertTrue(onMain { current().window.decorView.findViewWithTag<View>("chat_send")!!.isEnabled })
+                assertTrue(sender.wavs.isEmpty())   // nothing was captured, so nothing is sent
+                assertTrue(voiceNoteFiles().isEmpty())
+            }
+        } finally { ChatClient.sender = old }
+    }
+
+    @Test fun sendAndAttachAreDisabledWhileRecording() {
+        Hardware.micOverride = true; useWavMic()
+        val sender = VoiceSender(); val old = ChatClient.sender
+        ChatClient.sender = sender; ChatModel.reset()
+        try {
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                click(current(), "chat_voice")
+                eventually { tagged(current(), "chat_voice_stop") != null }
+                for (tag in listOf("chat_send", "chat_attach", "chat_last_photo")) assertFalse(tag, onMain { current().window.decorView.findViewWithTag<View>(tag)!!.isEnabled })
+                click(current(), "chat_voice_cancel")
+                eventually { tagged(current(), "chat_voice") != null }
+                for (tag in listOf("chat_send", "chat_attach", "chat_last_photo")) assertTrue(tag, onMain { current().window.decorView.findViewWithTag<View>(tag)!!.isEnabled })
+            }
+        } finally { ChatClient.sender = old }
+    }
+
     @Test fun voiceNoteCapIsUnderTwoMiB() {
         assertEquals(1_920_044, 44 + (VoiceNoteRecorder.MAX_MS * 32).toInt())
         assertTrue(1_920_044 < 2 * 1024 * 1024)

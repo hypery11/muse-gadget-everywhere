@@ -303,6 +303,8 @@
     <string name="chat_voice_cancel">Cancel</string>
     <string name="chat_voice_recording">Recording… %1$d s</string>
     <string name="chat_voice_line">(voice note, %1$d s)</string>
+    <string name="chat_voice_mic_stopped">The microphone stopped.</string>
+    <string name="chat_voice_busy">Wait for Muse\'s reply, then record again.</string>
     <string name="chat_voice_empty">Nothing was recorded.</string>
     <string name="chat_voice_permission">Voice notes need microphone permission.</string>
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
