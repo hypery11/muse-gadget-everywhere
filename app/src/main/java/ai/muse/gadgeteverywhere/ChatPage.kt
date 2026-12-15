@@ -89,6 +89,13 @@ class ChatPage(private val activity: Activity) {
     private var field: EditText? = null
     private var imageLabel: TextView? = null
     private var sendButton: Button? = null
+    private var actionHost: LinearLayout? = null
+    private var fixedButtons: List<Button> = emptyList()
+    private var audio: android.media.AudioManager? = null
+    private val deviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = renderActions()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) = renderActions()
+    }
 
     companion object {
         const val PICK_IMAGE = 41
@@ -101,6 +108,8 @@ class ChatPage(private val activity: Activity) {
     /** Drop the views: another page is shown, or the activity is going away. */
     fun detach() {
         snapshot()
+        audio?.unregisterAudioDeviceCallback(deviceCallback); audio = null
+        actionHost = null
         container = null; field = null; imageLabel = null; sendButton = null
         if (model.page === this) model.page = null
     }
@@ -125,26 +134,47 @@ class ChatPage(private val activity: Activity) {
         sendButton = send
         val attach = Ui.secondaryButton(activity, activity.getString(R.string.chat_attach)).apply { tag = "chat_attach"; setOnClickListener { pickImage() } }
         val last = Ui.secondaryButton(activity, activity.getString(R.string.chat_last_photo)).apply { tag = "chat_last_photo"; setOnClickListener { useLastCameraPhoto() } }
-        val buttons = mutableListOf<Button>(send, attach, last)
+        val host = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        actionHost = host
+        fixedButtons = listOf(send, attach, last)
+        content.addView(host)
+        imageLabel = Ui.bodyText(activity, 14f).apply { setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, activity.dp(8), 0, 0) }
+        content.addView(imageLabel)
+        updateImageLabel()
+        renderActions()
+        // The call and dictate buttons follow the microphone: plugging a headset in or out rebuilds the row.
+        (activity.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager)?.let {
+            it.registerAudioDeviceCallback(deviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
+            audio = it
+        }
+        model.page = this
+        render()
+        ChatModel.loadHistory()
+    }
+
+    /** The button row and, without a microphone, the one-line explanation. D-pad order: text box, Send, Attach, the rest, the list. */
+    private fun renderActions() {
+        val host = actionHost ?: return
+        val input = field ?: return
+        val list = container ?: return
+        val hadFocus = host.findFocus()?.tag
+        host.removeAllViews()
+        val buttons = fixedButtons.toMutableList()
         val mic = Hardware.micAvailable(activity)
         if (mic) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_call)).apply { tag = "chat_call"; setOnClickListener { activity.startActivity(Intent(activity, CallActivity::class.java)) } })
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_dictate)).apply { tag = "chat_dictate"; setOnClickListener { dictate() } })
         }
-        content.addView(Ui.actions(activity, *buttons.toTypedArray()))
-        if (!mic) content.addView(note(activity.getString(R.string.chat_call_needs_mic)).apply { tag = "chat_call_note"; setPadding(0, activity.dp(8), 0, 0) })
-        imageLabel = Ui.bodyText(activity, 14f).apply { setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, activity.dp(8), 0, 0) }
-        content.addView(imageLabel)
-        updateImageLabel()
-        // D-pad order: the text box, Send, Attach, then the rest, ending on the message list.
-        val order = listOf<View>(input) + buttons.take(1) + buttons.drop(1) + list
+        buttons.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        host.addView(Ui.actions(activity, *buttons.toTypedArray()))
+        if (!mic) host.addView(note(activity.getString(R.string.chat_call_needs_mic)).apply { tag = "chat_call_note"; setPadding(0, activity.dp(8), 0, 0) })
+        val order = listOf<View>(input) + buttons + list
         order.forEach { it.id = if (it.id == View.NO_ID) View.generateViewId() else it.id }
         order.forEachIndexed { i, view ->
             if (i + 1 < order.size) { view.nextFocusDownId = order[i + 1].id; view.nextFocusForwardId = order[i + 1].id }
         }
-        model.page = this
-        render()
-        ChatModel.loadHistory()
+        // The button that had focus may be gone (the microphone left); keep focus inside the row.
+        if ((hadFocus == "chat_call" || hadFocus == "chat_dictate") && !mic) fixedButtons.first().requestFocus()
     }
 
     internal fun render() {

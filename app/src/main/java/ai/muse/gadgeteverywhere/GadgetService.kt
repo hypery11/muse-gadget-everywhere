@@ -37,6 +37,24 @@ class GadgetService : Service() {
         }
         fun stop(context: Context) { context.stopService(Intent(context, GadgetService::class.java)) }
         fun connectionChanged(state: String) { instance.get()?.setState(state) }
+        const val ACTION_HANG_UP = "ai.muse.gadgeteverywhere.action.HANG_UP"
+
+        /** Adds the microphone type and the in-call notification while a call runs, and removes them after. */
+        fun microphoneActive(active: Boolean) {
+            Handler(Looper.getMainLooper()).post {
+                instance.get()?.let {
+                    if (it.inCall == active) return@let
+                    it.inCall = active
+                    it.foreground()
+                }
+            }
+        }
+
+        /** Tests only: the foreground type last given to the system, or -1 when the service is not running. */
+        internal fun foregroundTypeForTest(): Int {
+            val service = instance.get() ?: return -1
+            return if (Build.VERSION.SDK_INT >= 29) service.foregroundServiceType else 0
+        }
         fun playbackActive(active: Boolean, source: String = "media") {
             Handler(Looper.getMainLooper()).post {
                 instance.get()?.let {
@@ -49,6 +67,7 @@ class GadgetService : Service() {
     private var bridge: DeviceBridge? = null
     private var state = "starting"
     private val playing = mutableSetOf<String>()
+    private var inCall = false
     @Volatile private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -61,6 +80,10 @@ class GadgetService : Service() {
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (destroyed) return START_NOT_STICKY
+        if (intent?.action == ACTION_HANG_UP) {
+            CallSession.hangUp()
+            return START_STICKY
+        }
         if (bridge == null) {
             setState("stopping")
             Handler(Looper.getMainLooper()).postDelayed({
@@ -117,9 +140,18 @@ class GadgetService : Service() {
         try {
             val note = buildNotification()
             if (Build.VERSION.SDK_INT >= 29) {
-                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
                     if (playing.isEmpty()) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                startForeground(NOTIFICATION_ID, note, type)
+                if (Build.VERSION.SDK_INT >= 30 && inCall) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                try {
+                    startForeground(NOTIFICATION_ID, note, type)
+                } catch (e: RuntimeException) {
+                    // The system refuses the microphone type when the app is not visible or lacks the permission.
+                    // That must not take the service down: carry on without it.
+                    if (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0) throw e
+                    Log.w("GadgetService", "Microphone service type refused: ${e.javaClass.simpleName}")
+                    startForeground(NOTIFICATION_ID, note, type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+                }
             } else startForeground(NOTIFICATION_ID, note)
         } catch (_: RuntimeException) {
             destroyed = true
@@ -141,11 +173,19 @@ class GadgetService : Service() {
             "stopped", "stopping" -> R.string.service_stopped
             else -> R.string.service_connecting
         }
+        if (inCall) {
+            val open = PendingIntent.getActivity(this, 1, Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val hang = PendingIntent.getService(this, 2, Intent(this, GadgetService::class.java).setAction(ACTION_HANG_UP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return builder.setContentTitle(title).setContentText(getString(R.string.notif_in_call)).setContentIntent(open)
+                .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), getString(R.string.call_hang_up), hang).build())
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setOngoing(true).build()
+        }
         val pending = PendingIntent.getActivity(this, 0, Intent(this, ControlActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return builder.setContentTitle(title).setContentText(getString(label)).setContentIntent(pending)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setOngoing(true).build()
     }
     override fun onDestroy() {
+        CallSession.hangUp("service_stopped")
         destroyed = true
         if (state != "error") lastState = "stopped"
         try { if (bridge != null && Python.isStarted()) Python.getInstance().getModule("androidtv.service").callAttr("stop") } catch (_: Exception) { }

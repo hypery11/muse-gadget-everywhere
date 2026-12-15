@@ -136,7 +136,7 @@ class DeviceBridge(context: Context) {
             JSONObject().put("platform", "android").put("sdk", Build.VERSION.SDK_INT)
                 .put("model", Build.MODEL).put("screen", true).put("can_present", canPresent())
                 .put("native_media", true).put("speech", media.speechStatus())
-                .put("microphone", pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE))
+                .put("microphone", Hardware.micAvailable(app))
                 .put("microphone_permission", app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                 .put("speech_recognizer", SpeechRecognizer.isRecognitionAvailable(app))
                 .put("on_device_speech", Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app))
@@ -185,7 +185,7 @@ class DeviceBridge(context: Context) {
         "speech.status" -> media.speechStatus()
         "speech.stop" -> media.stopSpeech()
         "voice.listen" -> {
-            require(app.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) && SpeechRecognizer.isRecognitionAvailable(app)) { "No microphone or speech recognizer on this device" }
+            require(Hardware.micAvailable(app) && SpeechRecognizer.isRecognitionAvailable(app)) { "No microphone or speech recognizer on this device" }
             open(VoiceActivity::class.java)
             JSONObject().put("state", "awaiting_user")
         }

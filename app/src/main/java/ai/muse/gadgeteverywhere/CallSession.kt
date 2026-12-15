@@ -3,6 +3,9 @@ package ai.muse.gadgeteverywhere
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import com.chaquo.python.Python
@@ -69,6 +72,24 @@ object CallSession {
     private var poller: Thread? = null
     private val responses = LinkedHashMap<String, StringBuilder>()
 
+    /** Ends the call when an input goes away and no microphone is left. Registered for the length of a call. */
+    internal val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            val app = synchronized(lock) { if (runActive) appContext else null } ?: return
+            if (!Hardware.micAvailable(app)) hangUp("mic_lost")
+        }
+    }
+    private var watching = false
+
+    private fun watchDevices(app: Context, on: Boolean) {
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        main.post {
+            if (on == watching) return@post
+            watching = on
+            if (on) audio.registerAudioDeviceCallback(deviceCallback, main) else audio.unregisterAudioDeviceCallback(deviceCallback)
+        }
+    }
+
     fun observe(listener: () -> Unit) { observers.add(listener) }
     fun unobserve(listener: () -> Unit) { observers.remove(listener) }
 
@@ -97,6 +118,8 @@ object CallSession {
             state = "connecting"
         }
         changed()
+        watchDevices(app, true)
+        GadgetService.microphoneActive(true)
         Thread({ runCall(app, options, token) }, "muse-call").start()
         return true
     }
@@ -118,6 +141,8 @@ object CallSession {
             state = "ended"
         }
         changed()
+        watchDevices(app, false)
+        GadgetService.microphoneActive(false)
         // close() releases the microphone first; it can take a moment joining the audio threads.
         if (a != null) Thread({ try { a.close() } catch (_: Throwable) { } }, "muse-call-close").start()
     }
@@ -168,6 +193,8 @@ object CallSession {
             poller?.interrupt(); poller = null
         }
         changed()
+        watchDevices(app, false)
+        GadgetService.microphoneActive(false)
     }
 
     private fun messageFor(app: Context, reason: String): String = app.getString(when (reason) {

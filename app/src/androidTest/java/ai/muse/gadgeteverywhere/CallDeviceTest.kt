@@ -623,4 +623,151 @@ class CallDeviceTest {
         assertEquals("error", CallSession.endReason)
         assertEquals("The call failed (IllegalStateException)", CallSession.endMessage)
     }
+
+    private val isTv get() = Hardware.isTv(context)
+
+    private fun pressHome() {
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME")
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
+    }
+
+    /** The real service on the unpaired emulator; stopped afterwards. */
+    private fun withService(block: () -> Unit) {
+        instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
+        instrumentation.runOnMainSync { GadgetService.start(context) }
+        try {
+            eventually(15000) { GadgetService.foregroundTypeForTest() >= 0 }
+            block()
+        } finally {
+            instrumentation.runOnMainSync { GadgetService.stop(context) }
+            eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
+        }
+    }
+
+    private fun dialAndWaitForRun(current: () -> android.app.Activity, engine: FakeEngine) {
+        click(current(), "call_dial")
+        eventually { engine.runs.get() == 1 }
+        engine.emit("""{"type":"state","state":"ready"}""")
+        eventually { CallSession.state == "listening" }
+    }
+
+    @Test fun tvLeavingTheCallScreenHangsUp() {
+        org.junit.Assume.assumeTrue(isTv)
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            val audio = engine.audio!!
+            pressHome()
+            eventually(1000) { CallSession.state == "ended" }
+            assertEquals("left_screen", CallSession.endReason)
+            eventually(1000) { !audio.isActive() }
+        }
+    }
+
+    @Test fun phoneCallKeepsGoingWithAHangUpNotification() {
+        org.junit.Assume.assumeFalse(isTv)
+        val engine = FakeEngine(); useFake(engine)
+        withService {
+            withActivity(CallActivity::class.java) { _, current ->
+                dialAndWaitForRun(current, engine)
+                pressHome()
+                Thread.sleep(1500)
+                assertEquals("listening", CallSession.state)
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                lateinit var hang: android.app.Notification.Action
+                eventually { hang = manager.activeNotifications.flatMap { it.notification.actions?.toList().orEmpty() }
+                    .firstOrNull { it.title?.toString() == "Hang up" } ?: return@eventually false; true }
+                val note = manager.activeNotifications.first { it.notification.actions?.any { a -> a.title?.toString() == "Hang up" } == true }
+                assertEquals("On a call with Muse", note.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+                    ?: note.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+                hang.actionIntent.send()
+                eventually(3000) { CallSession.state == "ended" }
+                assertEquals("hung_up", CallSession.endReason)
+                eventually { manager.activeNotifications.none { it.notification.actions?.any { a -> a.title?.toString() == "Hang up" } == true } }
+            }
+        }
+    }
+
+    @Test fun microphoneServiceTypeOnlyDuringTheCall() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30)
+        val engine = FakeEngine(); useFake(engine)
+        val mic = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        withService {
+            assertEquals(0, GadgetService.foregroundTypeForTest() and mic)
+            withActivity(CallActivity::class.java) { _, current ->
+                dialAndWaitForRun(current, engine)
+                eventually { GadgetService.foregroundTypeForTest() and mic != 0 }
+                click(current(), "call_hangup")
+                eventually { CallSession.state == "ended" }
+                eventually { GadgetService.foregroundTypeForTest() and mic == 0 }
+            }
+        }
+    }
+
+    @Test fun stoppingTheServiceHangsUp() {
+        val engine = FakeEngine(); useFake(engine)
+        withService {
+            withActivity(CallActivity::class.java) { _, current ->
+                dialAndWaitForRun(current, engine)
+                instrumentation.runOnMainSync { GadgetService.stop(context) }
+                eventually(3000) { CallSession.state == "ended" }
+                assertEquals("service_stopped", CallSession.endReason)
+                assertEquals("Call ended because the service stopped", CallSession.endMessage)
+            }
+        }
+    }
+
+    @Test fun unpluggingTheLastMicEndsTheCall() {
+        val engine = FakeEngine(); useFake(engine)
+        Hardware.micOverride = true
+        withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            Hardware.micOverride = false
+            instrumentation.runOnMainSync { CallSession.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
+            eventually(2000) { CallSession.state == "ended" }
+            assertEquals("mic_lost", CallSession.endReason)
+            eventually { textOf(current(), "call_message") == "Microphone disconnected" }
+        }
+    }
+
+    @Test fun anotherInputGoingAwayKeepsTheCallWhileAMicRemains() {
+        val engine = FakeEngine(); useFake(engine)
+        Hardware.micOverride = true
+        withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            instrumentation.runOnMainSync { CallSession.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
+            Thread.sleep(400)
+            assertEquals("listening", CallSession.state)
+        }
+    }
+
+    @Test fun capabilitiesUseTheMicRule() {
+        instrumentation.runOnMainSync { GadgetService.stop(context) }
+        Thread.sleep(500)
+        val bridge = onMain { DeviceBridge(context) }
+        try {
+            for (forced in listOf<Boolean?>(null, true, false)) {
+                Hardware.micOverride = forced
+                val caps = JSONObject(bridge.invoke("device.capabilities", "{}"))
+                val payload = caps.getJSONObject("payload")
+                assertEquals("forced=$forced", Hardware.micAvailable(context), payload.getBoolean("microphone"))
+            }
+            Hardware.micOverride = false
+            val result = JSONObject(bridge.invoke("voice.listen", "{}"))
+            assertFalse(result.toString(), result.optBoolean("ok", true))
+        } finally { onMain { bridge.close() } }
+    }
+
+    @Test fun settingsHasTheFullDuplexSwitch() {
+        val saved = AppSettings.read(context).toString()
+        try {
+            AppSettings.write(context, AppSettings.read(context).put("call_full_duplex", true))
+            withActivity(SettingsActivity::class.java) { _, current ->
+                val toggle = tagged(current(), "call_full_duplex") as android.widget.Switch
+                assertEquals("Full duplex (use headphones)", onMain { toggle.text.toString() })
+                assertTrue(onMain { toggle.isChecked })
+            }
+        } finally { AppSettings.write(context, JSONObject(saved)) }
+    }
 }

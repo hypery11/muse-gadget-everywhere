@@ -63,6 +63,7 @@ class SettingsActivity : Activity() {
                 isChecked = config.optBoolean(key, false)
                 setPadding(0, 18, 0, 18)
             }
+            control.tag = key
             toggles[key] = control
             group.addView(control)
         }
@@ -83,6 +84,8 @@ class SettingsActivity : Activity() {
         section(R.string.settings_privacy, R.string.settings_privacy_help)
         toggle("notify_muse", R.string.notify_muse)
         toggle("developer", R.string.developer_mode)
+        section(R.string.settings_calls, R.string.settings_calls_help)
+        toggle("call_full_duplex", R.string.call_full_duplex)
         section(R.string.settings_automation, R.string.settings_automation_help)
         toggle("automation_api", R.string.automation_api)
         var automationKey = config.optString("automation_key")

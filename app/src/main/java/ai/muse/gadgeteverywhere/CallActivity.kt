@@ -94,6 +94,8 @@ class CallActivity : Activity() {
     }
 
     override fun onStop() {
+        // A TV shows no notification, so a call must not outlive its screen. A rotation is not leaving.
+        if (!isChangingConfigurations && Hardware.isTv(this)) CallSession.hangUp("left_screen")
         started = false
         handler.removeCallbacks(ticker)
         CallSession.unobserve(observer)

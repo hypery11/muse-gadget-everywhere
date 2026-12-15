@@ -45,6 +45,10 @@
 
     <!-- GadgetService notification. -->
     <string name="notif_channel">Muse Gadget Everywhere</string>
+    <string name="notif_in_call">On a call with Muse</string>
+    <string name="settings_calls">Voice calls</string>
+    <string name="settings_calls_help">Full duplex lets Muse hear you while it speaks. Use headphones, or Muse may hear itself.</string>
+    <string name="call_full_duplex">Full duplex (use headphones)</string>
     <string name="notif_connected">Connected to your Muse</string>
     <string name="stop_service">Stop service</string>
     <string name="settings_title">Settings</string>
