@@ -18,7 +18,12 @@ import java.io.File
 
 /** The conversation lives here, outside any activity, so a rotation or a recreate mid-send loses nothing. */
 object ChatModel {
-    class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false)
+    class Line(val mine: Boolean, var text: String, var pending: Boolean = false, var failed: Boolean = false) {
+        /** The text of each assistant message shown here, by message id, in arrival order; a turn can have several. */
+        val parts = LinkedHashMap<String, String>()
+        /** Set once the send's result supplied the final text; later events for these messages change nothing. */
+        var sealed = false
+    }
 
     val lines = mutableListOf<Line>()
     var historyNote: String? = null
@@ -42,6 +47,10 @@ object ChatModel {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Line>?) = size > 32
     }
     private val retry = Runnable { startLive() }
+    /** The line the last send's result filled in, for a moment: a reply that only now reaches the page is already on it. */
+    private var lastFinal: Line? = null
+    private var lastFinalAt = 0L
+    private const val GRACE_MS = 5000L
 
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     /** Opens and closes subscriptions and relays send outcomes to Python, one at a time, off the main thread. */
@@ -59,7 +68,7 @@ object ChatModel {
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 if (!busy) {
-                    lines.clear(); bound.clear()
+                    lines.clear(); bound.clear(); lastFinal = null
                     lines.addAll((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { Line(it.optString("role") == "user", it.optString("text")) })
                     historyNote = null
                 }
@@ -100,12 +109,13 @@ object ChatModel {
         val streamed = bound.containsValue(waiting)
         val ok = result.optBoolean("ok")
         if (ok) {
-            // The result's reply is the final text; a reply that streamed in stays when the result carries none.
+            // The result's reply is the final text (upstream joins a turn's messages); a reply that streamed in stays when the result carries none.
             val text = ChatClient.replyText(result)
             if (text.isNotBlank() || !streamed) waiting.text = text.ifBlank { app.getString(R.string.chat_no_reply) }
+            if (text.isNotBlank()) { waiting.sealed = true; lastFinal = waiting; lastFinalAt = android.os.SystemClock.elapsedRealtime() }
         } else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
-        val sub = current?.subscription
-        if (sub != null) live.execute { sub.sent(if (ok) result.toString() else null) }
+        // On the main thread like sending(), so a quick next send's flag can't be cleared by this one.
+        current?.subscription?.sent(if (ok) result.toString() else null)
         refresh()
     }
 
@@ -142,18 +152,29 @@ object ChatModel {
 
     private fun userArrived(text: String) { lines.add(Line(true, text)); refresh() }
 
-    /** A reply, whole so far: it goes on the line already showing it; else on the pending line of a send in flight; else on a new line. */
+    /**
+     * A reply, whole so far. It goes on the line already showing it; else, while a send is pending, on that send's line
+     * (every message of the turn, joined with a blank line in arrival order, as upstream's reply is); else on a new line,
+     * unless the send's result just delivered text that already contains it.
+     */
     private fun replyArrived(id: String, text: String) {
         if (text.isBlank()) return
         val existing = bound[id]
         val waiting = waitingLine
         val line = when {
             existing != null -> existing
-            waiting != null && waiting.pending && !bound.containsValue(waiting) -> waiting
-            else -> Line(false, text).also { lines.add(it) }
+            waiting != null && waiting.pending -> waiting
+            else -> {
+                val done = lastFinal
+                if (done != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS && done.text.contains(text.trim())) done
+                else Line(false, text).also { lines.add(it) }
+            }
         }
         bound[id] = line
-        line.text = text
+        if (!line.sealed) {
+            line.parts[id] = text
+            line.text = line.parts.values.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
+        }
         refresh()
     }
 
@@ -170,7 +191,7 @@ object ChatModel {
         }
     }
 
-    fun reset() { stopLive(); bound.clear(); waitingLine = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+    fun reset() { stopLive(); bound.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
 }
 
 /** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
@@ -211,6 +232,10 @@ class ChatPage(private val activity: Activity) {
             { it.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
         @Volatile var recorderFactory: (android.content.Context) -> VoiceNoteRecorder = { VoiceNoteRecorder(it) }
     }
+
+    /** The activity stopped / started again with this page showing. */
+    fun pauseLive() { if (model.page === this) model.stopLive() }
+    fun resumeLive() { if (model.page === this) model.startLive() }
 
     /** Keep what was typed; the views stay (the activity may only be stopped, not destroyed). */
     fun snapshot() { field?.let { model.draft = it.text.toString() } }

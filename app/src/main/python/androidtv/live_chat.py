@@ -182,12 +182,16 @@ class Subscription:
             self._users.sending = True
 
     def sent(self, response_json=None):
+        """The send's outcome: the whole result of ``chat.send`` / ``chat.send_voice`` as JSON, or None.
+
+        As upstream's ``acknowledgement()`` does, only a result that is ok contributes its ``response``."""
         try:
-            response = json.loads(response_json) if response_json else None
+            result = json.loads(response_json) if response_json else None
         except ValueError:
-            response = None
-        if not isinstance(response, dict):
-            response = None
+            result = None
+        response = None
+        if isinstance(result, dict) and result.get("ok") and isinstance(result.get("response"), dict):
+            response = result["response"]
         with self._lock:
             try:
                 texts = self._users.finish_send(response)
@@ -252,10 +256,10 @@ class Subscription:
                 self._dispatch(record["event"])
         except ValueError:  # bad JSON or an oversize message
             self._end(ENDED_BY_BAD_DATA)
-        except OSError:  # refused, reset, timed out, closed under us
+        except OSError:  # refused, reset, timed out, closed under us (ConnectionError too)
             self._end(ENDED_BY_DISCONNECT)
-        except ConnectionError:
-            self._end(ENDED_BY_DISCONNECT)
+        except Exception:  # e.g. RecursionError or MemoryError from json.loads: end, don't die silently
+            self._end(ENDED_BY_BAD_DATA)
         finally:
             try:
                 self._sock.close()

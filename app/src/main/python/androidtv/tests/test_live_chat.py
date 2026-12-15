@@ -77,6 +77,10 @@ def test_ported_classes_match_upstream():
     assert mine.sending is up.sending is False
 
 
+# What chat.send / chat.send_voice return for an accepted message (upstream send_and_wait: {**result, "reply": ...}).
+SEND_RESULT = {"ok": True, "status": 200, "response": {"message_id": "mine-1"}, "reply": "hi"}
+
+
 class FakeService:
     """A local socket that sends what the test gives it after reading the subscribe request."""
 
@@ -174,7 +178,7 @@ def test_our_own_message_is_not_echoed(service):
         service.event(ev("message.user", 2, message_id="theirs-1", display_text="from the phone"))
         time.sleep(0.3)  # both are held while the send is unacknowledged
         assert listener.users == []
-        sub.sent(json.dumps({"ok": True, "message_id": "mine-1"}))
+        sub.sent(json.dumps(SEND_RESULT))
         assert listener.wait(lambda: listener.users)
         assert listener.users == ["from the phone"]
         # After the send, a new message shows at once and the echo stays hidden.
@@ -263,3 +267,29 @@ def test_a_wrong_first_record_ends_the_subscription(service):
     service.send({"type": "chat_event", "event": {}})
     assert listener.wait(lambda: listener.ended)
     sub.close()
+
+
+def test_a_bad_record_of_any_kind_ends_the_subscription(service, monkeypatch):
+    def boom(self, stream):
+        raise RecursionError("deep")
+    monkeypatch.setattr(live_chat.Subscription, "_record", boom)
+    listener = Listener()
+    sub = live_chat.subscribe(listener)
+    assert listener.wait(lambda: listener.ended)
+    assert listener.ended == [live_chat.ENDED_BY_BAD_DATA]
+    sub.close()
+
+
+def test_a_send_result_without_an_acknowledgement_releases_held_messages(service):
+    listener = Listener()
+    sub = live_chat.subscribe(listener)
+    try:
+        service.send({"type": "ready"})
+        sub.sending()
+        service.event(ev("message.user", 1, message_id="x1", display_text="held"))
+        time.sleep(0.2)
+        sub.sent(json.dumps({"ok": True, "status": 200, "reply": "hi"}))
+        assert listener.wait(lambda: listener.users)
+        assert listener.users == ["held"]
+    finally:
+        sub.close()

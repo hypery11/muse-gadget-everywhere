@@ -186,7 +186,9 @@ class ParityDeviceTest {
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
             sent.add(text); gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
-            return org.json.JSONObject().put("ok", true).put("reply", reply)
+            // The shape upstream's send_and_wait gives: the acknowledgement is under "response".
+            return org.json.JSONObject().put("ok", true).put("status", 200)
+                .put("response", org.json.JSONObject().put("message_id", "mine-1")).put("reply", reply)
         }
         override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
@@ -271,11 +273,12 @@ class ParityDeviceTest {
         @Volatile var listener: ChatListener? = null
         @Volatile var opened = 0
         val log = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val sentJson = java.util.concurrent.CopyOnWriteArrayList<String?>()
         override fun subscribe(listener: ChatListener): ChatSubscription? {
             this.listener = listener; opened++
             return object : ChatSubscription {
                 override fun sending() { log.add("sending") }
-                override fun sent(responseJson: String?) { log.add("sent") }
+                override fun sent(responseJson: String?) { sentJson.add(responseJson); log.add("sent") }
                 override fun close() { log.add("closed") }
             }
         }
@@ -310,6 +313,9 @@ class ParityDeviceTest {
                 eventually { chatTexts(activity!!).contains("stub reply") }
                 assertFalse(chatTexts(activity!!).contains("First part, second part"))
                 eventually { fake.log.contains("sent") }
+                // The page hands over the whole send result; its acknowledgement is what live_chat reads.
+                val handed = org.json.JSONObject(fake.sentJson.single()!!)
+                assertEquals("mine-1", handed.getJSONObject("response").getString("message_id"))
                 // A late event for the same message must not add a second line.
                 fake.push { onReply("r-stream-1", "stub reply", true) }
                 Thread.sleep(300)
@@ -317,6 +323,55 @@ class ParityDeviceTest {
             }
             eventually { fake.log.contains("closed") }
         } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
+    @Test fun aReplyOfSeveralMessagesIsShownOnceEach() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val whole = "Part one\n\nPart two"
+        val old = ChatClient.sender; val stub = Stub(gate, whole); val fake = FakeSubscriber()
+        val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = stub; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                eventually { chatView(activity!!, "chat_send") != null && fake.listener != null }
+                instrumentation.runOnMainSync {
+                    findEdit(activity!!.window.decorView)!!.setText("[gadget test] two messages")
+                    activity!!.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { stub.sent.size == 1 }
+                fake.push { onReply("r-two-1", "Part one", true) }
+                fake.push { onReply("r-two-2", "Part two", false) }
+                eventually { chatTexts(activity!!).contains(whole) }
+                assertFalse(chatTexts(activity!!).contains("Part two"))
+                gate.countDown()
+                eventually { fake.log.contains("sent") }
+                // Replies reaching the page after the result are already in the final text.
+                fake.push { onReply("r-two-2", "Part two", true) }
+                fake.push { onReply("r-two-3", "Part two", true) }
+                Thread.sleep(400)
+                assertEquals(listOf(whole), ChatModel.lines.filter { !it.mine }.map { it.text })
+                assertEquals(1, chatTexts(activity!!).count { it == whole })
+            }
+        } finally { gate.countDown(); ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
+    @Test fun theSubscriptionPausesWhileTheAppIsStopped() {
+        val old = ChatClient.sender; val fake = FakeSubscriber(); val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = Stub(); ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                eventually { fake.opened == 1 }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)   // stopped
+                eventually { fake.log.contains("closed") }
+                ChatModel.retryMs = 50
+                Thread.sleep(300)
+                assertEquals("no retries while stopped", 1, fake.opened)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                eventually { fake.opened == 2 }
+            }
+        } finally { ChatModel.retryMs = 3000; ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
     }
 
     @Test fun messagesFromElsewhereAppear() {
