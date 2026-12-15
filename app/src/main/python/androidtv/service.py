@@ -96,7 +96,7 @@ def reconnect() -> bool:
 
 
 def main(files_dir: str, cache_dir: str, display_name: str, native=None,
-         proxy: str = "", no_proxy: str = "") -> None:
+         proxy: str = "", no_proxy: str = "", app_version: str = "") -> None:
     from androidtv.env import adopt_pairing, configure
     configure(files_dir, cache_dir, proxy, no_proxy)
     from musegadget import __version__, config, error_report, identity
@@ -116,6 +116,9 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None,
     service = Service(identity=identity.load_or_create(), executor=runtime,
                       sdk_token=sdk_token, display_name=display_name,
                       model_id=MODEL_ID, model_name=MODEL_NAME, guide=GUIDE)
+    if app_version:
+        from androidtv.lifecycle import forget_run_from_another_version
+        forget_run_from_another_version(app_version)
     try:
         with error_report.watch_run(__version__):
             asyncio.run(_serve(service, runtime))

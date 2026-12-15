@@ -88,7 +88,7 @@ class GadgetService : Service() {
             if (destroyed) { module.callAttr("stop"); return }
             val (proxy, noProxy) = ProxyEnv.current(applicationContext)
             module.callAttr("main", filesDir.absolutePath, cacheDir.absolutePath,
-                "${Build.MANUFACTURER} ${Build.MODEL}", bridge, proxy, noProxy)
+                "${Build.MANUFACTURER} ${Build.MODEL}", bridge, proxy, noProxy, appVersion())
         } catch (e: Exception) {
             state = "error"
             lastState = "error"
@@ -98,6 +98,13 @@ class GadgetService : Service() {
         } finally {
             stopSelf(startId)
         }
+    }
+    /** Changes with every install, including a same-version reinstall, which also kills the process. */
+    private fun appVersion(): String {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        @Suppress("DEPRECATION")
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        return "$code:${info.versionName}:${info.lastUpdateTime}"
     }
     private fun setState(value: String) {
         if (state == value || destroyed) return

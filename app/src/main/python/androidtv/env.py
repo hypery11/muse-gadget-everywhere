@@ -27,6 +27,8 @@ def _set_proxy(proxy: str, no_proxy: str) -> None:
 
 def configure(files_dir: str, cache_dir: str | None = None,
               proxy: str = "", no_proxy: str = "") -> None:
+    from androidtv import lifecycle
+    lifecycle.tighten(files_dir)
     _set_proxy(proxy, no_proxy)
     state = os.path.join(files_dir, "musegadget")
     os.environ["MUSEGADGET_STATE_DIR"] = state

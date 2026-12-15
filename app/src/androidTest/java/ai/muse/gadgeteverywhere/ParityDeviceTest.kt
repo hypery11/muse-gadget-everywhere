@@ -65,6 +65,16 @@ class ParityDeviceTest {
         if (declared) assertTrue(Hardware.micAvailable(context))
     }
 
+    @Test fun updateBroadcastStartsTheServiceOnlyWhenPaired() {
+        org.junit.Assume.assumeFalse("needs an unpaired device",
+            java.io.File(context.filesDir, "musegadget/pairing.json").exists())
+        val before = GadgetService.lastState
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        SystemClock.sleep(1500)
+        assertEquals(before, GadgetService.lastState)
+        assertTrue(BootReceiver.shouldStart(Intent.ACTION_MY_PACKAGE_REPLACED, true))
+    }
+
     /** Opt-in on a device known to have no usable microphone, like the Chromecast: -e expectNoMic true. */
     @Test fun micIsAbsentWhereExpected() {
         org.junit.Assume.assumeTrue("needs a device without a microphone", InstrumentationRegistry.getArguments().getString("expectNoMic") == "true")
