@@ -17,7 +17,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -27,8 +35,9 @@ class CallDeviceTest {
     private val opened = mutableListOf<CallAudio>()
 
     @Before fun grantMic() {
+        // pm grant, because UiAutomation.grantRuntimePermission only exists from API 26.
         InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+            .executeShellCommand("pm grant ${context.packageName} ${Manifest.permission.RECORD_AUDIO}").let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
     }
 
     @After fun closeAll() = opened.forEach { it.close() }
@@ -260,6 +269,8 @@ class CallDeviceTest {
     }
 
     @Test fun losingAudioFocusEndsTheCall() {
+        // The test steals focus with an AudioFocusRequest, which API 24 and 25 do not have.
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 26)
         // Android 15 only grants audio focus to an app in the foreground.
         androidx.test.core.app.ActivityScenario.launch<ControlActivity>(
             android.content.Intent(context, ControlActivity::class.java),
@@ -282,5 +293,308 @@ class CallDeviceTest {
         } finally {
             am.abandonAudioFocusRequest(thief)
         }
+    }
+
+    // ---- Call screen and session (Task 4). A fake engine stands in for Muse; nothing connects. ----
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    private class FakeEngine(val releaseOnHangUp: Boolean = true) : CallEngine {
+        val runs = AtomicInteger()
+        val hangUps = AtomicInteger()
+        @Volatile var listener: CallListener? = null
+        @Volatile var audio: CallAudio? = null
+        @Volatile var options: String? = null
+        @Volatile var result: JSONObject = JSONObject().put("ok", true).put("reason", "hung_up")
+        val release = CountDownLatch(1)
+        override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
+            this.audio = audio; this.listener = listener; options = optionsJson
+            runs.incrementAndGet()
+            release.await(30, java.util.concurrent.TimeUnit.SECONDS)
+            return result
+        }
+        override fun hangUp() { hangUps.incrementAndGet(); if (releaseOnHangUp) release.countDown() }
+        fun emit(json: String) = listener!!.onEvent(json)
+    }
+
+    private val savedEngine = CallSession.engine
+    private val savedFactory = CallSession.audioFactory
+    private val savedCheck = CallSession.permissionCheck
+    private val savedRequest = CallActivity.requestMic
+
+    private fun useFake(engine: FakeEngine, noticeSeen: Boolean = true) {
+        CallSession.engine = engine
+        CallSession.audioFactory = { CallAudio(it, WavCapture(wav())) }
+        CallSession.permissionCheck = { true }
+        context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(CallActivity.NOTICE_KEY, noticeSeen).commit()
+    }
+
+    @After fun restoreCallSession() {
+        CallSession.hangUp()
+        (CallSession.engine as? FakeEngine)?.release?.countDown()
+        eventually(5000) { !CallSession.isActive() }
+        CallSession.engine = savedEngine
+        CallSession.audioFactory = savedFactory
+        CallSession.permissionCheck = savedCheck
+        CallActivity.requestMic = savedRequest
+        Hardware.micOverride = null
+    }
+
+    private fun eventually(millis: Long = 5000, check: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + millis
+        while (!check()) {
+            if (SystemClock.elapsedRealtime() > end) throw AssertionError("condition not met in ${millis} ms")
+            Thread.sleep(20)
+        }
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var out: Any? = null
+        instrumentation.runOnMainSync { out = block() }
+        @Suppress("UNCHECKED_CAST") return out as T
+    }
+
+    private fun tagged(activity: android.app.Activity, tag: String): View? =
+        onMain { activity.window.decorView.findViewWithTag<View>(tag) }
+    private fun textOf(activity: android.app.Activity, tag: String): String =
+        onMain { (activity.window.decorView.findViewWithTag<View>(tag) as? TextView)?.text?.toString().orEmpty() }
+    private fun click(activity: android.app.Activity, tag: String) =
+        instrumentation.runOnMainSync { activity.window.decorView.findViewWithTag<View>(tag).performClick() }
+
+    private class QuietSender : ChatSender {
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int) = JSONObject().put("ok", true)
+        override fun upload(name: String, bytes: ByteArray, mime: String) = JSONObject().put("ok", true)
+        override fun history(limit: Int) = JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    private fun <A : android.app.Activity> withActivity(cls: Class<A>, intent: Intent = Intent(context, cls), block: (androidx.test.core.app.ActivityScenario<A>, () -> android.app.Activity) -> Unit) {
+        androidx.test.core.app.ActivityScenario.launch<A>(intent).use { scenario ->
+            var activity: android.app.Activity? = null
+            scenario.onActivity { activity = it }
+            block(scenario) { var a: android.app.Activity? = null; scenario.onActivity { a = it }; a!! }
+        }
+    }
+
+    @Test fun callEntryFollowsTheMicRule() {
+        val old = ChatClient.sender
+        ChatClient.sender = QuietSender(); ChatModel.reset()
+        try {
+            val chat = Intent(context, ControlActivity::class.java).putExtra("page", 5)
+            // The device as it is: the button exists exactly when a microphone does. On the Chromecast the
+            // plan expects no button; that run is part of the release checks, not of this emulator run.
+            withActivity(ControlActivity::class.java, chat) { _, current ->
+                eventually { tagged(current(), "chat_send") != null }
+                assertEquals(Hardware.micAvailable(context), tagged(current(), "chat_call") != null)
+                if (!Hardware.micAvailable(context)) assertEquals(context.getString(R.string.chat_call_needs_mic), textOf(current(), "chat_call_note"))
+            }
+            Hardware.micOverride = false
+            withActivity(ControlActivity::class.java, chat) { _, current ->
+                eventually { tagged(current(), "chat_send") != null }
+                assertNull(tagged(current(), "chat_call"))
+                assertEquals("Voice calls and voice notes need a microphone (USB or Bluetooth headset).", textOf(current(), "chat_call_note"))
+            }
+            Hardware.micOverride = true
+            withActivity(ControlActivity::class.java, chat) { _, current ->
+                eventually { tagged(current(), "chat_send") != null }
+                assertNotNull(tagged(current(), "chat_call"))
+                assertNull(tagged(current(), "chat_call_note"))
+                assertEquals("Call Muse", textOf(current(), "chat_call"))
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    @Test fun callShowsStatesAndTranscriptFromEngineEvents() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            // A TV is never in touch mode: focus must already be on Call. A phone in touch mode shows no
+            // focus until the first D-pad press, which then picks the view marked focused-by-default.
+            eventually { onMain { current().window.decorView.isAttachedToWindow } }
+            Thread.sleep(500)
+            if (onMain { current().window.decorView.isInTouchMode }) {
+                if (android.os.Build.VERSION.SDK_INT >= 26) assertTrue("Call is the default focus", tagged(current(), "call_dial")!!.isFocusedByDefault)
+            } else {
+                try { eventually(3000) { onMain { current().currentFocus?.tag } == "call_dial" } } catch (e: AssertionError) {
+                    val d = tagged(current(), "call_dial")!!
+                    throw AssertionError("focus=${onMain { current().currentFocus }} touch=${onMain { d.isInTouchMode }} winFocus=${onMain { d.hasWindowFocus() }} dialFocused=${d.isFocused} focusable=${d.isFocusable} enabled=${d.isEnabled}")
+                }
+            }
+            click(current(), "call_dial")
+            eventually { engine.runs.get() == 1 }
+            eventually { textOf(current(), "call_status") == "Connecting…" }
+            engine.emit("""{"type":"state","state":"connecting"}""")
+            engine.emit("""{"type":"state","state":"ready"}""")
+            eventually { textOf(current(), "call_status") == "Listening" }
+            assertTrue("Hang up is enabled", tagged(current(), "call_hangup")!!.isEnabled)
+            engine.emit("""{"type":"response","response_id":"r1"}""")
+            engine.emit("""{"type":"transcript","response_id":"r1","text":"Hello "}""")
+            engine.emit("""{"type":"transcript","response_id":"r1","text":"there"}""")
+            eventually { textOf(current(), "call_transcript") == "Hello there" }
+            engine.emit("""{"type":"working","working":true}""")
+            eventually { textOf(current(), "call_status") == "Thinking…" }
+            engine.emit("""{"type":"working","working":false}""")
+            eventually { textOf(current(), "call_status") == "Listening" }
+            engine.emit("""{"type":"transcript_done","response_id":"r1","text":"Hello there."}""")
+            eventually { textOf(current(), "call_transcript") == "Hello there." }
+            engine.emit("""{"type":"response","response_id":"r2"}""")
+            engine.emit("""{"type":"transcript_done","response_id":"r2","text":"Second."}""")
+            eventually { textOf(current(), "call_transcript") == "Hello there.\n\nSecond." }
+            // Playback the engine queued shows as speaking, then listening again once it has played.
+            val audio = engine.audio!!
+            repeat(8) { assertTrue(audio.write(ByteArray(1920)) > 0) }
+            eventually { CallSession.state == "speaking" }
+            // Keep the speaker fed (a full queue just refuses) so the screen has time to show it.
+            eventually { audio.write(ByteArray(1920)); textOf(current(), "call_status") == "Muse is speaking" }
+            eventually { CallSession.state == "listening" }
+            engine.result = JSONObject().put("ok", true).put("reason", "remote_stop")
+            engine.release.countDown()
+            eventually { textOf(current(), "call_status") == "Call ended" }
+            assertEquals("Muse ended the call", textOf(current(), "call_message"))
+            assertEquals("remote_stop", CallSession.endReason)
+            assertEquals("{\"full_duplex\":false}", engine.options)
+            assertFalse(audio.isActive())
+        }
+    }
+
+    @Test fun doubleDialStartsOneCall() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            instrumentation.runOnMainSync {
+                val dial = current().window.decorView.findViewWithTag<View>("call_dial")
+                dial.performClick(); dial.performClick()
+            }
+            Thread.sleep(400)
+            assertEquals(1, engine.runs.get())
+            assertFalse("a second start is refused while the call runs", CallSession.start(context))
+            Thread.sleep(200)
+            assertEquals(1, engine.runs.get())
+        }
+    }
+
+    @Test fun callWithoutMicPermissionExplainsAndStartsNothing() {
+        val engine = FakeEngine(); useFake(engine)
+        CallSession.permissionCheck = { false }
+        CallActivity.requestMic = { a ->
+            a.onRequestPermissionsResult(CallActivity.REQUEST_MIC, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_DENIED))
+        }
+        val before = CallSession.state
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually { textOf(current(), "call_message") == "Calls need microphone permission." }
+            Thread.sleep(300)
+            assertEquals(0, engine.runs.get())
+            assertEquals(before, CallSession.state)
+            assertTrue("Call can be tried again", tagged(current(), "call_dial")!!.isEnabled)
+        }
+        assertFalse(CallSession.start(context))
+    }
+
+    @Test fun firstCallShowsTheOneCallNotice() {
+        val engine = FakeEngine(); useFake(engine, noticeSeen = false)
+        context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually { (current() as CallActivity).noticeDialog?.isShowing == true }
+            Thread.sleep(300)
+            assertEquals("nothing is dialed before OK", 0, engine.runs.get())
+            val dialog = (current() as CallActivity).noticeDialog!!
+            val shown = onMain { dialog.findViewById<TextView>(android.R.id.message).text.toString() }
+            assertEquals("Muse can be on one call at a time. Calling from here ends a call that's going on in the Muse app.", shown)
+            instrumentation.runOnMainSync { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }
+            eventually { engine.runs.get() == 1 }
+            assertTrue(context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).getBoolean("call_notice_shown", false))
+            click(current(), "call_hangup")
+            eventually { CallSession.state == "ended" }
+            // Seen once: the next call goes straight out.
+            click(current(), "call_dial")
+            Thread.sleep(300)
+            assertNull((current() as CallActivity).noticeDialog)
+        }
+    }
+
+    @Test fun cancelingTheNoticeDialsNothing() {
+        val engine = FakeEngine(); useFake(engine, noticeSeen = false)
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually { (current() as CallActivity).noticeDialog?.isShowing == true }
+            val dialog = (current() as CallActivity).noticeDialog!!
+            instrumentation.runOnMainSync { dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick() }
+            Thread.sleep(300)
+            assertEquals(0, engine.runs.get())
+            assertFalse(context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).getBoolean("call_notice_shown", false))
+        }
+    }
+
+    @Test fun recreateKeepsTheCall() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { scenario, current ->
+            click(current(), "call_dial")
+            eventually { engine.runs.get() == 1 }
+            engine.emit("""{"type":"state","state":"ready"}""")
+            engine.emit("""{"type":"response","response_id":"r1"}""")
+            engine.emit("""{"type":"transcript","response_id":"r1","text":"Still here"}""")
+            eventually { textOf(current(), "call_transcript") == "Still here" }
+            scenario.recreate()
+            eventually { textOf(current(), "call_status") == "Listening" }
+            assertEquals("Still here", textOf(current(), "call_transcript"))
+            assertEquals(1, engine.runs.get())
+            assertFalse(tagged(current(), "call_dial")!!.isEnabled)
+            click(current(), "call_hangup")
+            eventually { textOf(current(), "call_status") == "Call ended" }
+            assertEquals("hung_up", CallSession.endReason)
+            assertTrue(engine.hangUps.get() >= 1)
+        }
+    }
+
+    @Test fun localReasonWinsAndStartWaitsForTheEngineToReturn() {
+        val engine = FakeEngine(releaseOnHangUp = false); useFake(engine)
+        assertTrue(CallSession.start(context))
+        eventually { engine.runs.get() == 1 }
+        val audio = engine.audio!!
+        CallSession.hangUp("mic_lost")
+        assertFalse("the microphone is off at once", audio.isActive())
+        assertTrue(engine.hangUps.get() >= 1)
+        CallSession.hangUp("left_screen") // the first local reason stays
+        assertFalse("no second engine run while the first is on its worker", CallSession.start(context))
+        assertEquals(1, engine.runs.get())
+        engine.result = JSONObject().put("ok", false).put("error", "Microphone stopped")
+        engine.release.countDown()
+        eventually { CallSession.state == "ended" }
+        assertEquals("mic_lost", CallSession.endReason)
+        assertEquals("Microphone disconnected", CallSession.endMessage)
+        val again = FakeEngine(); useFake(again)
+        assertTrue(CallSession.start(context))
+        eventually { again.runs.get() == 1 }
+    }
+
+    @Test fun engineResultsMapToReasonsAndMessages() {
+        val cases = listOf(
+            JSONObject().put("ok", true).put("reason", "remote_end") to ("remote_end" to "Muse ended the call"),
+            JSONObject().put("ok", true).put("reason", "idle_timeout") to ("idle_timeout" to "Call ended after a quiet stretch"),
+            JSONObject().put("ok", true).put("reason", "overall_timeout") to ("overall_timeout" to "Call reached its time limit"),
+            JSONObject().put("ok", true).put("reason", "hung_up") to ("hung_up" to "Call ended"),
+            JSONObject().put("ok", false).put("error", "Muse didn't pick up in time") to ("error" to "Muse didn't pick up in time"),
+            JSONObject().put("ok", false).put("error", "Not connected to Muse") to ("error" to "Not connected to Muse. Start the service first."),
+        )
+        for ((result, expected) in cases) {
+            val engine = FakeEngine(); engine.result = result; useFake(engine)
+            engine.release.countDown()
+            assertTrue(CallSession.start(context))
+            eventually { CallSession.state == "ended" }
+            assertEquals(expected.first, CallSession.endReason)
+            assertEquals(expected.second, CallSession.endMessage)
+        }
+    }
+
+    @Test fun anEngineThatThrowsEndsTheCallWithItsClassName() {
+        val engine = object : CallEngine {
+            override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("secret")
+            override fun hangUp() {}
+        }
+        useFake(FakeEngine()); CallSession.engine = engine
+        assertTrue(CallSession.start(context))
+        eventually { CallSession.state == "ended" }
+        assertEquals("error", CallSession.endReason)
+        assertEquals("The call failed (IllegalStateException)", CallSession.endMessage)
     }
 }

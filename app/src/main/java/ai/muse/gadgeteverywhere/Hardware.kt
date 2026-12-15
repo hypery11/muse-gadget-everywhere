@@ -16,8 +16,12 @@ object Hardware {
         if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
     }
 
+    /** Tests only: pretend the microphone is present (true) or absent (false). */
+    @Volatile var micOverride: Boolean? = null
+
     /** The microphone feature, or an attached input; a stub built-in mic does not count. */
     fun micAvailable(context: Context): Boolean {
+        micOverride?.let { return it }
         val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val types = audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.type }?.toIntArray() ?: IntArray(0)

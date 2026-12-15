@@ -92,6 +92,7 @@
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".ProbeActivity" android:exported="false" />
         <activity android:name=".DisplayActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".CallActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".VoiceActivity" android:exported="false" />
         <activity android:name=".CameraActivity" android:exported="false" />
         <service

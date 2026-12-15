@@ -250,6 +250,9 @@ class CallAudio(
 
     fun isActive(): Boolean = synchronized(lock) { !closed && state == State.RUNNING }
 
+    /** Bytes queued or written to the speaker but not yet played; 0 after close. Read-only. */
+    fun pendingPlayback(): Int = synchronized(lock) { if (closed) 0 else pendingLocked() }
+
     /** RMS of the most recent captured frame, 0 to 1. */
     fun level(): Float = if (closed) 0f else lastLevel
 
