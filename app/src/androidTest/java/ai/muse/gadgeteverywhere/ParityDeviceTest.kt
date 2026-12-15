@@ -1343,6 +1343,35 @@ class ParityDeviceTest {
             assertEquals(1, stub.sends.get())
             assertTrue(chatTexts(second).contains("This was already sent."))
         }
+        // The process is recycled while the reply is awaited: the message already reached Muse.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val slow = object : ChatSender {
+            val sends = java.util.concurrent.atomic.AtomicInteger()
+            override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+                sends.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                return org.json.JSONObject().put("ok", true).put("reply", "late")
+            }
+            override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
+            override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
+            override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+        }
+        try {
+            withShareScenario(slow, sendIntent("text/plain", text = "[gadget test] in flight"), true) { scenario ->
+                val first = scenario.activity()
+                eventually { chatView(first, "share_send") != null }
+                click(first, "share_send")
+                eventually { slow.sends.get() == 1 }
+                ShareModel.reset()
+                scenario.recreate()
+                val second = scenario.activity()
+                eventually { chatView(second, "share_send") != null }
+                assertFalse(enabled(second, "share_send"))
+                assertTrue(chatTexts(second).contains("This may already have been sent."))
+                click(second, "share_send")
+                Thread.sleep(500)
+                assertEquals(1, slow.sends.get())
+            }
+        } finally { gate.countDown() }
     }
 
     private fun pngHex(): String {
@@ -1426,12 +1455,13 @@ class ParityDeviceTest {
     }
 
     /** History answers wait for the test to let them go; the rows come from the call's own list. */
-    private class SlowHistory(private val calls: List<Pair<List<Pair<String, String>>, java.util.concurrent.CountDownLatch?>>) : ChatSender {
+    private class SlowHistory(private val calls: List<Pair<List<Pair<String, String>>, java.util.concurrent.CountDownLatch?>>,
+                            val reply: String = "stub reply", val sendGate: java.util.concurrent.CountDownLatch? = null) : ChatSender {
         val calledCount = java.util.concurrent.atomic.AtomicInteger()
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
-            sent.add(text)
-            return org.json.JSONObject().put("ok", true).put("reply", "stub reply").put("partial", false)
+            sent.add(text); sendGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            return org.json.JSONObject().put("ok", true).put("reply", reply).put("partial", false)
         }
         override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
         override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
@@ -1500,6 +1530,77 @@ class ParityDeviceTest {
             // Something new is still added.
             fake.push { onReply("r-new", "a fresh answer", true) }
             eventually { countOf(activity, "a fresh answer") == 1 }
+        }
+        // 5. Two history requests that are answered in order do not stack their rows.
+        val gateA = java.util.concurrent.CountDownLatch(1); val gateB = java.util.concurrent.CountDownLatch(1)
+        val pairs = (1..10).flatMap { listOf("user" to "question $it", "assistant" to "answer $it") }
+        withChatHistory(SlowHistory(listOf(pairs to gateA, pairs to gateB))) { activity, _ ->
+            instrumentation.runOnMainSync { ChatModel.loadHistory() }
+            gateA.countDown()
+            eventually { countOf(activity, "answer 1") == 1 }
+            gateB.countDown()
+            Thread.sleep(500)
+            for (i in 1..10) assertEquals("answer $i", 1, countOf(activity, "answer $i"))
+            assertEquals(20, ChatModel.lines.size)
+        }
+        // 6. A new reply whose first chunk is the start of an older reply is still shown, whole.
+        withChatHistory(SlowHistory(listOf(listOf("user" to "q", "assistant" to "Sure, here it is") to null))) { activity, fake ->
+            eventually { countOf(activity, "Sure, here it is") == 1 }
+            fake.push { onReply("r-new", "Sure", false) }
+            fake.push { onReply("r-new", "Sure thing, more to say", true) }
+            eventually { countOf(activity, "Sure thing, more to say") == 1 }
+            assertEquals(1, countOf(activity, "Sure, here it is"))
+        }
+        // 7. Several identical older replies: one live "Done." covers one history row, not all of them.
+        gate = java.util.concurrent.CountDownLatch(1)
+        val doneRows = listOf("user" to "lights on", "assistant" to "Done.", "user" to "lights off", "assistant" to "Done.",
+                              "user" to "[gadget test] x", "assistant" to "Done.")
+        withChatHistory(SlowHistory(listOf(doneRows to gate), reply = "Done.")) { activity, _ ->
+            instrumentation.runOnMainSync {
+                findEdit(activity.window.decorView)!!.setText("[gadget test] x")
+                activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+            }
+            eventually { countOf(activity, "Done.") == 1 }
+            gate.countDown()
+            eventually { countOf(activity, "You: lights on") == 1 }
+            Thread.sleep(300)
+            assertEquals(3, countOf(activity, "Done."))
+            assertEquals(1, countOf(activity, "You: [gadget test] x"))
+        }
+        // 8. The history of a send that is still pending does not put its reply above the question.
+        gate = java.util.concurrent.CountDownLatch(1)
+        val sendGate = java.util.concurrent.CountDownLatch(1)
+        try {
+            withChatHistory(SlowHistory(listOf(listOf("assistant" to "older", "user" to "[gadget test] pending", "assistant" to "early reply") to gate), sendGate = sendGate)) { activity, _ ->
+                instrumentation.runOnMainSync {
+                    findEdit(activity.window.decorView)!!.setText("[gadget test] pending")
+                    activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                }
+                eventually { ChatModel.busy }
+                gate.countDown()
+                eventually { countOf(activity, "older") == 1 }
+                Thread.sleep(300)
+                val shown = chatTexts(activity)
+                assertFalse("the reply is not above the question", shown.contains("early reply"))
+                assertTrue(shown.indexOf("older") < shown.indexOf("You: [gadget test] pending"))
+                assertTrue(shown.indexOf("You: [gadget test] pending") < shown.indexOf("Muse is answering…"))
+            }
+        } finally { sendGate.countDown() }
+        // 9. A held reply is not added again when a history that arrived meanwhile shows it.
+        withChatHistory(SlowHistory(listOf(emptyList<Pair<String, String>>() to null,
+            listOf("user" to "[gadget test] go", "assistant" to "stub reply", "assistant" to "late message") to null))) { activity, fake ->
+            instrumentation.runOnMainSync {
+                findEdit(activity.window.decorView)!!.setText("[gadget test] go")
+                activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+            }
+            eventually { countOf(activity, "stub reply") == 1 }
+            fake.push { onReply("r-late", "late mess", false) }   // held: just after a send's result
+            instrumentation.runOnMainSync { ChatModel.loadHistory() }
+            eventually { countOf(activity, "late message") == 1 }
+            fake.push { onReply("r-late", "late message", true) }
+            Thread.sleep(500)
+            assertEquals(1, countOf(activity, "late message"))
+            assertEquals(1, countOf(activity, "stub reply"))
         }
         // 4. An older history that comes back late does not replace a newer one.
         gate = java.util.concurrent.CountDownLatch(1)

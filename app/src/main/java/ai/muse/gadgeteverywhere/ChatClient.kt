@@ -142,7 +142,12 @@ object ErrorText {
             text.isEmpty() -> GENERIC
             text in known || uploadRefused.matches(text) -> text
             text == context.getString(R.string.call_audio_failed) -> text
-            else -> GENERIC
+            else -> {
+                // Only the class name inside the parentheses is logged, never the text around it.
+                hiddenName.find(text)?.let { android.util.Log.w("ErrorText", "hid ${it.value}") }
+                GENERIC
+            }
         }
     }
+    private val hiddenName = Regex("""[A-Z][A-Za-z0-9]*(Error|Exception)""")
 }

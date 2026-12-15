@@ -166,6 +166,7 @@ object CallSession {
             else if (synchronized(lock) { localReason != null }) { /* hung up while the audio started */ }
             else result = engine.run(a, CallListener { handle(it, token) }, options)
         } catch (e: Throwable) {
+            android.util.Log.w("CallSession", "call failed: ${e.javaClass.simpleName}")   // the class name only, never its message
             result = JSONObject().put("ok", false)
                 .put("error", ErrorText.GENERIC)   // never the exception's class name
         } finally {

@@ -27,6 +27,8 @@ object ChatModel {
         val seq = ++seqCounter
         /** What the user typed for a line of their own (the shown text may add "(with photo)"); empty when there is none. */
         var raw = ""
+        /** Made from a history answer; a later history answer replaces it, it is never "newer" than a request. */
+        var historic = false
     }
     private var seqCounter = 0L
 
@@ -93,8 +95,8 @@ object ChatModel {
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
                 val fetched = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-                    .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text } }.toMutableList()
-                val newer = lines.filter { it.seq > asked }
+                    .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text; l.historic = true } }.toMutableList()
+                val newer = lines.filter { !it.historic && it.seq > asked }
                 dropCovered(fetched, newer)
                 val kept = HashSet<Line>(newer)
                 lines.clear(); lines.addAll(fetched); lines.addAll(newer)
@@ -107,20 +109,27 @@ object ChatModel {
         }
     }
 
-    /** Removes the history rows that the newer lines already show: their own sent text, and the replies after it. */
+    /**
+     * Removes the history rows that the newer lines already show: the sent text, and each reply message, by exact text and
+     * at most one row per message. Rows after a still-pending send's own row are that turn's reply, which is on its way
+     * to the pending line, so they go too (they must not show above the question).
+     */
     private fun dropCovered(rows: MutableList<Line>, newer: List<Line>) {
         var floor = 0
-        for (line in newer) {
+        for ((n, line) in newer.withIndex()) {
             if (line.mine) {
                 if (line.raw.isBlank()) continue
                 val at = rows.indexOfLast { it.mine && it.text.trim() == line.raw.trim() }
-                if (at >= 0) { rows.removeAt(at); floor = at }
+                if (at < 0) continue
+                if (newer.getOrNull(n + 1)?.pending == true) rows.subList(at, rows.size).clear() else rows.removeAt(at)
+                floor = minOf(at, rows.size)
             } else if (!line.pending && !line.failed && line.text.isNotBlank()) {
-                var at = rows.size - 1
-                while (at >= maxOf(floor, rows.size - 4) && at >= 0) {
-                    val row = rows[at]
-                    if (!row.mine && row.text.isNotBlank() && line.text.contains(row.text.trim())) rows.removeAt(at)
-                    at--
+                val whole = line.text.trim()
+                val parts = if (line.parts.isNotEmpty()) line.parts.values.map { it.trim() } else whole.split("\n\n").map { it.trim() }
+                for (part in listOf(whole) + parts) {
+                    if (part.isEmpty()) continue
+                    val at = rows.indexOfLast { !it.mine && it.text.trim() == part }
+                    if (at >= maxOf(floor, rows.size - 6) && at >= 0) { rows.removeAt(at); if (part == whole) break }
                 }
             }
         }
@@ -222,16 +231,10 @@ object ChatModel {
         if (text.isBlank()) return
         val existing = bound[id]
         val waiting = waitingLine
-        if (existing == null && !(waiting != null && waiting.pending) && inHistoryGrace()) {
-            // A message the history just showed, reaching the live stream late: it is that line, finished.
-            val t = text.trim()
-            val seen = fromHistory.firstOrNull { !it.mine && it !in consumed && (it.text.trim() == t || (!done && it.text.trim().startsWith(t))) }
-            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; return }
-        }
         val final = lastFinal
         val inGrace = final != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS
-        if (existing == null && !(waiting != null && waiting.pending) && (inGrace || held.containsKey(id))) {
-            if (!held.containsKey(id)) main.postDelayed({ releaseHeld(id) }, GRACE_MS)
+        if (existing == null && !(waiting != null && waiting.pending) && (inGrace || inHistoryGrace() || held.containsKey(id))) {
+            if (!held.containsKey(id)) { heldSince[id] = android.os.SystemClock.elapsedRealtime(); main.postDelayed({ releaseHeld(id) }, GRACE_MS) }
             held[id] = text
             if (done) releaseHeld(id)
             return
@@ -245,10 +248,19 @@ object ChatModel {
         refresh()
     }
 
+    private val heldSince = HashMap<String, Long>()
+
     private fun releaseHeld(id: String) {
         val text = held.remove(id) ?: return
+        val since = heldSince.remove(id) ?: Long.MAX_VALUE
         val final = lastFinal
         if (bound[id] != null) return
+        // A history answer that came after (or just before) this reply already shows it: that line is the message.
+        if (fromHistory.isNotEmpty() && (inHistoryGrace() || historyAt >= since)) {
+            val t = text.trim()
+            val seen = fromHistory.firstOrNull { !it.mine && it !in consumed && it.text.trim() == t }
+            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; refresh(); return }
+        }
         if (final != null && final.text.contains(text.trim())) bound[id] = final
         else { bound[id] = Line(false, text).also { lines.add(it) } }
         refresh()
@@ -260,7 +272,7 @@ object ChatModel {
         showImageNote(app.getString(R.string.chat_preparing))
         worker.execute {
             // Throwable: an Error escaping an executor task would end the process.
-            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (_: Throwable) { null to null }
+            val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message?.let { m -> ErrorText.safe(app, m) } } catch (_: Throwable) { null to null }
             main.post {
                 if (mine != photoGen) return@post   // removed, or another photo was picked since
                 preparing = false
@@ -274,7 +286,7 @@ object ChatModel {
     /** Drops the photo, or the one still being prepared. */
     fun removePhoto() { photoGen++; preparing = false; image = null; imageNote = null; page?.photoChanged() }
 
-    fun reset() { stopLive(); bound.clear(); held.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false
+    fun reset() { stopLive(); bound.clear(); held.clear(); heldSince.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false
         preparing = false; photoGen++; fromHistory.clear(); consumed.clear(); historyApplied = ++historyRequests }
 }
 

@@ -290,6 +290,7 @@
     <string name="share_saved">Saved to your Muse files.</string>
     <string name="share_loading">Loading…</string>
     <string name="share_already_sent">This was already sent.</string>
+    <string name="share_maybe_sent">This may already have been sent.</string>
     <string name="share_sending">Sending...</string>
     <string name="share_saving">Saving...</string>
     <string name="share_file_line">%1$s (%2$s)</string>
@@ -336,5 +337,4 @@
     <string name="call_end_service_stopped">Call ended because the service stopped</string>
     <string name="call_start_service_hint">Start the service first.</string>
     <string name="call_audio_failed">Couldn\'t start the microphone or speaker</string>
-    <string name="error_generic">Something went wrong</string>
 </resources>

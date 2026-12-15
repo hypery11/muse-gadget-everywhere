@@ -38,6 +38,10 @@ object ShareModel {
     class Entry(val token: Long) {
         var busy = false
         var done = false
+        /** The message or file was handed to the Muse; saved with the screen so a restored share is not sent again. */
+        var sent = false
+        /** Restored after the process was recycled while the request was in flight: unknown whether it arrived. */
+        var maybe = false
         var status: String? = null
         var statusFailed = false
         var caption = ""
@@ -60,7 +64,7 @@ object ShareModel {
 
     /** A result lands on the share that asked for it, shown only if its activity is attached. */
     private fun finish(entry: Entry, text: String, failed: Boolean, ok: Boolean) {
-        entry.busy = false; entry.done = ok; entry.status = text; entry.statusFailed = failed
+        entry.busy = false; entry.done = ok; if (!ok) entry.sent = false; entry.status = text; entry.statusFailed = failed
         entry.screen?.render()
         if (entry.abandoned) entries.remove(entry.token)
     }
@@ -69,6 +73,7 @@ object ShareModel {
     fun sendText(entry: Entry, message: String) {
         if (entry.busy || entry.done) return
         start(entry, app.getString(R.string.share_sending))
+        entry.sent = true
         ChatClient.send(app, message, null, null) { handleSend(entry, it) }
     }
 
@@ -77,11 +82,12 @@ object ShareModel {
         start(entry, app.getString(R.string.share_sending))
         worker.execute {
             val prepared = try { ImagePrep.forMuse(app, uri) } catch (e: IllegalArgumentException) {
-                main.post { finish(entry, e.message ?: app.getString(R.string.chat_image_failed), true, false) }; return@execute
+                main.post { finish(entry, e.message?.let { m -> ErrorText.safe(app, m) } ?: app.getString(R.string.chat_image_failed), true, false) }; return@execute
             } catch (_: Throwable) {  // an Error escaping an executor task would end the process
                 main.post { finish(entry, app.getString(R.string.chat_image_failed), true, false) }; return@execute
             }
             main.post {
+                entry.sent = true
                 ChatClient.send(app, caption.ifBlank { app.getString(R.string.chat_photo_only) }, prepared.first, prepared.second) { handleSend(entry, it) }
             }
         }
@@ -101,6 +107,7 @@ object ShareModel {
             }
             if (bytes == null) { main.post { finish(entry, app.getString(R.string.share_too_large), true, false) }; return@execute }
             main.post {
+                entry.sent = true
                 ChatClient.upload(app, item.name, bytes, item.mime) { result ->
                     when {
                         result.optBoolean("ok") -> finish(entry, app.getString(R.string.share_saved), false, true)
@@ -159,8 +166,10 @@ class ShareActivity : Activity() {
         myToken = token
         state = ShareModel.entry(token)
         // A share that was sent before the process was recycled must not go out a second time.
-        if (savedInstanceState?.getBoolean("share_done") == true && !state.done) {
-            state.done = true; state.status = getString(R.string.share_already_sent); state.statusFailed = false
+        if (savedInstanceState?.getBoolean("share_sent") == true && !state.done) {
+            val sure = savedInstanceState.getBoolean("share_done")
+            state.done = true; state.sent = true; state.maybe = !sure; state.statusFailed = false
+            state.status = getString(if (sure) R.string.share_already_sent else R.string.share_maybe_sent)
         }
         if (streamOf(intent) == null) { show(parse(intent)); return }
         // Reading the other app's provider (query, getType) can be slow: do it off the main thread, "Loading…" meanwhile.
@@ -230,7 +239,8 @@ class ShareActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        snapshot(); outState.putLong("share_token", myToken); outState.putBoolean("share_done", state.done)
+        snapshot(); outState.putLong("share_token", myToken); outState.putBoolean("share_done", state.done && !state.maybe)
+        outState.putBoolean("share_sent", state.sent || state.done)
     }
     override fun onResume() { super.onResume(); state.screen = this; render() }
     override fun onPause() { snapshot(); if (state.screen === this) state.screen = null; super.onPause() }
