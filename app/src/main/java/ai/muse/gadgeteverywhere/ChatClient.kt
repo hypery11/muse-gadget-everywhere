@@ -107,3 +107,42 @@ object ChatClient {
     fun upload(context: Context, name: String, bytes: ByteArray, mime: String, done: (JSONObject) -> Unit) =
         background(context, done) { it.upload(name, bytes, mime) }
 }
+
+/**
+ * What a screen may show of a result's "error". Upstream and the runtime can relay texts that carry an exception class name
+ * ("the reply stream failed (ClientConnectorError)"), so only the fixed texts below pass through; anything else is [GENERIC].
+ */
+object ErrorText {
+    const val GENERIC = "Something went wrong"
+
+    /** Every fixed error the Python modules and this app produce for chat, voice notes, uploads, history and calls. */
+    private val known = setOf(
+        "Not connected to Muse",
+        "The Muse did not answer in time",
+        "The service gave an unreadable reply",
+        "Couldn't send the voice note",
+        "That recording can't be sent",
+        "Can't use this image",
+        "Can't read this image",
+        "This image is too large",
+        "the file is empty",
+        "files must be 8 MiB or less",
+        "History isn't available to this device",
+        "A call is already in progress",
+        "Couldn't find your Muse's computer; pair again if this keeps happening",
+        "Muse didn't pick up in time",
+        "Microphone stopped",
+        "Invalid call options",
+    )
+    private val uploadRefused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)""")
+
+    fun safe(context: Context, raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        return when {
+            text.isEmpty() -> GENERIC
+            text in known || uploadRefused.matches(text) -> text
+            text == context.getString(R.string.call_audio_failed) -> text
+            else -> GENERIC
+        }
+    }
+}

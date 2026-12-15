@@ -23,7 +23,12 @@ object ChatModel {
         val parts = LinkedHashMap<String, String>()
         /** Set once the send's result supplied the final text; later events for these messages change nothing. */
         var sealed = false
+        /** Order of creation, to tell the lines a history answer was asked before from the ones that came after. */
+        val seq = ++seqCounter
+        /** What the user typed for a line of their own (the shown text may add "(with photo)"); empty when there is none. */
+        var raw = ""
     }
+    private var seqCounter = 0L
 
     val lines = mutableListOf<Line>()
     var historyNote: String? = null
@@ -31,6 +36,9 @@ object ChatModel {
     var image: ByteArray? = null
     var imageNote: String? = null
     var busy = false
+    /** A photo is being prepared; Send waits. [photoGen] changes when it is removed, so a late result is dropped. */
+    var preparing = false
+    private var photoGen = 0
     /** The page currently showing the conversation, if any. */
     var page: ChatPage? = null
 
@@ -59,30 +67,71 @@ object ChatModel {
     private val app get() = GadgetApplication.app
 
     fun refresh() { page?.render() }
-    fun showImageNote(text: String) { imageNote = text; page?.updateImageLabel() }
+    fun showImageNote(text: String) { imageNote = text; page?.photoChanged() }
 
-    /** Fetch the history each time the page opens, unless a send is in flight; the shown lines are replaced. */
+    private var historyRequests = 0
+    private var historyApplied = 0
+    /** The lines the last history answer made, and when: a live event for one of them just after is the same message. */
+    private val fromHistory = mutableListOf<Line>()
+    private val consumed = HashSet<Line>()
+    private var historyAt = 0L
+
+    private fun inHistoryGrace() = fromHistory.isNotEmpty() && android.os.SystemClock.elapsedRealtime() - historyAt < GRACE_MS
+
+    /**
+     * Fetch the history each time the page opens, unless a send is in flight. The answer is merged, not swapped in: lines
+     * made after the request (live events, a send) stay after the history, and the history rows they already cover are left
+     * out. An answer older than one already applied is dropped.
+     */
     fun loadHistory() {
         if (busy) return
+        val id = ++historyRequests
+        val asked = seqCounter
         ChatClient.history(app) { result ->
+            if (id < historyApplied) return@history
+            historyApplied = id
             val rows = result.optJSONArray("messages")
             if (result.optBoolean("ok") && rows != null) {
-                if (!busy) {
-                    lines.clear(); bound.clear(); held.clear(); lastFinal = null
-                    lines.addAll((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { Line(it.optString("role") == "user", it.optString("text")) })
-                    historyNote = null
-                }
+                val fetched = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                    .map { Line(it.optString("role") == "user", it.optString("text")).also { l -> l.raw = l.text } }.toMutableList()
+                val newer = lines.filter { it.seq > asked }
+                dropCovered(fetched, newer)
+                val kept = HashSet<Line>(newer)
+                lines.clear(); lines.addAll(fetched); lines.addAll(newer)
+                bound.entries.removeAll { it.value !in kept }
+                if (lastFinal !in kept) lastFinal = null
+                fromHistory.clear(); fromHistory.addAll(fetched); consumed.clear(); historyAt = android.os.SystemClock.elapsedRealtime()
+                historyNote = null
             } else historyNote = app.getString(R.string.chat_history_unavailable)
             refresh()
         }
     }
 
+    /** Removes the history rows that the newer lines already show: their own sent text, and the replies after it. */
+    private fun dropCovered(rows: MutableList<Line>, newer: List<Line>) {
+        var floor = 0
+        for (line in newer) {
+            if (line.mine) {
+                if (line.raw.isBlank()) continue
+                val at = rows.indexOfLast { it.mine && it.text.trim() == line.raw.trim() }
+                if (at >= 0) { rows.removeAt(at); floor = at }
+            } else if (!line.pending && !line.failed && line.text.isNotBlank()) {
+                var at = rows.size - 1
+                while (at >= maxOf(floor, rows.size - 4) && at >= 0) {
+                    val row = rows[at]
+                    if (!row.mine && row.text.isNotBlank() && line.text.contains(row.text.trim())) rows.removeAt(at)
+                    at--
+                }
+            }
+        }
+    }
+
     fun send(message: String, photo: ByteArray?) {
         busy = true
-        lines.add(Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message))
+        lines.add(Line(true, if (photo != null) app.getString(R.string.chat_with_photo, message) else message).also { it.raw = message })
         val waiting = Line(false, app.getString(R.string.chat_answering), pending = true)
         lines.add(waiting)
-        draft = ""; image = null; imageNote = null
+        draft = ""; image = null; imageNote = null; preparing = false; photoGen++
         sendStarted(waiting)
         ChatClient.send(app, message, photo, if (photo != null) "image/jpeg" else null) { result -> answered(waiting, result) }
     }
@@ -114,7 +163,7 @@ object ChatModel {
             if (text.isNotBlank() || !streamed) waiting.text = text.ifBlank { app.getString(R.string.chat_no_reply) }
             // A partial result (the wait ran out mid-answer) is not final: the stream keeps filling the line.
             if (text.isNotBlank() && !result.optBoolean("partial")) { waiting.sealed = true; lastFinal = waiting; lastFinalAt = android.os.SystemClock.elapsedRealtime() }
-        } else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))) }
+        } else { waiting.failed = true; waiting.text = app.getString(R.string.chat_failed, ErrorText.safe(app, result.optString("error", app.getString(R.string.err_no_detail)))) }
         // On the main thread like sending(), so a quick next send's flag can't be cleared by this one.
         current?.subscription?.sent(if (ok) result.toString() else null)
         refresh()
@@ -151,7 +200,13 @@ object ChatModel {
     /** The page went away: close the subscription and stop retrying. */
     fun stopLive() { main.removeCallbacks(retry); dropLive() }
 
-    private fun userArrived(text: String) { lines.add(Line(true, text)); refresh() }
+    private fun userArrived(text: String) {
+        if (inHistoryGrace()) {
+            val seen = fromHistory.firstOrNull { it.mine && it !in consumed && it.text.trim() == text.trim() }
+            if (seen != null) { consumed.add(seen); return }
+        }
+        lines.add(Line(true, text).also { it.raw = text }); refresh()
+    }
 
     /** New replies seen just after a send's result, kept off screen until they finish, by id. */
     private val held = LinkedHashMap<String, String>()
@@ -167,6 +222,12 @@ object ChatModel {
         if (text.isBlank()) return
         val existing = bound[id]
         val waiting = waitingLine
+        if (existing == null && !(waiting != null && waiting.pending) && inHistoryGrace()) {
+            // A message the history just showed, reaching the live stream late: it is that line, finished.
+            val t = text.trim()
+            val seen = fromHistory.firstOrNull { !it.mine && it !in consumed && (it.text.trim() == t || (!done && it.text.trim().startsWith(t))) }
+            if (seen != null) { consumed.add(seen); bound[id] = seen; seen.sealed = true; return }
+        }
         val final = lastFinal
         val inGrace = final != null && android.os.SystemClock.elapsedRealtime() - lastFinalAt < GRACE_MS
         if (existing == null && !(waiting != null && waiting.pending) && (inGrace || held.containsKey(id))) {
@@ -194,11 +255,15 @@ object ChatModel {
     }
 
     fun prepare(uri: Uri) {
+        val mine = ++photoGen
+        preparing = true; image = null
         showImageNote(app.getString(R.string.chat_preparing))
         worker.execute {
             // Throwable: an Error escaping an executor task would end the process.
             val outcome = try { ImagePrep.forMuse(app, uri).first to null } catch (e: IllegalArgumentException) { null to e.message } catch (_: Throwable) { null to null }
             main.post {
+                if (mine != photoGen) return@post   // removed, or another photo was picked since
+                preparing = false
                 image = outcome.first
                 showImageNote(if (outcome.first != null) app.getString(R.string.chat_photo_ready, outcome.first!!.size / 1024)
                              else outcome.second ?: app.getString(R.string.chat_image_failed))
@@ -206,7 +271,11 @@ object ChatModel {
         }
     }
 
-    fun reset() { stopLive(); bound.clear(); held.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false }
+    /** Drops the photo, or the one still being prepared. */
+    fun removePhoto() { photoGen++; preparing = false; image = null; imageNote = null; page?.photoChanged() }
+
+    fun reset() { stopLive(); bound.clear(); held.clear(); waitingLine = null; lastFinal = null; lines.clear(); historyNote = null; draft = ""; image = null; imageNote = null; busy = false
+        preparing = false; photoGen++; fromHistory.clear(); consumed.clear(); historyApplied = ++historyRequests }
 }
 
 /** The Chat page of the control screen. Views are rebuilt per visit; state is in [ChatModel]. */
@@ -275,6 +344,9 @@ class ChatPage(private val activity: Activity) {
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isFocusable = true
+            tag = "chat_list"
+            setBackgroundResource(R.drawable.list_focus)
+            setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4))
             contentDescription = activity.getString(R.string.chat_messages)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
@@ -283,7 +355,7 @@ class ChatPage(private val activity: Activity) {
         val input = Ui.field(activity, activity.getString(R.string.chat_hint), true).apply { setText(model.draft) }
         field = input
         content.addView(input)
-        val send = Ui.primaryButton(activity, activity.getString(R.string.chat_send)).apply { tag = "chat_send"; isEnabled = !model.busy; setOnClickListener { submit() } }
+        val send = Ui.primaryButton(activity, activity.getString(R.string.chat_send)).apply { tag = "chat_send"; isEnabled = canSend(); setOnClickListener { submit() } }
         sendButton = send
         val attach = Ui.secondaryButton(activity, activity.getString(R.string.chat_attach)).apply { tag = "chat_attach"; setOnClickListener { pickImage() } }
         val last = Ui.secondaryButton(activity, activity.getString(R.string.chat_last_photo)).apply { tag = "chat_last_photo"; setOnClickListener { useLastCameraPhoto() } }
@@ -317,10 +389,13 @@ class ChatPage(private val activity: Activity) {
         if (shownMic != true) recorder?.let { it.cancel(); recorder = null }   // the microphone left mid-recording
         host.removeAllViews()
         val buttons = fixedButtons.toMutableList()
+        if (model.image != null || model.preparing) {
+            buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_remove_photo)).apply { tag = "chat_remove_photo"; setOnClickListener { model.removePhoto() } })
+        }
         val mic = shownMic == true
         recordButton = null; timeLabel = null
         val recording = mic && recorder != null
-        fixedButtons.forEach { it.isEnabled = !recording && (it !== sendButton || !model.busy) }   // no second request while recording
+        fixedButtons.forEach { it.isEnabled = !recording && (it !== sendButton || canSend()) }   // no second request while recording
         if (mic && recorder != null) {
             // While recording only the recording controls are added: a call or dictation would fight for the microphone.
             buttons.add(Ui.primaryButton(activity, activity.getString(R.string.chat_voice_stop)).apply { tag = "chat_voice_stop"; setOnClickListener { finishRecording(send = true) } })
@@ -362,7 +437,7 @@ class ChatPage(private val activity: Activity) {
                 setPadding(0, activity.dp(6), 0, activity.dp(6))
             })
         }
-        sendButton?.isEnabled = !model.busy && recorder == null
+        sendButton?.isEnabled = canSend() && recorder == null
         recordButton?.isEnabled = !model.busy
         updateImageLabel()
     }
@@ -415,8 +490,14 @@ class ChatPage(private val activity: Activity) {
     }
     private fun note(text: String) = Ui.bodyText(activity, 14f).apply { this.text = text; setTextColor(activity.getColor(R.color.ink_dim)); setPadding(0, 0, 0, activity.dp(8)) }
 
+    /** Not while a reply is awaited or a photo is still being prepared (it would go without it). */
+    private fun canSend() = !model.busy && !model.preparing
+
+    /** The photo was picked, finished, failed or removed: its label, the Remove button and Send follow. */
+    internal fun photoChanged() { if (actionHost != null) renderActions(); render() }
+
     private fun submit() {
-        if (model.busy || recorder != null) return
+        if (model.busy || model.preparing || recorder != null) return
         snapshot()
         val text = model.draft.trim()
         val photo = model.image

@@ -18,7 +18,15 @@ import java.io.OutputStream;
 public class TestFileProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
+    /** ?delay=N sleeps N ms in query() and getType(); ?openDelay=N sleeps in openFile(): a source that answers slowly. */
+    private static void sleep(Uri uri, String param) {
+        final String value = uri.getQueryParameter(param);
+        if (value == null) return;
+        try { Thread.sleep(Long.parseLong(value)); } catch (InterruptedException | NumberFormatException ignored) { }
+    }
+
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        sleep(uri, "openDelay");
         final String hex = uri.getQueryParameter("hex");
         final String size = uri.getQueryParameter("size");
         final byte[] fixed;
@@ -47,8 +55,8 @@ public class TestFileProvider extends ContentProvider {
         } catch (IOException e) { throw new FileNotFoundException(); }
     }
 
-    @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) { return null; }
-    @Override public String getType(Uri uri) { return null; }
+    @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) { sleep(uri, "delay"); return null; }
+    @Override public String getType(Uri uri) { sleep(uri, "delay"); return null; }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
     @Override public int delete(Uri uri, String selection, String[] args) { return 0; }
     @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { return 0; }

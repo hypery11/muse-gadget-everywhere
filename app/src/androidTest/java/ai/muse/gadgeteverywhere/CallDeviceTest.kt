@@ -843,7 +843,7 @@ class CallDeviceTest {
         }
     }
 
-    @Test fun anEngineThatThrowsEndsTheCallWithItsClassName() {
+    @Test fun anEngineThatThrowsEndsTheCallWithAGenericMessage() {
         val engine = object : CallEngine {
             override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("secret")
             override fun hangUp() = true
@@ -852,7 +852,16 @@ class CallDeviceTest {
         assertTrue(CallSession.start(context))
         eventually { CallSession.state == "ended" }
         assertEquals("error", CallSession.endReason)
-        assertEquals("The call failed (IllegalStateException)", CallSession.endMessage)
+        assertEquals("Something went wrong", CallSession.endMessage)
+    }
+
+    @Test fun anEngineErrorWithAClassNameIsNotShown() {
+        val engine = FakeEngine().also { it.result = JSONObject().put("ok", false).put("error", "The call failed (CancelledError)"); it.release.countDown() }
+        useFake(engine)
+        assertTrue(CallSession.start(context))
+        eventually { CallSession.state == "ended" }
+        assertEquals("error", CallSession.endReason)
+        assertEquals("Something went wrong", CallSession.endMessage)
     }
 
     private val isTv get() = Hardware.isTv(context)

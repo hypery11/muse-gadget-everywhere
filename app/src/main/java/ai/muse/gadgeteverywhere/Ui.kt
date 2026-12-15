@@ -197,7 +197,7 @@ object Ui {
      * centered — full-bleed on phones, a composed column on a 1080p TV.
      * Returns the ScrollView (for setContentView) and the content column.
      */
-    fun screenFrame(context: Context): Pair<android.widget.ScrollView, LinearLayout> {
+    fun screenFrame(context: Context, view: android.widget.ScrollView = android.widget.ScrollView(context)): Pair<android.widget.ScrollView, LinearLayout> {
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             // 920dp sounds narrow until a 320dpi TV turns it into 1840px.
@@ -218,7 +218,7 @@ object Ui {
             fitsSystemWindows = true
             addView(content)
         }
-        val scroll = android.widget.ScrollView(context).apply {
+        val scroll = view.apply {
             setBackgroundColor(context.brand(R.color.bg))
             addView(center)
         }

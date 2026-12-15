@@ -549,16 +549,18 @@ class ParityDeviceTest {
         override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
     }
 
-    private fun <T> withShare(stub: ChatSender, intent: Intent, running: Boolean? = null, body: (android.app.Activity) -> T): T {
+    private fun <T> withShare(stub: ChatSender, intent: Intent, running: Boolean? = null, body: (android.app.Activity) -> T): T =
+        withShareScenario(stub, intent, running) { scenario -> body(scenario.activity()) }
+
+    private fun <T> withShareScenario(stub: ChatSender, intent: Intent, running: Boolean? = null,
+                                      body: (androidx.test.core.app.ActivityScenario<ShareActivity>) -> T): T {
         val old = ChatClient.sender
         ChatClient.sender = stub; ShareModel.reset()
         val oldRunning = ShareModel.serviceRunning
         ShareModel.serviceRunning = { running ?: false }
         try {
             androidx.test.core.app.ActivityScenario.launch<ShareActivity>(intent.setClass(context, ShareActivity::class.java)).use { scenario ->
-                var activity: android.app.Activity? = null
-                scenario.onActivity { activity = it }
-                return body(activity!!)
+                return body(scenario)
             }
         } finally { ChatClient.sender = old; ShareModel.reset(); ShareModel.serviceRunning = oldRunning }
     }
@@ -1251,6 +1253,327 @@ class ParityDeviceTest {
                 eventually { chatView(activity!!, "chat_send") != null }
                 settledWithFocus(activity!!)
                 assertFalse("the keyboard opened by itself", imeShown())
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    // ---- Task 9: polish ----
+
+    private val tooLongText = "This text is too long to send as a message (32 KB limit)."
+
+    @Test fun shareLimitCountsTheCaption() {
+        // 20 bytes below the limit, so a caption decides whether the whole message fits.
+        val body = "[gadget test] " + "a".repeat(32 * 1024 - 20 - 14)
+        assertEquals(32 * 1024 - 20, body.toByteArray(Charsets.UTF_8).size)
+        val stub = ShareStub()
+        withShare(stub, sendIntent("text/plain", text = body), true) { activity ->
+            eventually { chatView(activity, "share_send") != null }
+            assertTrue("the text alone fits", enabled(activity, "share_send"))
+            // Two-byte characters: 10 of them are 20 bytes + the 2-byte separator, over by 2 (10 characters + 2 would fit).
+            typeCaption(activity, "é".repeat(10))
+            eventually { chatTexts(activity).contains(tooLongText) }
+            assertFalse(enabled(activity, "share_send"))
+            click(activity, "share_send")
+            Thread.sleep(500)
+            assertEquals("nothing is sent over the limit", 0, stub.sends.get())
+            // 9 characters are 18 bytes + 2: exactly 32 KiB.
+            typeCaption(activity, "é".repeat(9))
+            eventually { enabled(activity, "share_send") }
+            assertFalse(chatTexts(activity).contains(tooLongText))
+            click(activity, "share_send")
+            eventually { stub.sends.get() == 1 }
+            assertEquals(32 * 1024, stub.texts[0].toByteArray(Charsets.UTF_8).size)
+        }
+    }
+
+    private fun scrollOf(activity: android.app.Activity): android.widget.ScrollView? {
+        var found: android.widget.ScrollView? = null
+        fun walk(v: View) { if (found == null && v is android.widget.ScrollView) found = v else if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+        instrumentation.runOnMainSync { walk(activity.window.decorView) }
+        return found
+    }
+
+    @Test fun sharePreviewOpensAtTheTop() {
+        val stub = ShareStub()
+        val long = "[gadget test] " + "line of shared text\n".repeat(1500)
+        withShare(stub, sendIntent("text/plain", text = long), true) { activity ->
+            eventually { chatView(activity, "share_caption") != null }
+            val scroll = scrollOf(activity)!!
+            Thread.sleep(1000)   // layout and any scroll-into-view for the focused field have settled
+            var scrollY = -1; var focused = false
+            instrumentation.runOnMainSync { scrollY = scroll.scrollY; focused = activity.window.decorView.findViewWithTag<View>("share_caption").isFocused }
+            assertEquals("the preview starts at the first line", 0, scrollY)
+            assertTrue("focus is on the first focusable view", focused)
+        }
+    }
+
+    @Test fun shareReadsTheProviderOffTheMainThread() {
+        val stub = ShareStub()
+        // The test provider sleeps 3 s in query() and again in getType().
+        val slow = android.net.Uri.parse("content://ai.muse.gadgeteverywhere.test.files/slow.bin?size=10&delay=3000")
+        withShare(stub, sendIntent("application/octet-stream", stream = slow), true) { activity ->
+            assertTrue("Loading… shows first", chatTexts(activity).contains("Loading…"))
+            val start = SystemClock.elapsedRealtime()
+            instrumentation.runOnMainSync { }
+            assertTrue("the main thread answers at once", SystemClock.elapsedRealtime() - start < 1000)
+            assertNull(chatView(activity, "share_save"))
+            eventually(30000) { chatView(activity, "share_save") != null }
+            assertFalse(chatTexts(activity).contains("Loading…"))
+            assertTrue(chatTexts(activity).any { it.startsWith("slow.bin") })
+            assertEquals(0, stub.uploads.get())
+        }
+    }
+
+    @Test fun aRestoredSentShareCannotBeSentAgain() {
+        val stub = ShareStub()
+        withShareScenario(stub, sendIntent("text/plain", text = "[gadget test] once"), true) { scenario ->
+            val first = scenario.activity()
+            eventually { chatView(first, "share_send") != null }
+            click(first, "share_send")
+            eventually { chatTexts(first).contains("share reply") }
+            assertEquals(1, stub.sends.get())
+            // The system recycled the process: the saved state survives, the in-memory share does not.
+            ShareModel.reset()
+            scenario.recreate()
+            val second = scenario.activity()
+            eventually { chatView(second, "share_send") != null }
+            assertFalse("a sent share can't be sent again", enabled(second, "share_send"))
+            click(second, "share_send")
+            Thread.sleep(500)
+            assertEquals(1, stub.sends.get())
+            assertTrue(chatTexts(second).contains("This was already sent."))
+        }
+    }
+
+    private fun pngHex(): String {
+        val bitmap = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray().joinToString("") { "%02x".format(it) }
+    }
+
+    @Test fun sendWaitsForThePhotoAndPhotoCanBeRemoved() {
+        val old = ChatClient.sender; val stub = Stub()
+        ChatClient.sender = stub; ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                val activity = scenario.activity()
+                eventually { chatView(activity, "chat_send") != null }
+                assertTrue(enabled(activity, "chat_send"))
+                assertNull("nothing to remove yet", chatView(activity, "chat_remove_photo"))
+                val slow = android.net.Uri.parse("content://ai.muse.gadgeteverywhere.test.files/p.png?hex=${pngHex()}&openDelay=1500")
+                instrumentation.runOnMainSync { ChatModel.prepare(slow) }
+                eventually { chatView(activity, "chat_remove_photo") != null }
+                assertFalse("Send waits for the photo", enabled(activity, "chat_send"))
+                instrumentation.runOnMainSync { findEdit(activity.window.decorView)!!.setText("[gadget test] waits") }
+                click(activity, "chat_send")
+                Thread.sleep(300)
+                assertTrue("nothing is sent while the photo is prepared", stub.sent.isEmpty())
+                // Removing it while it is prepared: the late result must not bring it back.
+                click(activity, "chat_remove_photo")
+                eventually { enabled(activity, "chat_send") }
+                assertNull(chatView(activity, "chat_remove_photo"))
+                Thread.sleep(2500)
+                assertNull("the removed photo stays removed", ChatModel.image)
+                assertTrue(enabled(activity, "chat_send"))
+                assertNull(chatView(activity, "chat_remove_photo"))
+                // A photo that finishes can be removed too.
+                val quick = android.net.Uri.parse("content://ai.muse.gadgeteverywhere.test.files/q.png?hex=${pngHex()}")
+                instrumentation.runOnMainSync { ChatModel.prepare(quick) }
+                eventually { ChatModel.image != null }
+                assertTrue(enabled(activity, "chat_send"))
+                assertNotNull(chatView(activity, "chat_remove_photo"))
+                click(activity, "chat_remove_photo")
+                eventually { ChatModel.image == null && chatView(activity, "chat_remove_photo") == null }
+                assertTrue(enabled(activity, "chat_send"))
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    /** True when the view's background draws differently with and without focus. */
+    private fun focusChangesTheBackground(view: View): Boolean {
+        val background = view.background?.constantState?.newDrawable()?.mutate() ?: return false
+        val w = view.width.coerceAtLeast(40); val h = view.height.coerceAtLeast(40)
+        fun drawn(state: IntArray): android.graphics.Bitmap {
+            background.setBounds(0, 0, w, h); background.state = state
+            val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            background.draw(android.graphics.Canvas(bitmap)); return bitmap
+        }
+        val plain = drawn(intArrayOf(android.R.attr.state_enabled))
+        val focused = drawn(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused))
+        return !plain.sameAs(focused)
+    }
+
+    @Test fun chatFocusIsVisible() {
+        val old = ChatClient.sender
+        ChatClient.sender = Stub(); ChatModel.reset()
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                val activity = scenario.activity()
+                eventually { chatView(activity, "chat_send") != null }
+                instrumentation.runOnMainSync {
+                    val root = activity.window.decorView
+                    val list = root.findViewWithTag<View>("chat_list")
+                    assertNotNull("the message list", list)
+                    assertTrue("the list can take focus", list.isFocusable)
+                    assertTrue("the message list shows focus", focusChangesTheBackground(list))
+                    for (tag in listOf("chat_send", "chat_attach", "chat_last_photo")) {
+                        assertTrue("$tag shows focus", focusChangesTheBackground(root.findViewWithTag(tag)))
+                    }
+                }
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
+    /** History answers wait for the test to let them go; the rows come from the call's own list. */
+    private class SlowHistory(private val calls: List<Pair<List<Pair<String, String>>, java.util.concurrent.CountDownLatch?>>) : ChatSender {
+        val calledCount = java.util.concurrent.atomic.AtomicInteger()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): org.json.JSONObject {
+            sent.add(text)
+            return org.json.JSONObject().put("ok", true).put("reply", "stub reply").put("partial", false)
+        }
+        override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", true)
+        override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", true)
+        override fun history(limit: Int): org.json.JSONObject {
+            val (rows, gate) = calls[minOf(calledCount.getAndIncrement(), calls.size - 1)]
+            gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            return org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray(rows.map { (role, text) ->
+                org.json.JSONObject().put("role", role).put("text", text) }))
+        }
+    }
+
+    private fun withChatHistory(sender: SlowHistory, body: (android.app.Activity, FakeSubscriber) -> Unit) {
+        val old = ChatClient.sender; val fake = FakeSubscriber(); val oldSubscriber = ChatModel.subscriber
+        ChatClient.sender = sender; ChatModel.reset(); ChatModel.subscriber = fake
+        try {
+            androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                val activity = scenario.activity()
+                eventually { chatView(activity, "chat_send") != null && fake.listener != null && sender.calledCount.get() >= 1 }
+                body(activity, fake)
+            }
+        } finally { ChatClient.sender = old; ChatModel.subscriber = oldSubscriber; ChatModel.reset() }
+    }
+
+    private fun countOf(activity: android.app.Activity, text: String) = chatTexts(activity).count { it == text }
+
+    @Test fun historyDoesNotDuplicateOrOverwriteNewerLines() {
+        // 1. Lines that arrive live while the history is on its way survive it, and a message the history
+        //    also holds is shown once.
+        var gate = java.util.concurrent.CountDownLatch(1)
+        withChatHistory(SlowHistory(listOf(listOf("assistant" to "old answer", "user" to "from elsewhere", "assistant" to "answer from elsewhere") to gate))) { activity, fake ->
+            fake.push { onUser("from elsewhere") }
+            fake.push { onReply("r-live", "answer from elsewhere", true) }
+            fake.push { onUser("typed after the request") }
+            eventually { countOf(activity, "answer from elsewhere") == 1 && countOf(activity, "You: typed after the request") == 1 }
+            gate.countDown()
+            eventually { countOf(activity, "old answer") == 1 }
+            Thread.sleep(300)
+            assertEquals(1, countOf(activity, "You: from elsewhere"))
+            assertEquals(1, countOf(activity, "answer from elsewhere"))
+            assertEquals("a live line the history lacks survives", 1, countOf(activity, "You: typed after the request"))
+        }
+        // 2. The line just sent is not shown twice when the history already holds it.
+        gate = java.util.concurrent.CountDownLatch(1)
+        // The history was requested before the send but is answered after it, so it already lists the sent message and its reply.
+        val sender = SlowHistory(listOf(listOf("assistant" to "older", "user" to "[gadget test] just sent", "assistant" to "stub reply") to gate))
+        withChatHistory(sender) { activity, _ ->
+            instrumentation.runOnMainSync {
+                findEdit(activity.window.decorView)!!.setText("[gadget test] just sent")
+                activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+            }
+            eventually { countOf(activity, "stub reply") == 1 }
+            gate.countDown()
+            eventually { countOf(activity, "older") == 1 }
+            Thread.sleep(300)
+            assertEquals(1, countOf(activity, "You: [gadget test] just sent"))
+            assertEquals(1, countOf(activity, "stub reply"))
+        }
+        // 3. A live event for a message the history already showed does not add it again.
+        withChatHistory(SlowHistory(listOf(listOf("user" to "asked earlier", "assistant" to "answered earlier") to null))) { activity, fake ->
+            eventually { countOf(activity, "answered earlier") == 1 }
+            fake.push { onUser("asked earlier") }
+            fake.push { onReply("r-late", "answered earlier", true) }
+            Thread.sleep(500)
+            assertEquals(1, countOf(activity, "You: asked earlier"))
+            assertEquals(1, countOf(activity, "answered earlier"))
+            // Something new is still added.
+            fake.push { onReply("r-new", "a fresh answer", true) }
+            eventually { countOf(activity, "a fresh answer") == 1 }
+        }
+        // 4. An older history that comes back late does not replace a newer one.
+        gate = java.util.concurrent.CountDownLatch(1)
+        withChatHistory(SlowHistory(listOf(listOf("assistant" to "stale") to gate, listOf("assistant" to "fresh") to null))) { activity, _ ->
+            instrumentation.runOnMainSync { ChatModel.loadHistory() }
+            eventually { countOf(activity, "fresh") == 1 }
+            gate.countDown()
+            Thread.sleep(500)
+            assertEquals(0, countOf(activity, "stale"))
+            assertEquals(1, countOf(activity, "fresh"))
+        }
+    }
+
+    /** Answers every send, voice note and upload with the same failure. */
+    private class Failing(val error: String) : ChatSender {
+        override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int) = org.json.JSONObject().put("ok", false).put("error", error)
+        override fun sendVoice(wav: ByteArray, waitS: Int) = org.json.JSONObject().put("ok", false).put("error", error)
+        override fun upload(name: String, bytes: ByteArray, mime: String) = org.json.JSONObject().put("ok", false).put("error", error)
+        override fun history(limit: Int) = org.json.JSONObject().put("ok", true).put("messages", org.json.JSONArray())
+    }
+
+    @Test fun screensNeverShowExceptionClassNames() {
+        val table = listOf(
+            "Not connected to Muse" to "Not connected to Muse",
+            "The Muse did not answer in time" to "The Muse did not answer in time",
+            "The service gave an unreadable reply" to "The service gave an unreadable reply",
+            "Couldn't send the voice note" to "Couldn't send the voice note",
+            "That recording can't be sent" to "That recording can't be sent",
+            "Can't use this image" to "Can't use this image",
+            "The Muse refused the upload (HTTP 500)" to "The Muse refused the upload (HTTP 500)",
+            "A call is already in progress" to "A call is already in progress",
+            "Couldn't start the microphone or speaker" to "Couldn't start the microphone or speaker",
+            "the reply stream failed (ClientConnectorError)" to "Something went wrong",
+            "PyException: boom" to "Something went wrong",
+            "com.chaquo.python.PyException" to "Something went wrong",
+            "IllegalStateException" to "Something went wrong",
+            "The call failed (CancelledError)" to "Something went wrong",
+            "Not connected to Muse (ConnectionResetError)" to "Something went wrong",
+            "" to "Something went wrong",
+        )
+        for ((raw, shown) in table) assertEquals(raw, shown, ErrorText.safe(context, raw))
+
+        // The chat page, for a text message and for a voice note.
+        val old = ChatClient.sender
+        try {
+            for ((raw, shown) in listOf("the reply stream failed (ClientConnectorError)" to "Something went wrong", "Not connected to Muse" to "Not connected to Muse")) {
+                ChatClient.sender = Failing(raw); ChatModel.reset()
+                androidx.test.core.app.ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java).putExtra("page", 5)).use { scenario ->
+                    val activity = scenario.activity()
+                    eventually { chatView(activity, "chat_send") != null }
+                    instrumentation.runOnMainSync {
+                        findEdit(activity.window.decorView)!!.setText("[gadget test] boom")
+                        activity.window.decorView.findViewWithTag<View>("chat_send").performClick()
+                    }
+                    eventually { chatTexts(activity).contains("Couldn't send: $shown") }
+                    assertTrue(chatTexts(activity).none { it.contains("ClientConnector") })
+                    eventually { enabled(activity, "chat_send") }
+                    instrumentation.runOnMainSync { ChatModel.sendVoice(ByteArray(64), 2) }
+                    eventually { chatTexts(activity).count { it == "Couldn't send: $shown" } == 2 }
+                    assertTrue(chatTexts(activity).none { it.contains("ClientConnector") })
+                }
+            }
+            // The share screen, for a message and for a file.
+            ChatModel.reset()
+            val bad = "the reply stream failed (ClientConnectorError)"
+            withShare(Failing(bad), sendIntent("text/plain", text = "[gadget test] shared"), true) { activity ->
+                eventually { chatView(activity, "share_send") != null }
+                click(activity, "share_send")
+                eventually { chatTexts(activity).contains("Couldn't send: Something went wrong") }
+            }
+            withShare(Failing("PyException: nope"), sendIntent("application/octet-stream", stream = sharedFile("a.bin", byteArrayOf(1, 2, 3))), true) { activity ->
+                eventually { chatView(activity, "share_save") != null }
+                click(activity, "share_save")
+                eventually { chatTexts(activity).contains("Couldn't save: Something went wrong") }
             }
         } finally { ChatClient.sender = old; ChatModel.reset() }
     }

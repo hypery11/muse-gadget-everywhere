@@ -167,7 +167,7 @@ object CallSession {
             else result = engine.run(a, CallListener { handle(it, token) }, options)
         } catch (e: Throwable) {
             result = JSONObject().put("ok", false)
-                .put("error", app.getString(R.string.call_failed, e.javaClass.simpleName.ifEmpty { "Error" }))
+                .put("error", ErrorText.GENERIC)   // never the exception's class name
         } finally {
             try { a?.close() } catch (_: Throwable) { }
         }
@@ -186,7 +186,7 @@ object CallSession {
                 reason = result.optString("reason", "hung_up").ifEmpty { "hung_up" }
                 message = messageFor(app, reason)
             } else {
-                val error = result?.optString("error").orEmpty().ifEmpty { app.getString(R.string.call_failed, "Error") }
+                val error = ErrorText.safe(app, result?.optString("error"))
                 reason = "error"
                 message = if (error == "Not connected to Muse") "$error. ${app.getString(R.string.call_start_service_hint)}" else error
             }

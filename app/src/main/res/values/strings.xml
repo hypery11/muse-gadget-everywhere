@@ -161,6 +161,7 @@
     <string name="chat_preparing">Preparing the photo…</string>
     <string name="chat_photo_ready">Photo ready to send (%1$d KB).</string>
     <string name="chat_image_failed">Couldn\'t use this photo.</string>
+    <string name="chat_remove_photo">Remove photo</string>
     <string name="chat_no_picker">No photo picker is available on this device.</string>
     <string name="chat_no_camera_photo">No camera photo yet. Take one from Device, then Camera.</string>
     <string name="home_title">A new life for this device.</string>
@@ -287,6 +288,8 @@
     <string name="share_refused">Your Muse doesn\'t accept files from this device.</string>
     <string name="share_upload_failed">Couldn\'t save: %1$s</string>
     <string name="share_saved">Saved to your Muse files.</string>
+    <string name="share_loading">Loading…</string>
+    <string name="share_already_sent">This was already sent.</string>
     <string name="share_sending">Sending...</string>
     <string name="share_saving">Saving...</string>
     <string name="share_file_line">%1$s (%2$s)</string>
@@ -333,5 +336,5 @@
     <string name="call_end_service_stopped">Call ended because the service stopped</string>
     <string name="call_start_service_hint">Start the service first.</string>
     <string name="call_audio_failed">Couldn\'t start the microphone or speaker</string>
-    <string name="call_failed">The call failed (%1$s)</string>
+    <string name="error_generic">Something went wrong</string>
 </resources>

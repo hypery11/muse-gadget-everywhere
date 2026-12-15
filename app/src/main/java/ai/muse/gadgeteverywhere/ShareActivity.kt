@@ -89,7 +89,7 @@ object ShareModel {
 
     private fun handleSend(entry: Entry, result: org.json.JSONObject) {
         if (result.optBoolean("ok")) finish(entry, ChatClient.replyText(result).ifBlank { app.getString(R.string.chat_no_reply) }, false, true)
-        else finish(entry, app.getString(R.string.chat_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
+        else finish(entry, app.getString(R.string.chat_failed, ErrorText.safe(app, result.optString("error", app.getString(R.string.err_no_detail)))), true, false)
     }
 
     fun saveFile(entry: Entry, item: ShareContent.FileItem) {
@@ -105,7 +105,7 @@ object ShareModel {
                     when {
                         result.optBoolean("ok") -> finish(entry, app.getString(R.string.share_saved), false, true)
                         result.optInt("status") == 403 -> finish(entry, app.getString(R.string.share_refused), true, false)
-                        else -> finish(entry, app.getString(R.string.share_upload_failed, result.optString("error", app.getString(R.string.err_no_detail))), true, false)
+                        else -> finish(entry, app.getString(R.string.share_upload_failed, ErrorText.safe(app, result.optString("error", app.getString(R.string.err_no_detail)))), true, false)
                     }
                 }
             }
@@ -129,6 +129,17 @@ object ShareModel {
     }
 }
 
+/**
+ * Opens at the top: until the first key or touch, focus moving to a field further down (the caption sits below
+ * the whole shared text) does not scroll the page, so the preview is read from its first line.
+ */
+private class TopScrollView(context: Context) : android.widget.ScrollView(context) {
+    private var untouched = true
+    override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?): Int = if (untouched) 0 else super.computeScrollDeltaToGetChildRectOnScreen(rect)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent?): Boolean { untouched = false; return super.dispatchKeyEvent(event) }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean { untouched = false; return super.dispatchTouchEvent(ev) }
+}
+
 /** The share target: text and photos go to the main chat, other files go to the Muse's file area. */
 class ShareActivity : Activity() {
     private var content: ShareContent = ShareContent.Invalid()
@@ -147,10 +158,28 @@ class ShareActivity : Activity() {
         val token = savedInstanceState?.getLong("share_token") ?: System.nanoTime()
         myToken = token
         state = ShareModel.entry(token)
-        content = parse(intent)
+        // A share that was sent before the process was recycled must not go out a second time.
+        if (savedInstanceState?.getBoolean("share_done") == true && !state.done) {
+            state.done = true; state.status = getString(R.string.share_already_sent); state.statusFailed = false
+        }
+        if (streamOf(intent) == null) { show(parse(intent)); return }
+        // Reading the other app's provider (query, getType) can be slow: do it off the main thread, "Loading…" meanwhile.
+        val (frame, column) = Ui.screenFrame(this)
+        column.addView(Ui.twoToneTitle(this, "Muse", "", 28f))
+        column.addView(Ui.bodyText(this, 16f).apply { text = getString(R.string.share_loading); tag = "share_loading"; setPadding(0, dp(10), 0, dp(6)) })
+        setContentView(frame)
+        val request = intent
+        Thread {
+            val parsed = try { parse(request) } catch (_: Throwable) { ShareContent.Invalid() }
+            runOnUiThread { if (!isDestroyed && !isFinishing) show(parsed) }
+        }.start()
+    }
+
+    private fun show(parsed: ShareContent) {
+        content = parsed
         val item = content
         tooLarge = item is ShareContent.FileItem && item.size > ShareModel.MAX_FILE_BYTES
-        val (scroll, column) = Ui.screenFrame(this)
+        val (scroll, column) = Ui.screenFrame(this, TopScrollView(this))
         column.addView(Ui.twoToneTitle(this, "Muse", "", 28f))
         val body = Ui.bodyText(this, 16f).apply { setPadding(0, dp(10), 0, dp(6)) }
         val buttons = mutableListOf<View>()
@@ -201,7 +230,7 @@ class ShareActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        snapshot(); outState.putLong("share_token", myToken)
+        snapshot(); outState.putLong("share_token", myToken); outState.putBoolean("share_done", state.done)
     }
     override fun onResume() { super.onResume(); state.screen = this; render() }
     override fun onPause() { snapshot(); if (state.screen === this) state.screen = null; super.onPause() }
@@ -215,7 +244,14 @@ class ShareActivity : Activity() {
 
     private fun titled(res: Int) = Ui.sectionTitle(this, getString(res))
     private fun captionField(hint: Int): View {
-        val field = Ui.field(this, getString(hint), true).apply { setText(state.caption); tag = "share_caption" }
+        val field = Ui.field(this, getString(hint), true).apply {
+            setText(state.caption); tag = "share_caption"
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { snapshot(); render() }   // the limit counts the caption
+            })
+        }
         caption = field; return field
     }
     private fun mainButton(label: Int, tag: String, action: () -> Unit): Button {
@@ -223,10 +259,17 @@ class ShareActivity : Activity() {
         main = b; return b
     }
 
+    /** What goes out for a shared text: the caption (if any) above it. Its UTF-8 size is what the limit counts. */
+    private fun composed(item: ShareContent.Message) = if (state.caption.isBlank()) item.text else state.caption.trim() + "\n\n" + item.text
+    private fun overLimit(): Boolean {
+        val item = content as? ShareContent.Message ?: return false
+        return composed(item).toByteArray(Charsets.UTF_8).size > ShareModel.MAX_TEXT_BYTES
+    }
+
     private fun send(item: ShareContent) {
-        if (!ShareModel.serviceRunning()) return
+        if (!ShareModel.serviceRunning() || overLimit()) return
         when (item) {
-            is ShareContent.Message -> ShareModel.sendText(state, if (state.caption.isBlank()) item.text else state.caption.trim() + "\n\n" + item.text)
+            is ShareContent.Message -> ShareModel.sendText(state, composed(item))
             is ShareContent.Photo -> ShareModel.sendPhoto(state, item.uri, state.caption.trim())
             else -> {}
         }
@@ -236,11 +279,12 @@ class ShareActivity : Activity() {
         val running = ShareModel.serviceRunning()
         notice?.visibility = if (running) View.GONE else View.VISIBLE
         openApp?.visibility = if (running) View.GONE else View.VISIBLE
-        val shownStatus = state.status ?: if (tooLarge) getString(R.string.share_too_large) else null
+        val tooLong = overLimit()
+        val shownStatus = state.status ?: if (tooLarge) getString(R.string.share_too_large) else if (tooLong) getString(R.string.share_text_too_long) else null
         statusView?.text = shownStatus ?: ""
-        statusView?.setTextColor(getColor(if (state.statusFailed || (state.status == null && tooLarge)) R.color.bad else R.color.ink))
+        statusView?.setTextColor(getColor(if (state.statusFailed || (state.status == null && (tooLarge || tooLong))) R.color.bad else R.color.ink))
         statusView?.visibility = if (shownStatus == null) View.GONE else View.VISIBLE
-        main?.isEnabled = running && !state.busy && !state.done && !tooLarge
+        main?.isEnabled = running && !state.busy && !state.done && !tooLarge && !tooLong
         caption?.isEnabled = !state.busy && !state.done
         // D-pad order: caption, the main button, then Open the app; only views that can take focus.
         val order = listOfNotNull<View>(caption, main, openApp).filter { it.isEnabled && it.visibility == View.VISIBLE }
