@@ -285,7 +285,15 @@ class ChatPage(private val activity: Activity) {
     private var shownMic: Boolean? = null
     private var recorder: VoiceNoteRecorder? = null
     private var recordButton: Button? = null
+    private var dictateButton: Button? = null
     private var timeLabel: TextView? = null
+    /** A call going on (in the background on a phone) has the microphone: a voice note or dictation would compete with it. */
+    private val callObserver: () -> Unit = { callChanged() }
+    private fun callFree() = !CallSession.isActive()
+    private fun callChanged() {
+        recordButton?.isEnabled = !model.busy && callFree()
+        dictateButton?.isEnabled = callFree()
+    }
     private val ticker = object : Runnable {
         override fun run() {
             val r = recorder ?: return
@@ -325,8 +333,9 @@ class ChatPage(private val activity: Activity) {
         cancelRecording()
         snapshot()
         audio?.unregisterAudioDeviceCallback(deviceCallback); audio = null
+        CallSession.unobserve(callObserver)
         actionHost = null
-        container = null; field = null; imageLabel = null; sendButton = null; recordButton = null; timeLabel = null
+        container = null; field = null; imageLabel = null; sendButton = null; recordButton = null; dictateButton = null; timeLabel = null
         if (model.page === this) { model.page = null; model.stopLive() }
     }
 
@@ -366,6 +375,7 @@ class ChatPage(private val activity: Activity) {
             it.registerAudioDeviceCallback(deviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
             audio = it
         }
+        CallSession.unobserve(callObserver); CallSession.observe(callObserver)
         model.page = this
         render()
         ChatModel.loadHistory()
@@ -387,7 +397,7 @@ class ChatPage(private val activity: Activity) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_remove_photo)).apply { tag = "chat_remove_photo"; setOnClickListener { model.removePhoto() } })
         }
         val mic = shownMic == true
-        recordButton = null; timeLabel = null
+        recordButton = null; dictateButton = null; timeLabel = null
         val recording = mic && recorder != null
         fixedButtons.forEach { it.isEnabled = !recording && (it !== sendButton || canSend()) }   // no second request while recording
         if (mic && recorder != null) {
@@ -396,9 +406,11 @@ class ChatPage(private val activity: Activity) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_voice_cancel)).apply { tag = "chat_voice_cancel"; setOnClickListener { finishRecording(send = false) } })
         } else if (mic) {
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_call)).apply { tag = "chat_call"; setOnClickListener { activity.startActivity(Intent(activity, CallActivity::class.java)) } })
-            buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_dictate)).apply { tag = "chat_dictate"; setOnClickListener { dictate() } })
+            buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_dictate)).apply {
+                tag = "chat_dictate"; isEnabled = callFree(); setOnClickListener { dictate() }
+            }.also { dictateButton = it })
             buttons.add(Ui.secondaryButton(activity, activity.getString(R.string.chat_voice_record)).apply {
-                tag = "chat_voice"; isEnabled = !model.busy; setOnClickListener { startRecording() }
+                tag = "chat_voice"; isEnabled = !model.busy && callFree(); setOnClickListener { startRecording() }
             }.also { recordButton = it })
         }
         buttons.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
@@ -432,13 +444,13 @@ class ChatPage(private val activity: Activity) {
             })
         }
         sendButton?.isEnabled = canSend() && recorder == null
-        recordButton?.isEnabled = !model.busy
+        recordButton?.isEnabled = !model.busy && callFree()
         updateImageLabel()
     }
 
     /** Tap to start; the button row changes to Stop and send / Cancel. Needs the microphone permission. */
     private fun startRecording() {
-        if (recorder != null || model.busy) return
+        if (recorder != null || model.busy || !callFree()) return
         if (!micGrantedNow()) { requestMic(activity); return }
         val r = recorderFactory(activity)
         r.onLimit = { activity.runOnUiThread { if (recorder === r) finishRecording(send = true) } }
@@ -521,6 +533,7 @@ class ChatPage(private val activity: Activity) {
     }
 
     private fun dictate() {
+        if (!callFree()) return
         try {
             activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), DICTATE)

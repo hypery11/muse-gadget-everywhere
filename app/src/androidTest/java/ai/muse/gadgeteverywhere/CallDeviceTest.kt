@@ -454,6 +454,36 @@ class CallDeviceTest {
         } finally { ChatClient.sender = old }
     }
 
+    @Test fun voiceNoteAndDictateWaitWhileACallGoesOn() {
+        val old = ChatClient.sender
+        ChatClient.sender = QuietSender(); ChatModel.reset()
+        try {
+            val engine = FakeEngine(); useFake(engine)
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null && tagged(current(), "chat_dictate") != null }
+                assertTrue(enabled(current(), "chat_voice")); assertTrue(enabled(current(), "chat_dictate"))
+                assertTrue(CallSession.start(context))
+                eventually { engine.runs.get() == 1 }
+                eventually { !enabled(current(), "chat_voice") && !enabled(current(), "chat_dictate") }
+                assertTrue("the call itself can still be opened", enabled(current(), "chat_call"))
+                CallSession.hangUp()
+                eventually { !CallSession.isActive() }
+                eventually { enabled(current(), "chat_voice") && enabled(current(), "chat_dictate") }
+            }
+            // A chat page opened while a call goes on in the background starts with both off.
+            val next = FakeEngine(); useFake(next)
+            assertTrue(CallSession.start(context))
+            eventually { next.runs.get() == 1 }
+            withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
+                eventually { tagged(current(), "chat_voice") != null }
+                assertFalse(enabled(current(), "chat_voice")); assertFalse(enabled(current(), "chat_dictate"))
+                click(current(), "chat_voice")
+                Thread.sleep(300)
+                assertNull("no recording while the call has the microphone", tagged(current(), "chat_voice_stop"))
+            }
+        } finally { ChatClient.sender = old; ChatModel.reset() }
+    }
+
     @Test fun voiceNoteRecordsAWavUnderTheCap() {
         Hardware.micOverride = null
         val recorder = VoiceNoteRecorder(context)
