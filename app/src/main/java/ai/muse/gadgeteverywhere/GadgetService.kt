@@ -78,6 +78,9 @@ class GadgetService : Service() {
             return true
         }
 
+        /** The system's startForeground with a type (API 29+); tests swap it to make the system refuse a type change. */
+        @Volatile internal var startForegroundTyped: (GadgetService, Int, Notification, Int) -> Unit =
+            { s, id, n, t -> if (Build.VERSION.SDK_INT >= 29) s.startForeground(id, n, t) }
         /** Tests only: the foreground type last given to the system, or -1 when the service is not running. */
         internal fun foregroundTypeForTest(): Int {
             val service = instance.get() ?: return -1
@@ -177,18 +180,26 @@ class GadgetService : Service() {
                     (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, note)
                 } else {
                     try {
-                        startForeground(NOTIFICATION_ID, note, type)
+                        startForegroundTyped(this, NOTIFICATION_ID, note, type)
                         lastType = type
                     } catch (e: RuntimeException) {
-                        // The system refuses the microphone type when the app is not visible or lacks the permission.
-                        // That must not take the service down: carry on without it, and let the screen know so a
-                        // phone hangs up when it is left, as a TV does.
-                        if (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0) throw e
-                        Log.w("GadgetService", "Microphone service type refused: ${e.javaClass.simpleName}")
-                        micRefused = true
-                        val without = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv()
-                        startForeground(NOTIFICATION_ID, note, without)
-                        lastType = without
+                        val mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        if (type and mic != 0) {
+                            // The system refuses the microphone type when the app is not visible or lacks the permission.
+                            // That must not take the service down: carry on without it, and let the screen know so a
+                            // phone hangs up when it is left, as a TV does.
+                            Log.w("GadgetService", "Microphone service type refused: ${e.javaClass.simpleName}")
+                            micRefused = true
+                            val without = type and mic.inv()
+                            startForegroundTyped(this, NOTIFICATION_ID, note, without)
+                            lastType = without
+                        } else if (lastType >= 0 && lastType and mic != 0) {
+                            // Dropping the microphone type after a call can be refused too while the app is in the
+                            // background. The service is still in the foreground with its old type: keep it running,
+                            // show the new text, and let the next refresh try the type again.
+                            Log.w("GadgetService", "Service type change refused: ${e.javaClass.simpleName}")
+                            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, note)
+                        } else throw e
                     }
                 }
             } else startForeground(NOTIFICATION_ID, note)
@@ -215,7 +226,8 @@ class GadgetService : Service() {
         if (inCall) {
             val open = PendingIntent.getActivity(this, 1, Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val hang = PendingIntent.getService(this, 2, Intent(this, GadgetService::class.java).setAction(ACTION_HANG_UP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            return builder.setContentTitle(title).setContentText(getString(R.string.notif_in_call)).setContentIntent(open)
+            // Android 14+ lets the user swipe this away while the microphone stays open: that hangs up, as Hang up does.
+            return builder.setContentTitle(title).setContentText(getString(R.string.notif_in_call)).setContentIntent(open).setDeleteIntent(hang)
                 .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), getString(R.string.call_hang_up), hang).build())
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setOngoing(true).build()
         }

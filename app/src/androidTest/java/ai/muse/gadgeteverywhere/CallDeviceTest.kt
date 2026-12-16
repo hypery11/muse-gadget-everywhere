@@ -1075,7 +1075,55 @@ class CallDeviceTest {
                 eventually(3000) { CallSession.state == "ended" }
                 assertEquals("hung_up", CallSession.endReason)
                 eventually { manager.activeNotifications.none { it.notification.actions?.any { a -> a.title?.toString() == "Hang up" } == true } }
+                Thread.sleep(500)
+                assertTrue("the service keeps running after a hang-up in the background", GadgetService.foregroundTypeForTest() >= 0)
             }
+        }
+    }
+
+    /** The in-call notification on Android 14+ can be swiped away: that hangs up, as its Hang up action does. */
+    @Test fun dismissingTheCallNotificationHangsUp() {
+        val engine = FakeEngine(); useFake(engine)
+        withService {
+            withActivity(CallActivity::class.java) { _, current ->
+                dialAndWaitForRun(current, engine)
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                lateinit var note: android.app.Notification
+                eventually { note = manager.activeNotifications.map { it.notification }
+                    .firstOrNull { n -> n.actions?.any { it.title?.toString() == "Hang up" } == true } ?: return@eventually false; true }
+                assertNotNull("the in-call notification hangs up when dismissed", note.deleteIntent)
+                note.deleteIntent.send()
+                eventually(3000) { CallSession.state == "ended" }
+                assertEquals("hung_up", CallSession.endReason)
+            }
+        }
+    }
+
+    /** Dropping the microphone type after a call can be refused while the app is in the background: the service stays. */
+    @Test fun aRefusedServiceTypeChangeAfterACallKeepsTheService() {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30)
+        val mic = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val engine = FakeEngine(); useFake(engine)
+        val system = GadgetService.startForegroundTyped
+        withService {
+            try {
+                assertTrue(CallSession.start(context))
+                eventually { engine.runs.get() == 1 }
+                eventually { GadgetService.foregroundTypeForTest() and mic != 0 }
+                GadgetService.startForegroundTyped = { service, id, note, type ->
+                    if (type and mic == 0) throw IllegalStateException("refused") else system(service, id, note, type)
+                }
+                CallSession.hangUp()
+                eventually(3000) { !CallSession.isActive() }
+                Thread.sleep(500)
+                assertTrue("the service keeps running", GadgetService.foregroundTypeForTest() >= 0)
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                eventually { manager.activeNotifications.none { it.notification.actions?.any { a -> a.title?.toString() == "Hang up" } == true } }
+                // Allowed again (back in the foreground): the next refresh drops the type.
+                GadgetService.startForegroundTyped = system
+                GadgetService.playbackActive(false)
+                eventually { GadgetService.foregroundTypeForTest() and mic == 0 }
+            } finally { GadgetService.startForegroundTyped = system }
         }
     }
 
