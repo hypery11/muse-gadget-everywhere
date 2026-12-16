@@ -198,6 +198,12 @@ class CallAudio(
     /** Next 40 ms frame (960 samples, 1920 bytes of PCM16LE at 24 kHz), or null. Never blocks. */
     fun readFrame(): ByteArray? = synchronized(lock) { if (closed) null else captured.removeFirstOrNull() }
 
+    /**
+     * Captured bytes waiting for [readFrame]; 0 after close. The call reads this as upstream's `backlog_bytes`, so it
+     * paces against the wall clock and catches up instead of falling behind the microphone by every send's cost.
+     */
+    fun queuedCaptureBytes(): Int = synchronized(lock) { if (closed) 0 else captured.size * FRAME_BYTES }
+
     /** Drop everything captured so far, and reset [captureDropped]. */
     fun clearCapture() {
         synchronized(lock) {

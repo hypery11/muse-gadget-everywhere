@@ -63,11 +63,23 @@ class _NoVm(Exception):
 class AndroidAudio:
     """Upstream LiveAudio's interface over Kotlin's CallAudio (24 kHz PCM16LE mono, 40 ms frames).
 
-    The caller owns the CallAudio: a call never closes it.
+    The call reads it as its source, not ``frames()`` alone, so upstream's VoiceCall sees ``backlog_bytes`` (the
+    contract wakeword_input uses): it then paces input against the wall clock and catches up on queued capture.
+    Without it each frame goes 40 ms after the previous send finished, a live microphone falls behind by every
+    send's cost, and CallAudio's 320 ms queue drops audio. The caller owns the CallAudio: a call never closes it.
     """
 
     def __init__(self, bridge) -> None:
         self._bridge = bridge
+
+    @property
+    def backlog_bytes(self) -> int:
+        """Captured audio waiting in CallAudio, not yet taken by the call."""
+        return int(self._bridge.queuedCaptureBytes())
+
+    def __aiter__(self):
+        # The call reads the audio itself, so it can see the backlog.
+        return self.frames()
 
     async def frames(self):
         # Admission can take seconds: do not replay pre-call capture.
@@ -264,7 +276,9 @@ async def _invoke(audio, realtime: bool, listener, options: dict) -> str:
                          idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
                          on_event=lambda event: _forward(listener, event))
         ready = asyncio.create_task(_announce_ready(call, listener))
-        return await call.run(audio.frames(), audio, realtime_input=realtime)
+        # The live audio is passed whole so upstream sees its backlog; a WAV file has none and goes as upstream's CLI sends it.
+        source = audio if isinstance(audio, AndroidAudio) else audio.frames()
+        return await call.run(source, audio, realtime_input=realtime)
     finally:
         if ready is not None:
             ready.cancel()

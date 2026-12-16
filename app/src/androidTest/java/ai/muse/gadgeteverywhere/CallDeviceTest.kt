@@ -268,6 +268,25 @@ class CallDeviceTest {
         assertTrue("kept $kept", kept <= 8)
     }
 
+    /** What upstream's VoiceCall reads as backlog_bytes through the overlay's AndroidAudio. */
+    @Test fun queuedCaptureBytesIsTheCaptureWaitingToBeRead() {
+        val src = FastSource()
+        val a = call(src)
+        Thread.sleep(300)
+        assertEquals("a full queue", 8 * 1920, a.queuedCaptureBytes())
+        src.paused = true
+        Thread.sleep(50)
+        assertNotNull(a.readFrame())
+        assertEquals(7 * 1920, a.queuedCaptureBytes())
+        a.clearCapture()
+        assertEquals(0, a.queuedCaptureBytes())
+        src.paused = false
+        Thread.sleep(100)
+        assertTrue("queued ${a.queuedCaptureBytes()}", a.queuedCaptureBytes() > 0 && a.queuedCaptureBytes() % 1920 == 0)
+        a.close()
+        assertEquals(0, a.queuedCaptureBytes())
+    }
+
     @Test fun losingAudioFocusEndsTheCall() {
         // The test steals focus with an AudioFocusRequest, which API 24 and 25 do not have.
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 26)

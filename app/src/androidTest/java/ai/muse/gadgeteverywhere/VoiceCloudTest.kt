@@ -132,29 +132,57 @@ class VoiceCloudTest {
         assertTrue("no non-empty transcript event", nonEmpty >= 1)
     }
 
+    /**
+     * CallAudio as the call reads it, noting [CallAudio.captureDropped] whenever the call takes a frame. After the call's
+     * last read, upstream still ends the call with Muse and closes the link before Python returns, and the capture queue
+     * fills up meanwhile: those drops are frames nobody was reading any more, so the check counts drops up to the last read.
+     */
+    class ReadingBridge(private val audio: CallAudio) {
+        @Volatile var droppedWhileReading = 0; private set
+        fun readFrame(): ByteArray? = audio.readFrame()?.also { droppedWhileReading = audio.captureDropped }
+        fun queuedCaptureBytes(): Int = audio.queuedCaptureBytes()
+        fun clearCapture() { audio.clearCapture(); droppedWhileReading = 0 }
+        fun isActive(): Boolean = audio.isActive()
+        fun write(pcm: ByteArray): Int = audio.write(pcm)
+        fun flush(): Int = audio.flush()
+        fun close() = audio.close()
+    }
+
     @Test fun cloudVoiceCallThroughTheAndroidAudioPath() {
         cloud(); connected()
         val input = speech("gadget test. Please say the word pong.", 24000)
         val transcripts = CopyOnWriteArrayList<String>()
         val audio = CallAudio(context, WavCapture(input))
+        val bridge = ReadingBridge(audio)
+        val atFirstResponse = java.util.concurrent.atomic.AtomicInteger(-1)
+        val counting = counted(transcripts)
+        val listener = CallListener { json ->
+            val type = try { JSONObject(json).optString("type") } catch (_: Exception) { "" }
+            if (type == "response") atFirstResponse.compareAndSet(-1, audio.captureDropped)
+            counting.onEvent(json)
+        }
         val options = JSONObject().put("full_duplex", false).put("idle_timeout", 20).put("overall_timeout", 120)
         val started = SystemClock.elapsedRealtime()
         val result: JSONObject
+        val droppedAtReturn: Int
         try {
             assertTrue("the audio did not start (microphone or speaker refused)", audio.start())
             result = JSONObject(Python.getInstance().getModule("androidtv.voice")
-                .callAttr("start", audio, counted(transcripts), options.toString()).toString())
+                .callAttr("start", bridge, listener, options.toString()).toString())
+            droppedAtReturn = audio.captureDropped
         } finally {
             audio.close()
         }
         val seconds = (SystemClock.elapsedRealtime() - started) / 1000
         val nonEmpty = transcripts.count { it.isNotBlank() }
         record("android call: ${seconds}s, ok=${result.optBoolean("ok")}, reason=${result.optString("reason")}, " +
-            "playbackBytes=${audio.playbackBytes}, captureDropped=${audio.captureDropped}, transcript events $nonEmpty of ${transcripts.size}")
+            "playbackBytes=${audio.playbackBytes}, captureDropped at the first response=${atFirstResponse.get()}, " +
+            "up to the last read=${bridge.droppedWhileReading}, when the call returned=$droppedAtReturn, " +
+            "transcript events $nonEmpty of ${transcripts.size}")
         assertTrue("call failed: ${result.optString("error").take(160)}", result.optBoolean("ok"))
         assertTrue("no non-empty transcript event", nonEmpty >= 1)
         assertTrue("played ${audio.playbackBytes} bytes, wanted at least 24000", audio.playbackBytes >= 24000)
-        assertEquals("capture frames were dropped: the 40 ms frames were not read in time", 0, audio.captureDropped)
+        assertEquals("capture frames were dropped: the 40 ms frames were not read in time", 0, bridge.droppedWhileReading)
     }
 
     @Test fun cloudVoiceNoteGetsAReply() {

@@ -179,6 +179,7 @@ def test_the_call_uses_the_service_vm_and_the_pairing(world):
     assert call.kwargs["idle_timeout"] == 45
     assert call.kwargs["overall_timeout"] == 300
     assert isinstance(call.output, voice.AndroidAudio)
+    assert call.source is call.output   # read whole, so upstream sees its backlog_bytes
     assert call.realtime_input is True
 
 
@@ -394,6 +395,140 @@ def test_wav_entry_uses_upstream_wav_audio(world, tmp_path):
     assert call.realtime_input is False
     with wave.open(str(played), "rb") as wav:   # closed, so its header is complete
         assert wav.getnframes() == 960
+
+
+class _Clock:
+    """Virtual time for the pacing harness: waiting and sending cost no wall time, so a minute runs in about a second."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def time(self):
+        return self.now
+
+
+class _VirtualLoop(asyncio.SelectorEventLoop):
+    """An event loop on [_Clock]: when nothing is ready it jumps to the next timer instead of sleeping."""
+
+    def __init__(self, clock):
+        super().__init__()
+        self._clock = clock
+        select = self._selector.select
+
+        def advance(timeout=None):
+            if timeout:
+                clock.now += timeout
+            return select(0)
+
+        self._selector.select = advance
+
+    def time(self):
+        return self._clock.now
+
+
+class _LiveCapture:
+    """CallAudio as the call reads it: a microphone delivers one 40 ms frame every 40 ms on an absolute schedule
+    into a queue of 8 frames that drops the oldest when full (CallAudio.deliver), counted as dropped."""
+
+    def __init__(self):
+        self.queue = []
+        self.dropped = 0
+
+    def start(self, loop):
+        first = loop.time()
+
+        def deliver(n):
+            if len(self.queue) >= 8:
+                self.queue.pop(0)
+                self.dropped += 1
+            self.queue.append(FRAME)
+            loop.call_at(first + (n + 1) * 0.04, deliver, n + 1)
+
+        loop.call_at(first + 0.04, deliver, 1)
+
+    def readFrame(self):  # noqa: N802
+        return self.queue.pop(0) if self.queue else None
+
+    def clearCapture(self):  # noqa: N802
+        self.queue.clear()
+        self.dropped = 0
+
+    def queuedCaptureBytes(self):  # noqa: N802
+        return len(self.queue) * len(FRAME)
+
+    def isActive(self):  # noqa: N802
+        return True
+
+
+def frames_dropped(capture, source, send_s, seconds, monkeypatch):
+    """Upstream's real VoiceCall._input reading [source] for [seconds] of live capture; every send takes [send_s]
+    (encoding, encryption, the socket). Returns the frames the capture queue dropped."""
+    from musegadget import voice_call
+    from musegadget.voice_call import VoiceCall
+
+    clock = _Clock()
+    monkeypatch.setattr(voice_call, "time", clock)   # upstream paces with time.monotonic()
+    loop = _VirtualLoop(clock)
+
+    async def run():
+        call = VoiceCall(object(), device_id=NODE_ID)
+
+        async def send(event):
+            clock.now += send_s
+            await asyncio.sleep(0)
+
+        call._event = send
+        call.ready.set()
+        capture.start(asyncio.get_running_loop())
+        reader = asyncio.create_task(call._input(source, True))
+        await asyncio.sleep(seconds)
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+    try:
+        loop.run_until_complete(run())
+        loop.run_until_complete(loop.shutdown_asyncgens())
+    finally:
+        loop.close()
+    return capture.dropped
+
+
+@pytest.mark.parametrize("send_ms, seconds", [(0.5, 60), (2, 20)])
+def test_without_a_backlog_upstream_input_falls_behind_a_live_capture(send_ms, seconds, monkeypatch):
+    # The reviewer's simulation: frames() alone gives upstream no backlog_bytes, so each frame goes 40 ms after the
+    # previous send finished and the capture queue overflows.
+    capture = _LiveCapture()
+    assert frames_dropped(capture, voice.AndroidAudio(capture).frames(), send_ms / 1000, seconds, monkeypatch) > 0
+
+
+@pytest.mark.parametrize("send_ms, seconds", [(0, 60), (0.5, 60), (2, 60), (10, 20)])
+def test_the_call_reads_android_audio_with_its_backlog_and_keeps_up(world, send_ms, seconds, monkeypatch):
+    capture = _LiveCapture()
+
+    async def behaviour(call):
+        call.ready.set()
+        return "remote_end"
+
+    world.behaviour = behaviour
+    assert json.loads(voice.start(capture, Listener(), "{}"))["ok"] is True
+    [call] = world.calls
+    assert frames_dropped(capture, call.source, send_ms / 1000, seconds, monkeypatch) == 0
+
+
+def test_android_audio_reports_the_queued_capture_as_its_backlog():
+    bridge = Bridge(frames=[FRAME, FRAME])
+    bridge.queuedCaptureBytes = lambda: 1920 * len(bridge.frames)
+    audio = voice.AndroidAudio(bridge)
+    assert audio.backlog_bytes == 3840
+
+    async def read_one():
+        return await audio.__aiter__().__anext__()
+
+    assert asyncio.run(read_one()) == FRAME
+    assert audio.backlog_bytes == 1920
 
 
 @pytest.mark.parametrize("options", [
