@@ -35,7 +35,7 @@ CI builds both universal and modern development APKs with checksums. Download ar
 | Give your device a voice and a display | Message cards, images and buttons; spoken reminders with Android TTS |
 | Play something | Native audio/video, queues, subtitles and playback controls; choose another Cast receiver |
 | Run a small routine | Local scenes triggered manually, on a schedule or by an event while the service runs |
-| Give Muse eyes and ears | Visible, opt-in camera capture and push-to-talk; on-device Chinese OCR and barcode reading |
+| Give Muse eyes and ears | Opt-in camera capture, push-to-talk, voice notes and voice calls; on-device Chinese OCR and barcode reading |
 | Connect your home | Optional Home Assistant states/events and MQTT; outgoing actions are opt-in |
 
 The app uses the **unmodified upstream Muse Gadget SDK** for pairing and cloud communication. The Android layer adds local controls and native hardware features. This is an independent community project, not an official Muse app.
@@ -63,7 +63,7 @@ The TV uses a focusable side rail; phones use bottom navigation. Display, Media,
 
 ## Feature parity with the Linux SDK
 
-How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it; the rest is planned for the next test versions.
+How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. Items marked `new in 0.5.0-beta.2` have run on emulators but not yet against the real Muse; the rest is planned for the next test versions.
 
 | Feature | Status | Needs |
 | --- | --- | --- |
@@ -74,12 +74,13 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Automation broadcast (`SEND_TO_MUSE`) | ✓ | Turned on in Settings |
 | Custom commands in the upstream format | ✓ (host-tested) | Developer mode |
 | Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
-| Voice calls and voice notes | coming in 0.5.0-beta.2 | A microphone |
-| Remote control microphone | being evaluated for 0.5.0-beta.2 | A remote with a working microphone; if the remote's microphone can't be used, an external USB or Bluetooth microphone works, with no promise yet |
+| Voice calls and voice notes | new in 0.5.0-beta.2 | A microphone; on a TV without one, a USB or wired headset. Bluetooth headsets aren't supported yet |
+| Muse's replies shown as it writes them | new in 0.5.0-beta.2 | A paired Muse |
+| Remote control microphone | being evaluated | A remote with a working microphone; if the remote's microphone can't be used, a USB or wired headset works, with no promise yet |
 | Wake word | coming in 0.5.0-beta.3 | A microphone |
 | Video calls | coming in 0.5.0-beta.3 | A microphone and camera |
 
-The Chromecast used for testing reports a microphone that records nothing, so voice features stay hidden there. Linux-only parts (system services, installer, account isolation) are not part of this app.
+Voice features are offered when the device declares a microphone or a USB or wired headset is attached; otherwise the app shows a line saying a microphone is needed. Linux-only parts (system services, installer, account isolation) are not part of this app.
 
 ## What is verified?
 

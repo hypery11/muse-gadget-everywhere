@@ -1,5 +1,53 @@
 # Validation summary
 
+## 0.5.0-beta.2 — 2026-12-16
+
+This update adds voice calls, voice notes, dictation on the Chat page, replies shown as Muse writes them, and the `intent` targets for custom commands. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Every run in the device test table used the final code. This version was not run on a Chromecast and was not checked against the real Muse.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,140 passed, 27 skipped, none failed |
+| Overlay tests alone | 209 passed |
+| Android unit tests (JVM) | 32 passed |
+| Builds and lint | Debug and instrumentation APK built for both variants; 0 lint errors, 39 warnings and 2 baseline warnings per variant |
+| Packaged files | Both CA lists passed; the modern build's 148 native libraries met 16 KiB alignment; versionCode 8 |
+| Repository checks | Public-file policy, documentation links, script tests and workflow lint passed; no credentials found in the published tree |
+
+### Device tests
+
+Each cell is passed / skipped. A "Failed" count is given only where tests failed.
+
+| Device | Build | Runtime tests | Parity tests | Call tests | Cloud tests |
+| --- | --- | --- | --- | --- | --- |
+| Emulator, API 24 (Android 7.0) | Universal | 6 / 5 | 75 / 18 | 50 / 5, 2 failed | 1 / 4 |
+| Emulator, API 34 TV | Universal | 6 / 5 | 81 / 12 | 55 / 2 | 1 / 4 |
+| Emulator, API 35 | Universal | 7 / 4 | 78 / 15 | 56 / 1 | 1 / 4 |
+| Emulator, API 35 with 16 KiB pages | Modern | 6 / 5 | 78 / 15 | 56 / 1 | 1 / 4 |
+
+The two failed call tests on the API 24 emulator are `micCaptureDeliversFrames` ("frames 33", expected 15 to 30 in one second) and `voiceNoteRecordsAWavUnderTheCap` (a 44,844-byte recording, expected about 32,044). They record from the emulator's microphone and expect it to run in real time. They failed the same way in every full run of the class on that emulator. They are the only tests that read the emulator's real microphone input.
+
+How that came about. When these runs were made, the Mac's audio devices were not usable by newly started emulators. On the API 24 emulator, with the host audio devices, the first of these tests did not finish and everything after it was disturbed. So the API 24, API 35 and 16 KiB emulators were started with a silent audio backend. The two tests passed with that backend on API 35 and on the 16 KiB emulator, but on API 24 it delivers audio faster than real time, which these two tests reject. The same two tests passed on the API 34 TV emulator, which had been started earlier with the host's audio, and they passed on the API 24 emulator in an earlier pass with host audio. This version has therefore not been run on API 24 with a real-time microphone at the final code. Voice calls, voice notes and dictation use that path.
+
+The other skips are by design:
+
+- Opt-in tests: 9 parity tests and 4 cloud tests against the real Muse (not run in this version), the TLS, Cast receiver and cloud runtime tests, the 2 live-proxy tests, and the camera fixture test.
+- The no-microphone check needs a device without a microphone.
+- The 3 TV keyboard tests run only on a TV. The call test for leaving the call screen runs only on a TV, and the 2 phone notification tests run only on a phone or tablet.
+- On API 24, the HEIC test needs Android 9, and the tests of the call's audio-focus loss, its microphone service type and a refused service type change need Android 8 or 11. The automation reply checks need Android 12.
+- The BLE advertising test was skipped on the API 24 emulator, which can't advertise. On the TV and 16 KiB emulators, Bluetooth permissions were not granted.
+
+Re-runs. On the API 24 emulator the call tests ran three times in this order: first the full class (2 failed, as above), then once more when the screen had gone to sleep, which added 2 focus failures in the voice note tests (`cancelSendsNothing`, `voiceNoteSendShowsTheReply`; "focus back on the record button", "focus is on Stop and send"), and then again after waking the screen, which gave the 2 failures above. Both sleep-related tests passed when run alone after the screen was woken. No other test was re-run.
+
+The device tests cover the call screen and its rules (one call at a time, the microphone rule, hang-up when a TV leaves the call or when a phone's notification is dismissed), voice notes (cache-only recording, cancel, size cap, stale-file sweep), streaming replies and history merging with a stand-in for Muse, the health check, the share screen, and the automation broadcast's off switch, key check and rate limit.
+
+### Updates
+
+| Check | Result and scope |
+| --- | --- |
+| In-place update from 0.5.0-beta.1, API 24 emulator | A debug build of the 0.5.0-beta.1 tag (versionCode 7), with a scene, a setting and an automation key made in it, was updated in place to 0.5.0-beta.2 (versionCode 8) while the service was running. The scene, the settings file and the key were byte-identical afterwards, and the app listed and ran the scene. This used a 0.5.0-beta.2 build from before the last fixes. The published 0.5.0-beta.1 APK and the 0.5.0-beta.2 builds tested here carry the same signing certificate, checked with apksigner; the update check itself used a beta.1 built locally. The emulator isn't paired, so the service did not restart by itself after the update: that needs a paired device |
+
+Voice calls and voice notes have run only on emulators, with recorded speech and a stand-in for Muse; they have not run against the real Muse or on a TV with a real microphone. Bluetooth headsets, the remote's microphone, the wake word and video calls are not in this version.
+
 ## 0.5.0-beta.1 — 2026-12-15
 
 This update adds chat, sharing, the automation broadcast, the health check and custom commands. Checks used host tests, three emulators with arm64-v8a system images (API 24, API 35, and API 35 with 16 KiB pages), without Muse account credentials, and one Chromecast with Google TV, Android 14 (32-bit), universal, paired to a Muse account. Every device run used the final code.

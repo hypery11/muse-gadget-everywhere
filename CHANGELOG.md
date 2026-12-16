@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.0-beta.2 — 2026-12-16
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Talk to Muse in a voice call. The call screen shows a live transcript and the
+  microphone level. On phones and tablets the call can continue in the
+  background with a notification and a Hang up button, if notifications are
+  allowed; otherwise, and always on a TV, it ends when you leave the call
+  screen. It also ends if the last microphone is unplugged.
+- Record a voice note on the Chat page, or dictate a message. A voice note is
+  recorded to a temporary file in the app's cache that is deleted when you stop
+  or cancel. Dictation uses the speech recognizer installed on the device.
+- Voice features need a microphone. On a TV without one, plug in a USB or wired
+  headset; Bluetooth headsets aren't supported yet.
+- See Muse's replies as it writes them, and see messages you sent from another
+  device appear in the chat.
+- Let a custom command's `intent` action send a broadcast or start a service
+  (`target`, with a fixed `component`), not only open an activity. A service
+  needs a `component` and can be started only while the app is on screen.
+  Developer mode only; see [Extending the gadget](docs/EXTEND.md).
+- Start the service again after an app update, when the device is paired. An
+  update no longer shows up as a crash in the next report.
+- Fix the chat history showing a message twice, count a share's caption toward
+  the size limit, keep the share preview at the top, and stop the health check
+  from starting a second run while one is under way.
+- Say so when a file with the same name is already in Muse's files, instead of
+  showing a general refusal.
+
+Scenes, settings and the automation key were kept in the update check; pairing
+was not checked on a device in this version. Bluetooth headsets, the wake word
+and video calls are planned for the next test versions. Whether the remote's
+microphone can be used is still being evaluated.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0-beta.1 — 2026-12-15
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

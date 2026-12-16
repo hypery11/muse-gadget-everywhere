@@ -1,6 +1,6 @@
 # Runtime boundaries and permissions
 
-Normal remote commands are schema-checked, capped at 128 KiB of parameters and 220 KiB of serialized result. Files live in a workspace separate from account tokens, private settings and event databases. Only the local settings UI can enable shell access, home actions, MQTT publishing and event forwarding. Camera and microphone flows require a visible screen and runtime permission. Backup is disabled in the manifest.
+Normal remote commands are schema-checked, capped at 128 KiB of parameters and 220 KiB of serialized result. Files live in a workspace separate from account tokens, private settings and event databases. Only the local settings UI can enable shell access, home actions, MQTT publishing and event forwarding. Camera and microphone flows require a visible screen and runtime permission, except a voice call, which you start and which shows a notification with a Hang up button while it runs in the background. Backup is disabled in the manifest.
 
 The Android UID is the credential boundary. Enabling trusted developer mode intentionally gives `system.run` that UID's full access, including tokens; a separate `:gadget` process would not provide a different UID. The service now shares the app process for the native media/voice/display bridge and stops cooperatively instead of killing the UI process.
 
@@ -13,7 +13,7 @@ Regression instrumentation disables the cloud run loop by default and uses local
 - Internet and network/Wi-Fi state support the Muse link, media URLs, selected LAN integrations and network diagnostics. `CHANGE_WIFI_MULTICAST_STATE` permits a short multicast lock during Cast mDNS discovery. It also satisfies the legitimate connected-device foreground-service prerequisite.
 - Bluetooth advertise/connect permissions are used only for the setup peripheral. GATT startup waits for service and advertising callbacks, binds writes/notifications/MTU to one setup peer, limits queued packets, rejects prepared writes and cleans partial startup. BLE cryptography and framing remain upstream.
 - Foreground-service, connected-device and media-playback permissions describe the long-running Muse connection and actual media/speech playback. The notification reports observed connection state. Android's notification permission controls ordinary notification visibility.
-- Camera and record-audio permissions are optional hardware capabilities, requested by the visible capture/listen flow. Neither runs silently in the background. Camera, autofocus and microphone features are declared optional so TVs remain installable.
+- Camera and record-audio permissions are optional hardware capabilities, requested by the visible capture/listen flow. Neither runs silently in the background, except a voice call, which you start and which shows a notification with a Hang up button while it runs in the background. Camera, autofocus and microphone features are declared optional so TVs remain installable.
 - Overlay access is a user-granted exemption allowing remotely requested screens/app launches when the app is in the background. It is not used to read another app's screen or inject input. Foreground use does not require it.
 - Boot-completed permits restarting an already paired connection. Native media playback is not automatically started by the boot receiver.
 
