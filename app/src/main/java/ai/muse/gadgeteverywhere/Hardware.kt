@@ -4,17 +4,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.Build
 
 /** What this device really has. Some TV boxes declare a microphone they don't have. */
 object Hardware {
-    private val externalInputs = buildSet {
-        add(AudioDeviceInfo.TYPE_USB_DEVICE)
-        add(AudioDeviceInfo.TYPE_USB_HEADSET)
-        add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-        add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-        if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-    }
+    // Bluetooth headsets (SCO, BLE) don't count: their microphone reaches a call only with communication-device routing
+    // (setCommunicationDevice / SCO), which comes in beta.3. Until then a Bluetooth-only device would offer voice it can't hear.
+    private val externalInputs = setOf(
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    )
 
     /** Tests only: pretend the microphone is present (true) or absent (false). */
     @Volatile var micOverride: Boolean? = null

@@ -313,7 +313,7 @@
     <string name="chat_voice_empty">Nothing was recorded.</string>
     <string name="chat_voice_permission">Voice notes need microphone permission.</string>
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
-    <string name="chat_call_needs_mic">Voice calls and voice notes need a microphone (USB or Bluetooth headset).</string>
+    <string name="chat_call_needs_mic">Voice calls and voice notes need a microphone (USB headset).</string>
     <string name="call_title_a">Call</string>
     <string name="call_title_b">Muse</string>
     <string name="call_dial">Call</string>

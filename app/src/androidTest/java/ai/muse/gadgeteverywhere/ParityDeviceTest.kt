@@ -158,11 +158,14 @@ class ParityDeviceTest {
         assertFalse(Hardware.micAvailable(false, intArrayOf()))
         assertTrue(Hardware.micAvailable(true, intArrayOf()))
         assertTrue(Hardware.micAvailable(true, intArrayOf(builtIn)))
-        val external = mutableListOf(
+        val external = listOf(
             android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
-            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-        if (android.os.Build.VERSION.SDK_INT >= 31) external.add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET)
         for (type in external) assertTrue("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
+        // A Bluetooth headset's microphone is not routed to calls yet, so it does not count (beta.2).
+        val bluetooth = mutableListOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        if (android.os.Build.VERSION.SDK_INT >= 31) bluetooth.add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+        for (type in bluetooth) assertFalse("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
         // The Context overload delegates to the same rule.
         val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
         if (declared) assertTrue(Hardware.micAvailable(context))

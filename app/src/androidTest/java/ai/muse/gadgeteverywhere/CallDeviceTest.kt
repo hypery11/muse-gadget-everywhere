@@ -435,7 +435,7 @@ class CallDeviceTest {
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
                 eventually { tagged(current(), "chat_send") != null }
                 assertNull(tagged(current(), "chat_voice"))
-                assertEquals("Voice calls and voice notes need a microphone (USB or Bluetooth headset).", textOf(current(), "chat_call_note"))
+                assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "chat_call_note"))
             }
             Hardware.micOverride = true
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
@@ -649,7 +649,7 @@ class CallDeviceTest {
             withActivity(ControlActivity::class.java, chat) { _, current ->
                 eventually { tagged(current(), "chat_send") != null }
                 assertNull(tagged(current(), "chat_call"))
-                assertEquals("Voice calls and voice notes need a microphone (USB or Bluetooth headset).", textOf(current(), "chat_call_note"))
+                assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "chat_call_note"))
             }
             Hardware.micOverride = true
             withActivity(ControlActivity::class.java, chat) { _, current ->
