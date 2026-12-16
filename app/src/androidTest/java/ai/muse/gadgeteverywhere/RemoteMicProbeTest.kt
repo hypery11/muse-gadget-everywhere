@@ -170,11 +170,12 @@ class RemoteMicProbeTest {
                         done.countDown()
                     }
                     override fun onResults(results: Bundle?) {
-                        log("results ${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)}")
+                        // Lengths only: what was said never reaches the log.
+                        log("results ${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.map { it.length }}")
                         done.countDown()
                     }
                     override fun onPartialResults(partialResults: Bundle?) =
-                        log("partial ${partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)}")
+                        log("partial ${partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.map { it.length }}")
                     override fun onEvent(eventType: Int, params: Bundle?) = log("event $eventType")
                 })
                 startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

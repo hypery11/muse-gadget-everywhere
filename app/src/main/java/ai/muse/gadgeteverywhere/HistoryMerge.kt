@@ -12,8 +12,11 @@ class ChatLine(val mine: Boolean, var text: String, var pending: Boolean = false
     var historic = false
     /** The message id of a history row, when the Muse gave one. */
     var id: String? = null
-    /** The ids the Muse acknowledged a sent message with (see [ChatClient.acknowledgedIds]); empty until the send's result. */
-    var acks: Set<String> = emptySet()
+    /**
+     * The ids the Muse acknowledged a sent message with, in upstream's order: the message's own message_id, then the
+     * reply_to_message_id it follows up (see [ChatClient.acknowledgedIds]); empty until the send's result.
+     */
+    var acks: List<String> = emptyList()
 }
 
 /**
@@ -47,7 +50,8 @@ object HistoryMerge {
         var floor = 0
         for ((n, line) in newer.withIndex()) {
             if (line.mine) {
-                val byAck = if (line.acks.isNotEmpty()) rows.indexOfFirst { it.mine && it.id in line.acks } else -1
+                // The message's own id first (reply_to names an older message, whose row stays), and the newest row with it.
+                val byAck = line.acks.firstNotNullOfOrNull { id -> rows.indexOfLast { it.mine && it.id == id }.takeIf { it >= 0 } } ?: -1
                 if (byAck >= 0) { rows.removeAt(byAck); floor = minOf(byAck, rows.size); continue }
                 if (line.raw.isBlank()) continue
                 // With an acknowledgement, a row with an id is another message.

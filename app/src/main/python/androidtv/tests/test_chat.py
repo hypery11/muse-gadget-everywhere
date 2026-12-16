@@ -204,6 +204,13 @@ def test_upload_reports_an_existing_file(monkeypatch):
     assert "already in Muse's files" not in chat.upload("a.txt", b"data", "text/plain", True)["error"]
 
 
+def test_an_unrelated_refusal_that_says_exists_is_not_a_name_clash(monkeypatch):
+    for body in ({"error": "path exists outside the allowed folders"}, "the parent exists but is read-only"):
+        patch_session(monkeypatch, FakeSession({"ok": False, "status": 403, "response": body}))
+        out = chat.upload("a.txt", b"data", "text/plain")
+        assert out == {"ok": False, "status": 403, "error": "The Muse refused the upload (HTTP 403)"}
+
+
 def test_upload_strips_crlf_from_mime(monkeypatch):
     s = FakeSession({"ok": True, "status": 200, "response": {}})
     patch_session(monkeypatch, s)

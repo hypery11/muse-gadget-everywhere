@@ -239,11 +239,12 @@ def _clean_mime(mime: str | None) -> str:
 
 
 def _already_exists(reply: dict) -> bool:
-    """The Muse documents no code for this: HTTP 409, or a refusal whose body says the file exists."""
+    """The Muse documents no code for this: HTTP 409, or a refusal with upstream fileops' "file exists" text
+    ("file exists and overwrite is false"). Any other refusal that happens to say "exists" keeps its own text."""
     if reply.get("status") == 409:
         return True
     body = reply.get("response")
-    return isinstance(body, (dict, str)) and "exists" in json.dumps(body).lower()
+    return isinstance(body, (dict, str)) and "file exists" in json.dumps(body).lower()
 
 
 def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
