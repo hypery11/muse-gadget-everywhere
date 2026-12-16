@@ -57,7 +57,7 @@ object CallSession {
 
     @Volatile var state: String = "idle"; private set
     @Volatile var endMessage: String? = null; private set
-    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, a local reason from [hangUp], or "error". */
+    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, a local reason from [hangUp], no_mic (start refused), or "error". */
     @Volatile var endReason: String? = null; private set
     @Volatile var transcript: String = ""; private set
 
@@ -105,10 +105,24 @@ object CallSession {
 
     private fun changed() { main.post { observers.forEach { it() } } }
 
-    /** Start a call. False when one is in progress (or its engine run has not finished) or the microphone is not allowed. */
+    /**
+     * Start a call. False when one is in progress (or its engine run has not finished), the microphone is not allowed, or
+     * there is none by the rule every voice entry uses ([Hardware.micAvailable]): then the call ends before it begins, with
+     * the needs-a-microphone text as its message.
+     */
     fun start(context: Context): Boolean {
         val app = context.applicationContext
         if (!permissionCheck(app)) return false
+        if (!Hardware.micAvailable(app)) {
+            synchronized(lock) {
+                if (runActive) return false
+                endReason = "no_mic"
+                endMessage = app.getString(R.string.chat_call_needs_mic)
+                state = "ended"
+            }
+            changed()
+            return false
+        }
         val fullDuplex = try { AppSettings.read(app).optBoolean("call_full_duplex", false) } catch (_: Exception) { false }
         val options = JSONObject().put("full_duplex", fullDuplex).toString()
         val token: Int

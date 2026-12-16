@@ -349,6 +349,9 @@ class CallDeviceTest {
     private val savedRequest = CallActivity.requestMic
 
     private fun useFake(engine: FakeEngine, noticeSeen: Boolean = true) {
+        // A fake call still needs a microphone to start; the mic rule has tests of its own, and this keeps the
+        // suite meaningful on a device without one.
+        Hardware.micOverride = true
         CallSession.engine = engine
         CallSession.audioFactory = { CallAudio(it, WavCapture(wav())) }
         CallSession.permissionCheck = { true }
@@ -385,6 +388,10 @@ class CallDeviceTest {
         onMain { activity.window.decorView.findViewWithTag<View>(tag) }
     private fun focused(activity: android.app.Activity, tag: String): Boolean =
         onMain { activity.window.decorView.findViewWithTag<View>(tag)?.isFocused == true }
+    private fun visibility(activity: android.app.Activity, tag: String): Int? =
+        tagged(activity, tag)?.let { v -> onMain { v.visibility } }
+    private fun enabled(activity: android.app.Activity, tag: String): Boolean =
+        tagged(activity, tag)!!.let { v -> onMain { v.isEnabled } }
     private fun textOf(activity: android.app.Activity, tag: String): String =
         onMain { (activity.window.decorView.findViewWithTag<View>(tag) as? TextView)?.text?.toString().orEmpty() }
     private fun click(activity: android.app.Activity, tag: String) =
@@ -744,6 +751,100 @@ class CallDeviceTest {
             assertTrue("Call can be tried again", tagged(current(), "call_dial")!!.isEnabled)
         }
         assertFalse(CallSession.start(context))
+    }
+
+    @Test fun startRefusesWithoutAMicrophone() {
+        val engine = FakeEngine(); useFake(engine)
+        Hardware.micOverride = false
+        assertFalse(CallSession.start(context))
+        Thread.sleep(300)
+        assertEquals(0, engine.runs.get())
+        assertFalse(CallSession.isActive())
+        assertEquals("no_mic", CallSession.endReason)
+        assertEquals("Voice calls and voice notes need a microphone (USB headset).", CallSession.endMessage)
+        assertEquals("the screens may show it", CallSession.endMessage, ErrorText.safe(context, CallSession.endMessage))
+    }
+
+    @Test fun theCallButtonFollowsTheMicWhileTheScreenIsOpen() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { scenario, current ->
+            eventually { visibility(current(), "call_dial") == View.VISIBLE && enabled(current(), "call_dial") }
+            assertTrue((visibility(current(), "call_needs_mic") ?: View.GONE) == View.GONE)
+            // A headset unplugged while the screen is open.
+            Hardware.micOverride = false
+            val screen = current() as CallActivity
+            instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
+            eventually { visibility(current(), "call_dial") == View.GONE }
+            assertEquals(View.VISIBLE, visibility(current(), "call_needs_mic"))
+            assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "call_needs_mic"))
+            click(current(), "call_dial")   // even if it were reached, nothing starts
+            Thread.sleep(300)
+            assertEquals(0, engine.runs.get())
+            // Plugged back in.
+            Hardware.micOverride = true
+            instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesAdded(emptyArray()) }
+            eventually { visibility(current(), "call_dial") == View.VISIBLE && enabled(current(), "call_dial") }
+            assertEquals(View.GONE, visibility(current(), "call_needs_mic"))
+            assertEquals("no refusal text left over", "", textOf(current(), "call_message"))
+            // Unplugged while the screen was in the background: it checks again when it comes back.
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            Hardware.micOverride = false
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            eventually { visibility(current(), "call_dial") == View.GONE }
+            assertEquals(View.VISIBLE, visibility(current(), "call_needs_mic"))
+        }
+    }
+
+    @Test fun aHeadsetLostMidCallLeavesNoCallButton() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            Hardware.micOverride = false
+            val screen = current() as CallActivity
+            instrumentation.runOnMainSync {
+                CallSession.deviceCallback.onAudioDevicesRemoved(emptyArray())
+                screen.deviceCallback.onAudioDevicesRemoved(emptyArray())
+            }
+            eventually { textOf(current(), "call_message") == "Microphone disconnected" }
+            engine.release.countDown()
+            eventually { !CallSession.isActive() }
+            Thread.sleep(300)
+            assertEquals(View.GONE, visibility(current(), "call_dial"))
+            assertEquals(View.VISIBLE, visibility(current(), "call_needs_mic"))
+            assertEquals("Microphone disconnected", textOf(current(), "call_message"))
+        }
+    }
+
+    @Test fun callStaysOffWhileTheLastCallWindsDown() {
+        val engine = FakeEngine(releaseOnHangUp = false); useFake(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            click(current(), "call_hangup")
+            eventually { textOf(current(), "call_status") == "Call ended" }
+            Thread.sleep(300)
+            assertTrue("the engine is still winding down", CallSession.isActive())
+            assertFalse("Call waits for the engine", enabled(current(), "call_dial"))
+            engine.release.countDown()
+            eventually { enabled(current(), "call_dial") }
+            // A TV (no touch mode) lands on Call again.
+            if (!onMain { current().window.decorView.isInTouchMode }) {
+                eventually(3000) { onMain { current().currentFocus?.tag } == "call_dial" }
+            }
+        }
+    }
+
+    @Test fun theScreenStaysOnOnlyDuringACall() {
+        val engine = FakeEngine(); useFake(engine)
+        val keepOn = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        fun on(a: android.app.Activity) = onMain { a.window.attributes.flags and keepOn != 0 }
+        withActivity(CallActivity::class.java) { _, current ->
+            assertFalse(on(current()))
+            dialAndWaitForRun(current, engine)
+            assertTrue("kept on while the call is live", on(current()))
+            click(current(), "call_hangup")
+            eventually { CallSession.state == "ended" }
+            eventually { !on(current()) }
+        }
     }
 
     @Test fun firstCallShowsTheOneCallNotice() {

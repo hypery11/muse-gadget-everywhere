@@ -3,11 +3,16 @@ package ai.muse.gadgeteverywhere
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -23,6 +28,10 @@ class CallActivity : Activity() {
     private lateinit var level: ProgressBar
     private lateinit var dial: Button
     private lateinit var hangUp: Button
+    /** In Call's place when there is no microphone. */
+    private lateinit var needsMic: TextView
+    /** [Hardware.micAvailable], read when the screen starts and whenever an audio device comes or goes. */
+    private var mic = true
     private val handler = Handler(Looper.getMainLooper())
     private var started = false
     private var asking = false
@@ -31,6 +40,12 @@ class CallActivity : Activity() {
     internal var noticeDialog: AlertDialog? = null; private set
 
     private val observer: () -> Unit = { refresh() }
+    /** While the screen is started: a headset plugged in or out swaps Call and the needs-a-microphone line. */
+    internal val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = micMaybeChanged()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = micMaybeChanged()
+    }
+    private fun micMaybeChanged() { mic = Hardware.micAvailable(this); refresh() }
     private val ticker = object : Runnable {
         override fun run() {
             if (!started) return
@@ -75,10 +90,19 @@ class CallActivity : Activity() {
         dial = Ui.primaryButton(this, getString(R.string.call_dial)).apply { tag = "call_dial"; setOnClickListener { onDial() } }
         hangUp = Ui.secondaryButton(this, getString(R.string.call_hang_up)).apply { tag = "call_hangup"; setOnClickListener { CallSession.hangUp() } }
         content.addView(Ui.actions(this, dial, hangUp))
+        needsMic = Ui.bodyText(this, 15f).apply {
+            tag = "call_needs_mic"
+            text = getString(R.string.chat_call_needs_mic)
+            setTextColor(getColor(R.color.ink_dim))
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        content.addView(needsMic)
         dial.id = View.generateViewId(); hangUp.id = View.generateViewId(); transcriptScroll.id = View.generateViewId()
         // Natural D-pad directions: the buttons sit side by side under the transcript.
         dial.nextFocusUpId = transcriptScroll.id; hangUp.nextFocusUpId = transcriptScroll.id
         setContentView(scroll)
+        mic = Hardware.micAvailable(this)
         refresh()
         val first = if (inCall()) hangUp else dial
         if (android.os.Build.VERSION.SDK_INT >= 26) first.isFocusedByDefault = true
@@ -89,6 +113,9 @@ class CallActivity : Activity() {
         super.onStart()
         started = true
         CallSession.observe(observer)
+        // A headset unplugged while the screen was away is seen here.
+        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.registerAudioDeviceCallback(deviceCallback, handler)
+        mic = Hardware.micAvailable(this)
         refresh()
         handler.post(ticker)
     }
@@ -102,6 +129,7 @@ class CallActivity : Activity() {
         started = false
         handler.removeCallbacks(ticker)
         CallSession.unobserve(observer)
+        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.unregisterAudioDeviceCallback(deviceCallback)
         super.onStop()
     }
 
@@ -126,7 +154,9 @@ class CallActivity : Activity() {
         val end = if (state == "ended") CallSession.endMessage else null
         val text = when {
             permissionNote && !active -> getString(R.string.call_needs_permission)
-            end != null && end != getString(R.string.call_state_ended) -> end
+            // A start refused for want of a microphone is what the line in Call's place says, and must not outlive a
+            // headset plugged back in.
+            end != null && end != getString(R.string.call_state_ended) && end != getString(R.string.chat_call_needs_mic) -> end
             else -> ""
         }
         message.text = text
@@ -139,11 +169,24 @@ class CallActivity : Activity() {
             transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }
         }
         transcriptView.setTextColor(getColor(if (shown.isEmpty()) R.color.ink_dim else R.color.ink))
-        dial.isEnabled = !active && !asking
+        // A live call keeps the screen on: a TV, or a phone whose notification can't be seen, hangs up when it goes.
+        if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Without a microphone the line takes Call's place. Call also waits for the last call's engine to wind down.
+        val wasDialable = dial.isEnabled && dial.visibility == View.VISIBLE
+        dial.visibility = if (mic) View.VISIBLE else View.GONE
+        needsMic.visibility = if (mic) View.GONE else View.VISIBLE
+        val canDial = mic && !active && !asking && !CallSession.isActive()
+        dial.isEnabled = canDial
         hangUp.isEnabled = active
         if (active) permissionNote = false
         val focused = currentFocus
-        if (focused != null && !focused.isEnabled) (if (active) hangUp else dial).requestFocus()
+        if (active) {
+            if (focused == null || !focused.isEnabled) hangUp.requestFocus()
+        } else if (canDial && (focused == null || !focused.isEnabled || (!wasDialable && focused !is Button))) {
+            // Back from a wind-down or a missing microphone: on a TV, focus returns to Call rather than staying where it fell.
+            dial.requestFocus()
+        }
     }
 
     private fun onDial() {
@@ -166,6 +209,7 @@ class CallActivity : Activity() {
     }
 
     private fun dialNow() {
+        if (!Hardware.micAvailable(this)) { micMaybeChanged(); return }   // no microphone to ask permission for
         if (CallSession.permissionCheck(applicationContext)) {
             permissionNote = false
             CallSession.start(applicationContext)
@@ -183,7 +227,8 @@ class CallActivity : Activity() {
         asking = false
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             permissionNote = false
-            CallSession.start(applicationContext)
+            // Refused when the microphone went away while the dialog was up: the screen shows the line instead of Call.
+            if (!CallSession.start(applicationContext)) mic = Hardware.micAvailable(this)
         } else permissionNote = true
         refresh()
     }
