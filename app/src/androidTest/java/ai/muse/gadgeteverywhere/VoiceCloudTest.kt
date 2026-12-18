@@ -1,6 +1,5 @@
 package ai.muse.gadgeteverywhere
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -15,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeNoException
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -109,12 +107,6 @@ class VoiceCloudTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val cleanup = mutableListOf<File>()
-
-    @Before fun grantMic() {
-        instrumentation.uiAutomation
-            .executeShellCommand("pm grant ${context.packageName} ${Manifest.permission.RECORD_AUDIO}")
-            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
-    }
 
     @After fun deleteFiles() = cleanup.forEach { it.delete() }
 
