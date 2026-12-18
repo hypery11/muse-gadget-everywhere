@@ -44,7 +44,6 @@ class GadgetService : Service() {
         fun connectionChanged(state: String) { instance.get()?.setState(state) }
         const val ACTION_HANG_UP = "ai.muse.gadgeteverywhere.action.HANG_UP"
         const val ACTION_STOP_LISTENING = "ai.muse.gadgeteverywhere.action.STOP_LISTENING"
-        const val ACTION_LISTENING_DISMISSED = "ai.muse.gadgeteverywhere.action.LISTENING_DISMISSED"
 
         /** Adds the microphone type and the in-call notification while a call runs, and removes them after. */
         fun microphoneActive(active: Boolean) {
@@ -80,7 +79,7 @@ class GadgetService : Service() {
             val text = context.getString(body)
             (context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(RESUME_NOTICE_ID,
                 newNotification(context).setContentTitle(context.getString(R.string.wake_resume)).setContentText(text)
-                    .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(openApp(context)).setAutoCancel(true)
+                    .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(resume(context)).setAutoCancel(true)
                     .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).build())
         }
 
@@ -96,6 +95,16 @@ class GadgetService : Service() {
 
         private fun openApp(context: Context): PendingIntent =
             PendingIntent.getActivity(context, 0, Intent(context, ControlActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+        /**
+         * Opens the app and proves that the user tapped the notice. The action makes every notice's intent a different one:
+         * for the same one Android may only bring the app's screen forward, without handing it over.
+         */
+        private fun resume(context: Context): PendingIntent {
+            val intent = Intent(context, ControlActivity::class.java).setAction("ai.muse.gadgeteverywhere.action.RESUME_${SystemClock.elapsedRealtimeNanos()}")
+                .putExtra(WakeWord.NOTICE_EXTRA, WakeWord.noticeValue()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            return PendingIntent.getActivity(context, 5, intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
+        }
 
         /** The system refused the microphone service type during the current call, or while Hey Muse was on. */
         @Volatile var micRefused = false
@@ -143,7 +152,7 @@ class GadgetService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var lastShown = 0L
     private val showAgain = Runnable { foreground() }
-    /** The newest start command. Opening the app with Hey Muse on sends one more while the runtime already runs. */
+    /** The newest start command. Arming Hey Muse sends one more while the runtime already runs. */
     @Volatile private var newestStart = 0
     @Volatile private var destroyed = false
 
@@ -164,8 +173,6 @@ class GadgetService : Service() {
         when (intent?.action) {
             ACTION_HANG_UP -> { CallSession.hangUp(); return START_STICKY }
             ACTION_STOP_LISTENING -> { WakeWord.setEnabled(this, false); return START_STICKY }
-            // Swiped away (Android 14+): nothing would show that it listens. The switch stays on.
-            ACTION_LISTENING_DISMISSED -> { WakeWord.stop(); return START_STICKY }
         }
         if (bridge == null) {
             setState("stopping")
@@ -290,7 +297,9 @@ class GadgetService : Service() {
         builder.setContentTitle(title)
         if (wakeSign != WakeWord.Sign.OFF) {
             builder.setContentTitle(getString(if (wakeSign == WakeWord.Sign.LISTENING) R.string.wake_listening else R.string.wake_paused))
-                .setDeleteIntent(command(4, ACTION_LISTENING_DISMISSED)).addAction(button(R.string.wake_stop, command(3, ACTION_STOP_LISTENING)))
+            // Swiped away (Android 14+) nothing would show that it listens, so that is the same as the button.
+            val stop = command(3, ACTION_STOP_LISTENING)
+            builder.setDeleteIntent(stop).addAction(button(R.string.wake_stop, stop))
         }
         return builder.setContentText(getString(label)).setContentIntent(openApp(this))
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setOngoing(true).build()

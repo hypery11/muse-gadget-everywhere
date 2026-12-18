@@ -79,10 +79,10 @@ class VoiceActivity : Activity(), RecognitionListener {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText(R.string.voice_unavailable); return }
-        WakeWord.pause(WakeWord.DICTATION) { free ->
+        WakeWord.pause(WakeWord.SPEECH_SCREEN) { free ->
             if (listening) return@pause
             if (free) recognize() else status.setText(R.string.chat_voice_mic_failed)
-            if (!listening) WakeWord.resume(WakeWord.DICTATION)
+            if (!listening) WakeWord.resume(WakeWord.SPEECH_SCREEN)
         }
     }
     private fun recognize() {
@@ -105,7 +105,7 @@ class VoiceActivity : Activity(), RecognitionListener {
         else status.setText(R.string.voice_permission)
     }
     /** The recognizer is done with the microphone. Leaving the screen also gives up a start that still waits for it. */
-    private fun ended() { listening = false; WakeWord.resume(WakeWord.DICTATION) }
+    private fun ended() { listening = false; WakeWord.resume(WakeWord.SPEECH_SCREEN) }
     override fun onResults(results: Bundle) {
         ended()
         transcript.setText(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())

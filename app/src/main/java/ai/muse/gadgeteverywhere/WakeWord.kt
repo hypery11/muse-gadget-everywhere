@@ -1,17 +1,26 @@
 package ai.muse.gadgeteverywhere
 
+import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import org.json.JSONObject
+import java.lang.ref.WeakReference
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 
 /** Listens for "Hey Muse" and runs the call it starts. Tests swap in a fake, so nothing is recognised or connects. */
 interface WakeEngine {
@@ -24,18 +33,21 @@ interface WakeEngine {
 }
 
 object PythonWakeEngine : WakeEngine {
-    private fun wake() = Python.getInstance().getModule("androidtv.wake")
-
-    /** Set once Python is up (inside [run]); until then there is nothing to stop and Python must not be touched. */
-    @Volatile private var started = false
+    /**
+     * Set once Python has loaded the flow. Until then there is nothing to stop, and asking would wait for Python's import
+     * lock while the microphone is still open; a run that starts after its audio was closed ends by itself.
+     */
+    @Volatile private var loaded: PyObject? = null
 
     override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
         Startup.ensurePython(GadgetApplication.app)
-        started = true
-        return JSONObject(wake().callAttr("run", audio, listener, optionsJson).toString())
+        loaded = null
+        val flow = Python.getInstance().getModule("androidtv.wake")
+        loaded = flow
+        return JSONObject(flow.callAttr("run", audio, listener, optionsJson).toString())
     }
 
-    override fun stop(): Boolean = started && wake().callAttr("stop").toBoolean()
+    override fun stop(): Boolean = loaded?.callAttr("stop")?.toBoolean() ?: false
 
     override fun status(): JSONObject {
         Startup.ensurePython(GadgetApplication.app)
@@ -47,10 +59,12 @@ object PythonWakeEngine : WakeEngine {
 /**
  * Hey Muse: the switch, and when it listens.
  *
- * Armed means that the user wants it and the system allows it: the switch is on and, from a screen of this app, everything
- * [canEnable] asks for was there. While armed it listens whenever the service is connected, a microphone is there and
- * nobody else needs it ([pause]). [update] is the one place that decides this, from the whole state. There is one
- * listening run at a time: the next starts only after the last has returned and its microphone is closed.
+ * Armed means that the user wants it and the system allows it: the switch is on, the user did something on a screen of
+ * this app ([userActed]) and everything [canEnable] asks for was there. A screen of the app in front is no sign of a user,
+ * because Muse can open and close the app's screens, and a command must never turn the microphone on. While armed it listens
+ * whenever the service is connected, a microphone is there, nobody else needs it ([pause]) and, on a TV, the screen is on.
+ * [update] is the one place that decides this, from the whole state. There is one listening run at a time: the next starts
+ * only after the last has returned and its microphone is closed.
  *
  * [lock] guards the state. The engine, the audio and the listeners are never called while it is held.
  * Nothing that was heard is logged, only state changes and class names.
@@ -60,7 +74,10 @@ object WakeWord {
     const val SENSITIVITY = "wake_sensitivity"
     val LEVELS = listOf("low", "default", "high")
     const val VOICE_NOTE = "voice_note"
+    /** The speech screen the chat page opens, and this app's own ([VoiceActivity]): each ends only its own pause. */
     const val DICTATION = "dictation"
+    const val SPEECH_SCREEN = "speech_screen"
+    internal const val NOTICE_EXTRA = "notice"
 
     private const val TAG = "WakeWord"
     private const val AUDIO_STOPPED = "AudioStopped"
@@ -89,8 +106,8 @@ object WakeWord {
         /** A stopped run is over when both are true: its microphone is closed, and the engine has returned. Either can come first. */
         var closed = false
         var returned = false
-        /** The engine listens, or is in a call it started, until the microphone is closed: the user must be able to see that. */
-        var on = false
+        /** The engine has said that it listens; loading it takes a while, with the microphone already open. */
+        var ready = false
         var inCall = false
         /** The settings changed: end this run so the next one takes them. */
         var outdated = false
@@ -113,6 +130,10 @@ object WakeWord {
     private var watching = false
     private var restarted = false
     private var serviceFailed = false
+    /** The screen on which the user did something since it last came to the front. */
+    private var userOn = WeakReference<Activity>(null)
+    /** What the resume notice's own intent carries. It lives only here and there, and works once. */
+    private var noticeValue: String? = null
 
     // ---- The switch ----
 
@@ -127,8 +148,8 @@ object WakeWord {
     /** Null when it can be turned on, or the line that says what is missing. */
     fun canEnable(context: Context): String? {
         if (!Hardware.micAvailable(context)) return context.getString(R.string.chat_call_needs_mic)
-        if (!signAllowed(context)) return context.getString(if (Hardware.isTv(context)) R.string.wake_needs_overlay else R.string.wake_needs_notifications)
         if (!available(context)) return context.getString(R.string.doctor_wake_no, status?.optString("error").orEmpty())
+        if (!signAllowed(context)) return context.getString(if (Hardware.isTv(context)) R.string.wake_needs_overlay else R.string.wake_needs_notifications)
         return null
     }
 
@@ -136,11 +157,12 @@ object WakeWord {
     private fun signAllowed(context: Context): Boolean =
         if (Hardware.isTv(context)) Settings.canDrawOverlays(context) else GadgetService.notificationsVisible(context)
 
-    /** The switch itself: stores it and starts or stops at once. Turning it on also starts the service. Main thread. */
+    /** The user turned the switch: stores it and starts or stops at once. Turning it on also starts the service. Main thread. */
     fun setEnabled(context: Context, on: Boolean) {
         AppSettings.write(context, AppSettings.read(context).put(SWITCH, on))
         synchronized(lock) { gaveUp = false }
-        if (on) arm() else { stop(); GadgetService.cancelResumeNotice(context) }
+        if (on) { userOn = WeakReference(GadgetApplication.visibleActivity.get()); arm() }
+        else { stop(); GadgetService.cancelResumeNotice(context) }
         changed()
     }
 
@@ -174,17 +196,38 @@ object WakeWord {
 
     // ---- Arming ----
 
-    /**
-     * A screen of the app is showing: listen again if the switch is on. A service the user stopped stays stopped; this is
-     * called again when it starts.
-     */
-    fun startIfEnabled(context: Context) {
-        if (enabled(context) && (GadgetService.running || serviceFailed)) arm()
+    /** A key press or a touch on [screen]. The first one since the screen came to the front counts, until it leaves the front. Main thread. */
+    fun userActed(screen: Activity) {
+        if (userOn.get() === screen) return
+        userOn = WeakReference(screen)
+        startIfEnabled()
     }
 
+    internal fun screenResumed(screen: Activity) { if (userOn.get() === screen) startIfEnabled() }
+    internal fun screenPaused(screen: Activity) { if (userOn.get() === screen) userOn.clear() }
+
+    /** The user is at the device, on the screen that is in front now. */
+    private fun userIsHere(): Boolean = GadgetApplication.visibleActivity.get().let { it != null && it === userOn.get() }
+
+    /** The same until it has been used: Android may drop an update of the notice, and then the older one is still the one shown. */
+    internal fun noticeValue(): String = noticeValue ?: UUID.randomUUID().toString().also { noticeValue = it }
+
+    /** [screen] was opened with [intent]: a tap on the notice counts as the user's action on it. Any other launch proves nothing. */
+    internal fun openedFromNotice(screen: Activity, intent: Intent) {
+        val value = noticeValue ?: return
+        if (intent.getStringExtra(NOTICE_EXTRA) != value) return
+        noticeValue = null
+        userActed(screen)   // not in front yet: screenResumed goes on from here
+    }
+
+    /** Listen again if the switch is on and the user is here. A service the user stopped stays stopped; this is called again when it starts. */
+    private fun startIfEnabled() {
+        if (enabled(app) && (GadgetService.running || serviceFailed)) arm()
+    }
+
+    /** Every way to the microphone goes through here, and none without the user. */
     private fun arm() {
-        if (synchronized(lock) { armed } || !loadStatus { if (enabled(app)) arm() }) return
-        if (GadgetApplication.visibleActivity.get() == null) return
+        if (synchronized(lock) { armed } || !userIsHere() || !loadStatus { if (enabled(app)) arm() }) return
         if (canEnable(app) != null || !CallSession.permissionCheck(app)) return
         // Android gives a service the microphone only when it was started from a visible screen, which the start at boot was not.
         if (!GadgetService.start(app)) return
@@ -213,13 +256,13 @@ object WakeWord {
     /** The system refused the microphone service type, so it may not listen. */
     internal fun microphoneRefused() = disarm(true)
 
-    /** The service runs again. From the background (at boot, or restarted by the system) it has no microphone: say how to get it back. */
+    /** The service runs again. Without the user here (at boot, or restarted by the system) it does not listen: say how to get that back. */
     internal fun serviceStarted() {
         if (!enabled(app) || synchronized(lock) { armed }) return
-        if (GadgetApplication.visibleActivity.get() != null) startIfEnabled(app) else postResumeNotice()
+        if (userIsHere()) startIfEnabled() else postResumeNotice()
     }
 
-    /** [failed]: it was not the user who stopped it, so opening the app may start it again. */
+    /** [failed]: it was not the user who stopped it, so their next action in the app may start it again. */
     internal fun serviceStopped(failed: Boolean) {
         serviceFailed = failed && enabled(app)
         disarm(failed)
@@ -230,9 +273,9 @@ object WakeWord {
     /** The device restarted or the app was updated: the notice gives that as the reason. */
     internal fun deviceRestarted() { restarted = true; postResumeNotice() }
 
-    /** Phones and tablets only: a TV shows no notifications. */
+    /** Phones and tablets only: a TV shows no notifications. Often called later than the stop it tells of, so it may have started again. */
     private fun postResumeNotice() {
-        if (!Hardware.isTv(app) && enabled(app)) GadgetService.showResumeNotice(app, if (restarted) R.string.wake_resume_restarted else R.string.wake_resume_stopped)
+        if (!Hardware.isTv(app) && enabled(app) && !isArmed()) GadgetService.showResumeNotice(app, if (restarted) R.string.wake_resume_restarted else R.string.wake_resume_stopped)
     }
 
     // ---- The microphone's other users ----
@@ -281,14 +324,14 @@ object WakeWord {
     // ---- Listening ----
 
     /** True only while it waits for the words, not during a call they started. */
-    fun isListening(): Boolean = synchronized(lock) { run?.let { it.on && !it.inCall && !it.stopping } ?: false }
+    fun isListening(): Boolean = synchronized(lock) { run?.let { it.ready && !it.inCall && !it.stopping } ?: false }
 
     fun isArmed(): Boolean = synchronized(lock) { armed }
 
     enum class Sign { OFF, PAUSED, LISTENING }
 
-    /** What the user must be able to see: LISTENING once the engine listens and until the microphone is closed, so also during a call. */
-    fun sign(): Sign = synchronized(lock) { if (run?.on == true) Sign.LISTENING else if (armed) Sign.PAUSED else Sign.OFF }
+    /** What the user must be able to see: LISTENING from before the microphone opens until it is closed, so also while the engine loads and during a call. */
+    fun sign(): Sign = synchronized(lock) { if (run?.closed == false) Sign.LISTENING else if (armed) Sign.PAUSED else Sign.OFF }
 
     /** Called on the main thread after every change. */
     fun observe(listener: () -> Unit) { observers.add(listener) }
@@ -299,7 +342,7 @@ object WakeWord {
         var begin: Run? = null
         var end: Run? = null
         synchronized(lock) {
-            val wanted = armed && paused.isEmpty() && retry == null && GadgetService.lastState == "connected" && Hardware.micAvailable(app)
+            val wanted = armed && paused.isEmpty() && retry == null && GadgetService.lastState == "connected" && Hardware.micAvailable(app) && screenAllows()
             val current = run
             if (current == null) {
                 if (wanted) begin = Run(engine).also { run = it }
@@ -308,16 +351,21 @@ object WakeWord {
                 end = current
             }
         }
+        changed()   // before the new run's worker, which waits until this has been handled
         begin?.let { worker("muse-wake") { listen(it) } }
         end?.let { worker("muse-wake-stop") { end(it) } }
-        changed()
     }
+
+    /** A TV that sleeps shows no sign, so it does not listen then. A phone has its notification, also with the screen off. */
+    private fun screenAllows(): Boolean = !Hardware.isTv(app) || (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
 
     private fun listen(run: Run) {
         var result: JSONObject? = null
         var audio: CallAudio? = null
         try {
             audio = audioFactory(app)
+            // The sign first. When it can't be shown, the main thread has stopped this run by now and nothing opens.
+            CountDownLatch(1).let { shown -> main.post { shown.countDown() }; shown.await() }
             if (synchronized(lock) { run.audio = audio; run.opening = !run.stopping; run.opening }) {
                 val opened = try { audio.startListening() } finally { synchronized(lock) { run.opening = false } }
                 result = if (opened) run.engine.run(audio, { event(run, it) }, options()) else failure(AUDIO_STOPPED)
@@ -335,7 +383,7 @@ object WakeWord {
         try { run.engine.stop() } catch (e: Throwable) { Log.w(TAG, "stop failed: ${e.javaClass.simpleName}") }
         try { synchronized(lock) { run.audio }?.close() } catch (_: Throwable) { }
         synchronized(lock) {
-            run.closed = true; run.on = false
+            run.closed = true
             if (run.returned) overLocked()
         }
         update()
@@ -375,7 +423,7 @@ object WakeWord {
             if (run !== source || source.stopping) return
             when (type) {
                 "listening" -> {
-                    source.on = true; source.inCall = false; gaveUp = false
+                    source.ready = true; source.inCall = false; gaveUp = false
                     if (source.listeningSince == 0L) source.listeningSince = SystemClock.elapsedRealtime()
                 }
                 "wake" -> source.inCall = true
@@ -401,6 +449,10 @@ object WakeWord {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = update()
     }
 
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = update()
+    }
+
     private val watch = object : Runnable {
         override fun run() { if (signAllowed(app)) main.postDelayed(this, watchMs) else stop() }
     }
@@ -420,7 +472,15 @@ object WakeWord {
         if (on == watching) return
         watching = on
         val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        if (on) { audio?.registerAudioDeviceCallback(deviceCallback, main); main.postDelayed(watch, watchMs) }
-        else { audio?.unregisterAudioDeviceCallback(deviceCallback); main.removeCallbacks(watch) }
+        if (on) {
+            audio?.registerAudioDeviceCallback(deviceCallback, main)
+            app.registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) })
+            main.postDelayed(watch, watchMs)
+            update()   // what changed before these were registered
+        } else {
+            audio?.unregisterAudioDeviceCallback(deviceCallback)
+            app.unregisterReceiver(screenReceiver)
+            main.removeCallbacks(watch)
+        }
     }
 }

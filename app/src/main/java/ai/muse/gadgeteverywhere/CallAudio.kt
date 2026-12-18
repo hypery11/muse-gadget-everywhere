@@ -163,7 +163,7 @@ class CallAudio(
     private var epoch = 0
     private var track: AudioTrack? = null
 
-    /** Gives back the audio focus that is held (guarded by lock); taken out before it is called, so it runs once. */
+    /** Gives back the audio focus the current phase holds (guarded by lock); taken out before it is called, so it runs once. */
     private var releaseFocus: (() -> Unit)? = null
     @Volatile private var captureThread: Thread? = null
     @Volatile private var playbackThread: Thread? = null
@@ -220,7 +220,7 @@ class CallAudio(
         // Best effort: Android 15 refuses focus to an app that is not in the foreground, and a call
         // that cannot get focus is still better than no call. Without it, focus_lost never fires.
         if (!requestFocus(mine)) Log.i(TAG, "audio focus not granted; continuing without it")
-        if (!speaking(mine)) { abandonFocus(); return null }
+        if (!speaking(mine)) return null
         val t = try { buildTrack() } catch (e: Exception) {
             Log.w(TAG, "AudioTrack failed: ${e.javaClass.simpleName}")
             speakerLost(mine, "playback_failed")
@@ -236,7 +236,6 @@ class CallAudio(
         if (keep) {
             try { t.play(); return t } catch (e: IllegalStateException) { speakerLost(mine, "playback_failed") }
         }
-        abandonFocus()
         releaseTrack(t)
         return null
     }
@@ -432,13 +431,22 @@ class CallAudio(
         return t
     }
 
+    /** Tests only: runs while the system is being asked for the audio focus, as if that took its time. */
+    @Volatile internal var beforeFocus: () -> Unit = {}
+
+    /**
+     * Asks for the focus and keeps it for phase [mine]. The phase can end while the system still answers: what it then
+     * grants belongs to nobody, so this very request is given back here.
+     */
     @Suppress("DEPRECATION")
     private fun requestFocus(mine: Int): Boolean {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
             if (change == AudioManager.AUDIOFOCUS_LOSS && speaking(mine)) speakerLost(mine, "focus_lost")
         }
-        val result = if (Build.VERSION.SDK_INT >= 26) {
+        val result: Int
+        val giveBack: () -> Unit
+        if (Build.VERSION.SDK_INT >= 26) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -448,12 +456,15 @@ class CallAudio(
                 )
                 .setOnAudioFocusChangeListener(focusListener)
                 .build()
-            synchronized(lock) { releaseFocus = { am.abandonAudioFocusRequest(req) } }
-            am.requestAudioFocus(req)
+            giveBack = { am.abandonAudioFocusRequest(req) }
+            beforeFocus()
+            result = am.requestAudioFocus(req)
         } else {
-            synchronized(lock) { releaseFocus = { am.abandonAudioFocus(focusListener) } }
-            am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            giveBack = { am.abandonAudioFocus(focusListener) }
+            beforeFocus()
+            result = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         }
+        if (!synchronized(lock) { speaking(mine).also { if (it) releaseFocus = giveBack } }) giveBack()
         return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 

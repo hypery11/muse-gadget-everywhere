@@ -20,10 +20,11 @@ class GadgetApplication : Application(), Application.ActivityLifecycleCallbacks 
     }
     override fun onActivityResumed(activity: Activity) {
         visibleActivity = WeakReference(activity)
-        WakeWord.startIfEnabled(activity)
+        WakeWord.screenResumed(activity)
     }
     override fun onActivityPaused(activity: Activity) {
         if (visibleActivity.get() === activity) visibleActivity.clear()
+        WakeWord.screenPaused(activity)
     }
     override fun onActivityCreated(activity: Activity, state: Bundle?) {}
     override fun onActivityStarted(activity: Activity) {}

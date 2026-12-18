@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -55,6 +57,7 @@ class ControlActivity : Activity() {
     @android.annotation.SuppressLint("UseCompatLoadingForDrawables")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        WakeWord.openedFromNotice(this, intent)
         page = state?.getInt("page") ?: intent.getIntExtra("page", 0)
         message = state?.getString("message") ?: getString(R.string.demo_message)
         mediaUrl = state?.getString("url") ?: ""
@@ -347,6 +350,10 @@ class ControlActivity : Activity() {
             else { run("media.cache", JSONObject().put("url", url).put("path", path.text.toString())); dialog.dismiss() }
         } }; dialog.show()
     }
+    /** A key or a touch here is a user's, so Hey Muse may listen again. A screen in front alone is not: Muse can bring it there. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean { WakeWord.userActed(this); return super.dispatchKeyEvent(event) }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean { WakeWord.userActed(this); return super.dispatchTouchEvent(event) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); WakeWord.openedFromNotice(this, intent) }
     override fun onSaveInstanceState(out: Bundle) {
         rememberFields(); chat.snapshot(); out.putInt("page", page); out.putString("message", message); out.putString("url", mediaUrl)
         out.putString("sceneName", sceneName); out.putString("sceneInterval", sceneInterval)

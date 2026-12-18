@@ -16,9 +16,13 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.CompoundButton
 import android.widget.TextView
@@ -34,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -74,6 +79,8 @@ class WakeDeviceTest {
         val results = LinkedBlockingQueue<JSONObject>()
         /** While this is set, a stopped run returns only once it is counted down. */
         @Volatile var late: CountDownLatch? = null
+        /** While this is set, a run has the microphone but does not listen yet, as while Python builds the detector. */
+        @Volatile var building: CountDownLatch? = null
         @Volatile private var stopped = false
 
         override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
@@ -82,7 +89,8 @@ class WakeDeviceTest {
                 stopped = false
                 this.audio = audio; this.listener = listener; options = JSONObject(optionsJson)
                 runs.incrementAndGet()
-                listener.onEvent("""{"type":"listening"}""")
+                while (!stopped && audio.isActive() && building?.await(5, TimeUnit.MILLISECONDS) == false) { }
+                if (!stopped) listener.onEvent("""{"type":"listening"}""")
                 while (!stopped) {
                     results.poll(5, TimeUnit.MILLISECONDS)?.let { return it }
                     if (!audio.isActive()) { if (!stopped) Thread.sleep(50); break }
@@ -165,7 +173,8 @@ class WakeDeviceTest {
     }
 
     @After fun tearDown() {
-        wake.late?.countDown()
+        wake.late?.countDown(); wake.building?.countDown()
+        shell("input keyevent KEYCODE_WAKEUP")
         onMain {
             WakeWord.setEnabled(context, false)
             WakeWord.resume(WakeWord.VOICE_NOTE); WakeWord.resume(WakeWord.DICTATION)
@@ -245,6 +254,29 @@ class WakeDeviceTest {
         }
     }
 
+    /** A real key press, to the window in front. */
+    private fun key(activity: Activity, code: Int = KeyEvent.KEYCODE_DPAD_DOWN) {
+        eventually(what = "window focus") { onMain { activity.hasWindowFocus() } }
+        instrumentation.sendKeyDownUpSync(code)
+    }
+
+    /** A real touch, in the middle of [view]. */
+    private fun touch(activity: Activity, view: View) {
+        eventually(what = "window focus") { onMain { activity.hasWindowFocus() } }
+        val at = IntArray(2)
+        onMain { view.getLocationOnScreen(at) }
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, at[0] + view.width / 2f, at[1] + view.height / 2f, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+    }
+
+    private fun inFront(): Activity? = GadgetApplication.visibleActivity.get()
+    private fun closeFront() = onMain { inFront()?.finish() }
+
     private fun chat() = Intent(context, ControlActivity::class.java).putExtra("page", 5)
 
     private fun service(): PyObject = Python.getInstance().getModule("androidtv.service")
@@ -322,6 +354,21 @@ class WakeDeviceTest {
         assertEquals("not available on this device (no microphone)", row().getString("detail"))
     }
 
+    @Test fun aSwitchThatIsOnCanBeTurnedOffWhenTheEngineIsGone() {
+        writeSwitch(true)
+        wake.statusResult = failure("WakeWordUnavailableError")
+        withActivity(SettingsActivity::class.java) { _, current ->
+            eventually { shown(current(), "wake_section") }
+            assertTrue(shown(current(), "wake_word") && checked(current()))
+            assertTrue(shown(current(), "wake_line"))
+            assertEquals("not available on this device (WakeWordUnavailableError)", text(current(), "wake_line"))
+            assertFalse("nothing to set", shown(current(), "wake_sensitivity"))
+            click(current(), "wake_word")
+            eventually { !WakeWord.enabled(context) }
+            eventually(what = "with the switch off it is hidden") { !shown(current(), "wake_section") && !shown(current(), "wake_word") }
+        }
+    }
+
     /** Muse asks for the same rows; the library must not load on the main thread then either (checked in tearDown). */
     @Test fun diagnosticsForMuseListHeyMuse() {
         val bridge = onMain { DeviceBridge(context) }
@@ -377,6 +424,29 @@ class WakeDeviceTest {
             assertEquals("the text comes before the permission", 0, asked.get())
             press(dialog, AlertDialog.BUTTON_POSITIVE)
             eventually { asked.get() == 1 && WakeWord.enabled(context) && checked(current()) }
+        }
+    }
+
+    /** The system's dialog covers the screen, so its answer arrives while the screen is not in front yet. */
+    @Test fun permissionGivenWhileTheScreenIsCoveredStartsAStoppedService() {
+        holdConnectionReports()
+        CallSession.permissionCheck = { false }
+        SettingsActivity.requestMic = { }
+        withActivity(SettingsActivity::class.java) { scenario, current ->
+            eventually { shown(current(), "wake_word") }
+            val screen = current()
+            click(screen, "wake_word")
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)   // covered by a screen of another process, as by the dialog
+            assertNull(inFront())
+            CallSession.permissionCheck = { true }
+            onMain { screen.onRequestPermissionsResult(SettingsActivity.REQUEST_MIC, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_GRANTED)) }
+            assertTrue("the service is stopped", GadgetService.foregroundTypeForTest() < 0)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            assertSame(screen, inFront())
+            eventually(15000, "armed, with the service") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+            assertTrue(WakeWord.enabled(context) && checked(screen))
+            connection("connected")
+            eventually { WakeWord.isListening() }
         }
     }
 
@@ -488,6 +558,55 @@ class WakeDeviceTest {
         }
     }
 
+    /** The engine takes a while to load: the microphone is open all that time, so the sign is there before it opens. */
+    @Test fun theSignComesBeforeTheMicrophone() {
+        wake.building = CountDownLatch(1)
+        val atOpening = CopyOnWriteArrayList<String>()
+        WakeWord.audioFactory = { app ->
+            CallAudio(app, object : CaptureSource {
+                private val inner = WavCapture(silence())
+                override val sampleRate = 24000
+                override fun start(): Boolean { atOpening += "${WakeWord.sign()} badge=${WakeBadge.view != null}"; return inner.start() }
+                override fun read(into: ShortArray) = inner.read(into)
+                override fun stop() = inner.stop()
+            }).also { captures += it }
+        }
+        startService()
+        withActivity(ControlActivity::class.java) { _, _ ->
+            onMain { WakeWord.setEnabled(context, true) }
+            eventually(15000, "the microphone is open") { wake.runs.get() == 1 && captures.single().isActive() }
+            assertEquals(listOf("LISTENING badge=$isTv"), atOpening)
+            assertEquals(WakeWord.Sign.LISTENING, WakeWord.sign())
+            eventually(2000, "the notification says so") { notification(LISTENING) != null && notification(PAUSED) == null }
+            if (isTv) assertNotNull(badge())
+            assertFalse("it does not hear yet", WakeWord.isListening())
+            wake.building!!.countDown()
+            eventually { WakeWord.isListening() }
+            // The same at every start, not only the first.
+            wake.building = CountDownLatch(1)
+            connection("reconnecting"); eventually { WakeWord.sign() == WakeWord.Sign.PAUSED }
+            connection("connected"); eventually { wake.runs.get() == 2 }
+            assertEquals(WakeWord.Sign.LISTENING, WakeWord.sign()); assertEquals("LISTENING badge=$isTv", atOpening.last())
+        }
+    }
+
+    @Test fun theSignGoesWhenTheMicrophoneCannotOpen() {
+        WakeWord.retryDelayMs = 60_000
+        WakeWord.audioFactory = { app -> CallAudio(app, object : CaptureSource {
+            override val sampleRate = 24000
+            override fun start() = false
+            override fun read(into: ShortArray) = -1
+            override fun stop() {}
+        }).also { captures += it } }
+        startService()
+        withActivity(ControlActivity::class.java) { _, _ ->
+            onMain { WakeWord.setEnabled(context, true) }
+            eventually(15000) { captures.size == 1 && WakeWord.isArmed() && WakeWord.sign() == WakeWord.Sign.PAUSED }
+            eventually { notification(PAUSED) != null && badge() == null }
+            assertEquals(0, wake.runs.get())
+        }
+    }
+
     @Test fun turningOffReleasesTheMicrophoneWithinOneSecond() {
         whileListening { _, _ ->
             eventually { notification(LISTENING) != null && hasMicType() }
@@ -537,19 +656,18 @@ class WakeDeviceTest {
         }
     }
 
-    @Test fun swipingTheNotificationStopsListeningButKeepsTheSwitch() {
-        whileListening { _, _ ->
+    @Test fun swipingTheNotificationTurnsTheSwitchOff() {
+        whileListening { _, current ->
             eventually { notification(LISTENING) != null }
             val audio = captures.single()
             val dismissed = notification(LISTENING)!!.deleteIntent
             assertNotNull("Android 14 lets the user swipe it away", dismissed)
             dismissed.send()
-            eventually(3000) { !audio.isActive() && !WakeWord.isArmed() && noMicType() }
-            assertTrue("the switch stays", WakeWord.enabled(context))
+            eventually(3000) { !audio.isActive() && !WakeWord.isArmed() && !WakeWord.enabled(context) && noMicType() }
             assertNull("the user chose it: no notice", resumeNotice())
+            key(current())
+            stays(300, "as after Stop listening") { !WakeWord.isArmed() }
         }
-        // Opening the app listens again.
-        withActivity(ControlActivity::class.java) { _, _ -> eventually { WakeWord.isListening() } }
     }
 
     @Test fun hidingTheNotificationStopsListening() {
@@ -662,9 +780,181 @@ class WakeDeviceTest {
             eventually { resumeNotice() != null }
             assertEquals("Listening stopped. Open the app to start it again.", body(resumeNotice()!!))
         }
-        withActivity(ControlActivity::class.java) { _, _ ->
+        withActivity(ControlActivity::class.java) { _, current ->
+            stays(500, "a screen in front is no sign of a user") { !WakeWord.isArmed() }
+            key(current())
             eventually { WakeWord.isListening() && hasMicType() }
             eventually { resumeNotice() == null }
+        }
+    }
+
+    // ---- Only the user turns the microphone on ----
+
+    private fun muse(command: String, params: String = "{}") {
+        val answer = JSONObject(DeviceBridge.current!!.invoke(command, params))
+        assertTrue(answer.toString(), answer.getBoolean("ok"))
+    }
+
+    @Test fun aScreenThatMuseOpensAndClosesDoesNotArm() {
+        startService()
+        withActivity(ControlActivity::class.java) { _, current ->
+            key(current())   // an earlier touch, before the screen was covered, does not count afterwards
+            writeSwitch(true)
+            muse("screen.show", """{"text":"hello"}""")
+            eventually(what = "the card") { inFront() is DisplayActivity }
+            muse("screen.clear")
+            eventually(what = "the app is back in front") { inFront() === current() }
+            stays(700, "nobody is there") { !WakeWord.isArmed() && wake.runs.get() == 0 }
+            key(current())
+            eventually { WakeWord.isListening() }
+        }
+    }
+
+    @Test fun aServiceThatStartsUnderMusesScreenDoesNotArm() {
+        startService()
+        withActivity(ControlActivity::class.java) { _, current ->
+            key(current())
+            writeSwitch(true)
+            muse("screen.show", """{"text":"hello"}""")
+            eventually(what = "the card") { inFront() is DisplayActivity }
+            val card = inFront()!!
+            onMain { GadgetService.stop(context) }
+            eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
+            startService()
+            stays(300, "nobody is there") { !WakeWord.isArmed() }
+            onMain { card.finish() }
+            eventually(what = "the app is back in front") { inFront() === current() }
+            onMain { GadgetService.stop(context) }
+            eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
+            startService()
+            stays(700, "nor when it starts under the app's own screen") { !WakeWord.isArmed() && wake.runs.get() == 0 }
+        }
+    }
+
+    @Test fun launchingTheAppDoesNotArmButAKeyOrATouchDoes() {
+        writeSwitch(true)
+        startService()
+        fun disarmed() { onMain { WakeWord.stop() }; eventually { !WakeWord.isArmed() && WakeWord.sign() == WakeWord.Sign.OFF } }
+        // What a command can send: the plain screen, and one with whatever extras it likes.
+        val made = Intent(context, ControlActivity::class.java).putExtra("notice", "1").putExtra("wake", true).putExtra("resume", "Tap to resume Hey Muse").setAction("resume")
+        withActivity(ControlActivity::class.java, made) { _, current ->
+            stays(500, "a launch proves nothing") { !WakeWord.isArmed() }
+            key(current())
+            eventually(what = "a key on the app's screen") { WakeWord.isArmed() }
+        }
+        disarmed()
+        withActivity(ControlActivity::class.java) { _, current ->
+            stays(300, "a launch proves nothing") { !WakeWord.isArmed() }
+            touch(current(), view(current(), "nav_0")!!)
+            eventually(what = "a touch on the app's screen") { WakeWord.isArmed() }
+        }
+        disarmed()
+        withActivity(SettingsActivity::class.java) { _, current ->
+            stays(300, "a launch proves nothing") { !WakeWord.isArmed() }
+            key(current())
+            eventually(what = "a key on the settings") { WakeWord.isArmed() }
+        }
+        assertTrue("it stays armed when the screen goes", WakeWord.isArmed())
+    }
+
+    @Test fun tappingTheNoticeArms() {
+        assumeFalse("a TV has no notice", isTv)
+        writeSwitch(true)
+        startService()
+        eventually { resumeNotice() != null }
+        resumeNotice()!!.contentIntent.send()
+        eventually(10000, "armed without another touch") { WakeWord.isListening() }
+        eventually { resumeNotice() == null }
+        onMain { WakeWord.stop() }
+        eventually { !WakeWord.isArmed() }
+        val tapped = inFront()!!
+        withActivity(ControlActivity::class.java, Intent(tapped.intent)) { _, _ ->
+            stays(700, "what it carried works once") { !WakeWord.isArmed() }
+        }
+        onMain { tapped.finish() }
+        // Again, with the app already open behind the launcher, as after Home.
+        withActivity(ControlActivity::class.java) { _, current ->
+            current()
+            onMain { WakeWord.deviceRestarted() }
+            eventually { resumeNotice() != null }
+            shell("input keyevent KEYCODE_HOME")
+            eventually { inFront() == null }
+            resumeNotice()!!.contentIntent.send()
+            eventually(10000, "armed without another touch") { WakeWord.isListening() }
+            onMain { WakeWord.stop() }
+            // And on the app's own screen.
+            onMain { WakeWord.deviceRestarted() }
+            eventually { resumeNotice() != null && inFront() != null }
+            resumeNotice()!!.contentIntent.send()
+            eventually(10000, "armed without another touch") { WakeWord.isListening() }
+            closeFront()
+        }
+    }
+
+    @Test fun aServiceStartedFromItsButtonArms() {
+        holdConnectionReports()
+        writeSwitch(true)
+        withActivity(ControlActivity::class.java) { _, current ->
+            stays(300, "the service is stopped") { !WakeWord.isArmed() }
+            touch(current(), findButton(current().window.decorView, "Start service")!!)
+            eventually(15000, "armed by the press on Start") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+            connection("connected")
+            eventually { WakeWord.isListening() }
+            assertNull(resumeNotice())
+        }
+    }
+
+    @Test fun aServiceThatFailedStartsAgainOnlyForTheUser() {
+        startService()
+        writeSwitch(true)
+        onMain { GadgetService.stop(context) }
+        eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
+        onMain { WakeWord.serviceStopped(failed = true) }
+        withActivity(ControlActivity::class.java) { _, current ->
+            stays(700, "a screen in front starts nothing") { !WakeWord.isArmed() && GadgetService.foregroundTypeForTest() < 0 }
+            key(current())
+            eventually(15000) { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+        }
+    }
+
+    /** The notice waits its turn on the main thread; by then it may listen again. */
+    @Test fun noNoticeOnceItListensAgain() {
+        assumeFalse("a TV has no notice", isTv)
+        whileListening { _, _ ->
+            onMain { WakeWord.microphoneRefused(); WakeWord.setEnabled(context, true) }
+            eventually { WakeWord.isListening() }
+            stays(700, "it listens, so there is nothing to resume") { resumeNotice() == null }
+        }
+    }
+
+    // ---- The screen off ----
+
+    private fun interactive() = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+
+    @Test fun aSleepingTvPausesListening() {
+        assumeTrue("a phone has its notification", isTv)
+        whileListening { _, _ ->
+            val audio = captures.single()
+            shell("input keyevent KEYCODE_SLEEP")
+            eventually(10000, "asleep") { !interactive() }
+            eventually(3000, "the microphone closes") { !audio.isActive() && WakeWord.sign() == WakeWord.Sign.PAUSED && badge() == null }
+            connection("reconnecting"); connection("connected")
+            stays(700, "nothing opens it while the TV sleeps") { wake.runs.get() == 1 }
+            assertTrue(WakeWord.isArmed())
+            shell("input keyevent KEYCODE_WAKEUP")
+            eventually(10000, "it goes on by itself") { interactive() && wake.runs.get() == 2 && WakeWord.isListening() && badge() != null }
+        }
+    }
+
+    @Test fun aPhoneListensWithTheScreenOff() {
+        assumeFalse("a TV pauses", isTv)
+        whileListening { _, _ ->
+            shell("input keyevent KEYCODE_SLEEP")
+            eventually(10000, "asleep") { !interactive() }
+            stays(1500, "its notification stays") { captures.single().isActive() && WakeWord.isListening() && notification(LISTENING) != null }
+            shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard")
+            eventually(10000) { interactive() }
+            assertEquals(1, wake.runs.get())
         }
     }
 
@@ -724,7 +1014,7 @@ class WakeDeviceTest {
 
     @Test fun anyOtherFailureDisarmsAtOnce() {
         WakeWord.retryDelayMs = 20
-        whileListening { _, _ ->
+        whileListening { scenario, current ->
             wake.results.add(failure("InputStalled"))
             eventually { !WakeWord.isArmed() && !WakeWord.isListening() }
             stays(300, "no retry") { wake.runs.get() == 1 }
@@ -732,8 +1022,11 @@ class WakeDeviceTest {
             assertTrue("Settings says so", WakeWord.stoppedByItself())
             // Back in the app, but not connected yet: it waits, so it has not stopped any more.
             connection("reconnecting")
-            onMain { WakeWord.startIfEnabled(context) }
-            assertTrue(WakeWord.isArmed()); assertFalse(WakeWord.stoppedByItself())
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            key(current())
+            eventually { WakeWord.isArmed() }
+            assertFalse(WakeWord.stoppedByItself())
             eventually { resumeNotice() == null }
         }
     }
@@ -877,8 +1170,8 @@ class WakeDeviceTest {
     @Test fun leavingTheSpeechScreenResumesListening() {
         assumeTrue("needs a speech recognizer", SpeechRecognizer.isRecognitionAvailable(context))
         startService()
-        writeSwitch(true)
         withActivity(VoiceActivity::class.java) { scenario, current ->
+            onMain { WakeWord.setEnabled(context, true) }
             eventually { WakeWord.isListening() }
             val screen = current()
             instrumentation.runOnMainSync { findButton(screen.window.decorView, "Listen")!!.performClick() }
@@ -888,6 +1181,21 @@ class WakeDeviceTest {
             eventually { wake.runs.get() == 2 && WakeWord.isListening() }
             instrumentation.runOnMainSync { screen.onError(SpeechRecognizer.ERROR_NO_MATCH) }
             stays(300, "a late answer changes nothing") { WakeWord.isListening() }
+        }
+    }
+
+    /** Leaving one screen that recognises speech does not end the pause of the other. */
+    @Test fun eachSpeechScreenPausesForItself() {
+        whileListening(chat()) { _, current ->
+            WakeWord.pause(WakeWord.DICTATION)   // the chat page's speech screen is open
+            eventually { !WakeWord.isListening() }
+            onMain { current().startActivity(Intent(context, VoiceActivity::class.java)) }
+            eventually { inFront() is VoiceActivity }
+            closeFront()
+            eventually { inFront() === current() }
+            stays(700, "the chat page still has the microphone") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            WakeWord.resume(WakeWord.DICTATION)
+            eventually { WakeWord.isListening() }
         }
     }
 
@@ -1003,6 +1311,21 @@ class WakeDeviceTest {
         }
     }
 
+    @Test fun theMicrophoneStaysClosedWhenTheSignCannotShow() {
+        assumeTrue("only a TV needs the overlay", isTv)
+        WakeWord.watchMs = 600_000   // the regular check does not get there first
+        whileListening { _, _ ->
+            WakeWord.pause("x")
+            eventually { badge() == null && WakeWord.awaitReleased(100) }
+            overlay(false)
+            WakeWord.resume("x")
+            eventually { !WakeWord.isArmed() }
+            assertTrue(WakeWord.awaitReleased(3000))
+            assertEquals("the engine never ran", 1, wake.runs.get())
+            assertTrue("and no microphone opened", captures.drop(1).all { it.stopReason != "capture_failed" && it.readFrame() == null && !it.isActive() })
+        }
+    }
+
     @Test fun aPhoneShowsNoBadge() {
         assumeFalse(isTv)
         whileListening { _, _ -> stays(300, "the notification is the sign") { badge() == null } }
@@ -1039,6 +1362,50 @@ class WakeDeviceTest {
                 stays(500, "the player keeps its focus") { player.losses.get() == 0 }
                 assertTrue(audio.beginCall())
                 eventually(3000, "a call takes the focus") { player.losses.get() == 1 }
+            } finally { player.stop() }
+        }
+    }
+
+    @Test fun heyMuseDoesNotTakeAudioFocus() {
+        whileListening { _, _ ->
+            WakeWord.pause("x"); eventually { !WakeWord.isListening() }
+            val player = Player()
+            player.play()
+            try {
+                WakeWord.resume("x")
+                eventually { WakeWord.isListening() }
+                assertFalse(focusStack(), focusStack().contains("CallAudio"))
+                stays(500, "the player keeps its focus") { player.losses.get() == 0 }
+            } finally { player.stop() }
+        }
+    }
+
+    /** Who holds or waits for the audio focus, from the system. */
+    private fun focusStack(): String = shell("dumpsys audio").substringAfter("Audio Focus stack entries").substringBefore("\n\n").substringBefore("Notify on duck")
+
+    /** The system grants the focus after the call has ended: it is given back all the same, or whatever was playing stays paused. */
+    @Test fun focusGrantedAfterTheEndIsGivenBack() {
+        withActivity(ControlActivity::class.java) { _, _ ->
+            val player = Player()
+            player.play()
+            try {
+                val call = CallAudio(context, WavCapture(silence())).also { extra += it }
+                call.beforeFocus = { call.close() }   // hung up right after dialling
+                assertFalse(call.start())
+                assertFalse("a manual call: " + focusStack(), focusStack().contains("CallAudio"))
+                val audio = listening()
+                audio.beforeFocus = { audio.endCall() }
+                assertFalse(audio.beginCall())
+                assertFalse("a wake call: " + focusStack(), focusStack().contains("CallAudio"))
+                assertCaptures(audio, "listening goes on")
+                audio.beforeFocus = {}
+                assertTrue(audio.beginCall())
+                assertTrue("a call does take it: " + focusStack(), focusStack().contains("CallAudio"))
+                audio.endCall()
+                assertFalse(focusStack(), focusStack().contains("CallAudio"))
+                audio.beforeFocus = { audio.close() }
+                assertFalse(audio.beginCall())
+                assertFalse("the service stopped: " + focusStack(), focusStack().contains("CallAudio"))
             } finally { player.stop() }
         }
     }
@@ -1136,6 +1503,41 @@ class WakeDeviceTest {
         assertEquals("capture_failed", audio.stopReason)
         assertEquals(-1, audio.write(ByteArray(1920)))
         audio.endCall()
+    }
+
+    /** Python's import lock can be held for seconds; a stop must not wait for it, because the microphone closes after it. */
+    @Test fun aStopWhilePythonLoadsTheFlowReturnsAtOnce() {
+        Startup.ensurePython(context)
+        val builtins = Python.getInstance().builtins
+        val scope = builtins.callAttr("dict")
+        builtins.callAttr("exec", """
+            import sys, threading, importlib, importlib._bootstrap as boot
+            NAME = 'androidtv.wake'
+            flow = importlib.import_module(NAME)
+            held, go = threading.Event(), threading.Event()
+            def hold():
+                with boot._ModuleLockManager(NAME):
+                    sys.modules.pop(NAME)
+                    held.set(); go.wait(20)
+                    sys.modules[NAME] = flow
+        """.trimIndent(), scope)
+        fun python(expression: String) = builtins.callAttr("eval", expression, scope)
+        val holder = Thread { python("hold()") }.apply { start() }
+        val audio = listening()
+        val runner = Thread { PythonWakeEngine.run(audio, { }, "{}") }
+        val took = LinkedBlockingQueue<Long>()
+        try {
+            eventually(what = "the lock is held") { python("held.is_set()").toBoolean() }
+            runner.start()
+            eventually(what = "the run waits for it") { runner.stackTrace.any { it.methodName.startsWith("getModule") } }
+            Thread { val start = SystemClock.elapsedRealtime(); PythonWakeEngine.stop(); took += SystemClock.elapsedRealtime() - start }.start()
+            val millis = took.poll(3, TimeUnit.SECONDS)
+            assertTrue("stop took ${millis ?: "over 3000"} ms", millis != null && millis < 500)
+        } finally {
+            python("go.set()"); holder.join(5000)
+            audio.close(); runner.join(10000)
+        }
+        assertFalse("the run ended with its audio", runner.isAlive)
     }
 
     /** One round against the packaged Python wake flow: the interface, not the recognition. */

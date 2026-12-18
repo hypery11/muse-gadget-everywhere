@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -32,6 +34,8 @@ class SettingsActivity : Activity() {
     private lateinit var wakeOverlay: View
     private lateinit var wakeLevels: RadioGroup
     private var wakeRefused = false
+    /** The user gave the permission for the switch; it goes on once this screen is in front, because only then may the service get the microphone. */
+    private var wakeGranted = false
     /** What Hey Muse means, while it is showing; the activity keeps it so a recreate does not leak it. */
     internal var wakeDialog: AlertDialog? = null; private set
     private val wakeObserver: () -> Unit = { refreshWake() }
@@ -229,9 +233,15 @@ class SettingsActivity : Activity() {
         for (view in listOf(wakeSwitch, wakeLine, wakeOverlay, wakeLevels)) panel.addView(view)
     }
 
-    /** Nothing shows until the engine has said that it works here; without a microphone a line takes the switch's place. */
+    /**
+     * Nothing shows until the engine has said whether it works here, and nothing after that when it doesn't, unless the switch
+     * is on from before: then it can be turned off. Without a microphone a line takes the switch's place.
+     */
     private fun refreshWake() {
-        val ready = WakeWord.loadStatus() && WakeWord.checkStatus().optBoolean("ok")
+        val known = WakeWord.loadStatus()
+        val works = known && WakeWord.checkStatus().optBoolean("ok")
+        val leftOn = known && !works && WakeWord.enabled(this)
+        val ready = works || leftOn
         wakeSection.visibility = if (ready) View.VISIBLE else View.GONE
         if (!ready) wakePanel.visibility = View.GONE
         val usable = WakeWord.available(this)
@@ -243,7 +253,7 @@ class SettingsActivity : Activity() {
             else -> null
         }
         fun show(view: View, on: Boolean) { view.visibility = if (on) View.VISIBLE else View.GONE }
-        show(wakeSwitch, usable); show(wakeLevels, usable)
+        show(wakeSwitch, usable || leftOn); show(wakeLevels, usable)
         show(wakeLine, ready && line != null)
         if (wakeLine.text.toString() != line.orEmpty()) wakeLine.text = line.orEmpty()
         show(wakeOverlay, usable && Hardware.isTv(this) && !Settings.canDrawOverlays(this))
@@ -275,9 +285,17 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_MIC) return
-        wakeRefused = grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED
-        if (!wakeRefused) WakeWord.setEnabled(this, true)
+        wakeGranted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        wakeRefused = !wakeGranted
+        // The answer comes before onResume; a screen that was never covered is in front already.
+        if (GadgetApplication.visibleActivity.get() === this) finishTurningOn()
         refreshWake()
+    }
+
+    private fun finishTurningOn() {
+        if (!wakeGranted) return
+        wakeGranted = false
+        WakeWord.setEnabled(this, true)
     }
 
     override fun onStart() {
@@ -287,7 +305,11 @@ class SettingsActivity : Activity() {
     }
 
     /** Also back from the system's permission pages. */
-    override fun onResume() { super.onResume(); refreshWake() }
+    override fun onResume() { super.onResume(); finishTurningOn(); refreshWake() }
+
+    /** A key or a touch here is a user's, so Hey Muse may listen again. A screen in front alone is not: Muse can bring it there. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean { WakeWord.userActed(this); return super.dispatchKeyEvent(event) }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean { WakeWord.userActed(this); return super.dispatchTouchEvent(event) }
 
     override fun onStop() {
         WakeWord.unobserve(wakeObserver)
