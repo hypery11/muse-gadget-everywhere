@@ -7,6 +7,7 @@ module adapts at our layer. Upstream stays an untouched submodule.
 
 from __future__ import annotations
 
+import ctypes.util
 import os
 
 from musegadget.executor import Executor as UpstreamExecutor
@@ -39,6 +40,51 @@ def check_upstream_commands(specs=None) -> None:
 
 
 check_upstream_commands()
+
+# The app extracts its native libraries (libmuse_wakeword.so, libopus.so) to
+# the directory Kotlin passes in MUSE_NATIVE_LIB_DIR. Upstream finds them
+# through MUSE_WAKEWORD_LIBRARY and ctypes.util.find_library("opus"); the two
+# hooks below point those at the directory, so upstream stays untouched.
+NATIVE_DIR_ENV = "MUSE_NATIVE_LIB_DIR"
+WAKEWORD_ENV = "MUSE_WAKEWORD_LIBRARY"
+WAKEWORD_FILE = "libmuse_wakeword.so"
+OPUS_FILE = "libopus.so"
+
+# What ctypes.util.find_library was before our wrapper; kept across a reload.
+_original_find_library = getattr(ctypes.util.find_library, "_muse_original", ctypes.util.find_library)
+
+
+def _native_file(name: str) -> str | None:
+    """Absolute path of a library in the native directory, or None when the
+    directory is unset or the file is not there (host runs, broken installs)."""
+    directory = os.environ.get(NATIVE_DIR_ENV)
+    if not directory:
+        return None
+    path = os.path.join(directory, name)
+    return path if os.path.isfile(path) else None
+
+
+def _find_library(name):
+    if name == "opus":
+        path = _native_file(OPUS_FILE)
+        if path:
+            return path
+    return _original_find_library(name)
+
+
+_find_library._muse_original = _original_find_library
+
+
+def install_native_hooks() -> None:
+    """Idempotent: safe to run again, and on a reload of this module."""
+    ctypes.util.find_library = _find_library
+    if not os.environ.get(WAKEWORD_ENV):
+        path = _native_file(WAKEWORD_FILE)
+        if path:
+            os.environ[WAKEWORD_ENV] = path
+
+
+install_native_hooks()
 
 
 def _proc_health_fallback() -> dict:

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.system.Os
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 
@@ -13,7 +14,12 @@ object Startup {
     /** Boot the Chaquopy runtime once; safe to call from any thread. */
     @Synchronized
     fun ensurePython(context: Context) {
-        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+        if (Python.isStarted()) return
+        // Python's os.environ is the process environment as it is when the
+        // interpreter starts; androidtv.compat reads this to find libopus and
+        // the wake word engine.
+        Os.setenv("MUSE_NATIVE_LIB_DIR", context.applicationInfo.nativeLibraryDir, true)
+        Python.start(AndroidPlatform(context))
     }
 
     /** BLE permissions the pairing window needs (Android 12+ runtime model). */
