@@ -12,6 +12,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeNoException
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -19,6 +21,82 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.sqrt
+
+/** What the tests against the real Muse share: the opt-in, the service's connection, the app's screen and speech. */
+internal object Cloud {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context: Context get() = instrumentation.targetContext
+
+    /** First thing in every such test: without the opt-in it touches nothing. */
+    fun optedIn() = assumeTrue("cloud verification is opt-in (-e cloud true)",
+        InstrumentationRegistry.getArguments().getString("cloud") == "true")
+
+    fun connection(): JSONObject? = DeviceBridge.current?.connection
+
+    /** The real service, registered with the Muse. Started here (P10); fails with a clear message when it never connects. */
+    fun connected() {
+        Startup.ensurePython(context)
+        if (GadgetService.lastState == "stopped" || GadgetService.lastState == "error") {
+            screen()
+            instrumentation.runOnMainSync { GadgetService.start(context) }
+        }
+        waitFor(90000, { "the service never registered with the Muse (is this device paired? state=${GadgetService.lastState})" }) {
+            connection()?.optString("state") == "connected"
+        }
+    }
+
+    /** Runs [body] while the service is connected. A service and a screen that were not there before are gone afterwards. */
+    fun <T> whileConnected(body: () -> T): T {
+        val running = GadgetService.running
+        val screen = front()
+        try {
+            connected()
+            return body()
+        } finally {
+            if (!running) {
+                instrumentation.runOnMainSync { GadgetService.stop(context) }
+                // Python's side ends on this thread, after the service itself is gone.
+                val stopped = holds(30000) { !GadgetService.running && Thread.getAllStackTraces().keys.none { it.name == "musegadget" } }
+                if (!stopped) Log.w("Cloud", "the service did not stop within 30 s")
+            }
+            front()?.let { if (it !== screen) instrumentation.runOnMainSync { it.finish() } }
+        }
+    }
+
+    /** The app's main screen, in front. */
+    fun screen(): ControlActivity {
+        if (front() == null) {
+            instrumentation.runOnMainSync {
+                context.startActivity(Intent(context, ControlActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            waitFor(15000, { "the control screen did not come to the front" }) { front() != null }
+        }
+        return front()!!
+    }
+
+    private fun front() = (GadgetApplication.visibleActivity.get() as? ControlActivity)?.takeIf { !it.isFinishing }
+
+    /** [TestSpeech.sequence] at a call's rate. A device without a speech engine skips the test. */
+    fun speech(vararg texts: String, atLeastS: Int = 0): File = try {
+        TestSpeech.sequence(context, texts.toList(), 24000, atLeastS)
+    } catch (e: TestSpeech.NoSpeechException) {
+        assumeNoException("this device has no usable text-to-speech", e)
+        throw e
+    }
+
+    fun holds(timeoutMs: Long, test: () -> Boolean): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (test()) return true
+            Thread.sleep(150)
+        }
+        return test()
+    }
+
+    private fun waitFor(timeoutMs: Long, message: () -> String, test: () -> Boolean) {
+        if (!holds(timeoutMs, test)) fail("${message()} (waited ${timeoutMs / 1000}s)")
+    }
+}
 
 /**
  * Voice calls, voice notes and streaming chat against the real Muse. The four cloud tests run only
@@ -40,36 +118,10 @@ class VoiceCloudTest {
 
     @After fun deleteFiles() = cleanup.forEach { it.delete() }
 
-    private fun cloud() = assumeTrue("cloud verification is opt-in (-e cloud true)",
-        InstrumentationRegistry.getArguments().getString("cloud") == "true")
+    private fun cloud() = Cloud.optedIn()
+    private fun connected() = Cloud.connected()
     private fun record(line: String) { Log.i(TAG, line) }
     private fun speech(text: String, rate: Int) = TestSpeech.wav(context, text, rate).also { cleanup += it }
-
-    private fun connection(): JSONObject? = DeviceBridge.current?.connection
-
-    /** The real service, registered with the Muse. Started here (P10); fails with a clear message when it never connects. */
-    private fun connected() {
-        Startup.ensurePython(context)
-        if (GadgetService.lastState == "stopped" || GadgetService.lastState == "error") {
-            instrumentation.runOnMainSync {
-                context.startActivity(Intent(context, ControlActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            waitFor(15000, "the control screen did not come to the front") { GadgetApplication.visibleActivity.get() is ControlActivity }
-            instrumentation.runOnMainSync { GadgetService.start(context) }
-        }
-        waitFor(90000, "the service never registered with the Muse (is this device paired? state=${GadgetService.lastState})") {
-            connection()?.optString("state") == "connected"
-        }
-    }
-
-    private fun waitFor(timeoutMs: Long, message: String, test: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (test()) return
-            Thread.sleep(150)
-        }
-        assertTrue("$message (waited ${timeoutMs / 1000}s)", test())
-    }
 
     private fun rms(samples: ShortArray, from: Int, count: Int): Double {
         var sum = 0.0
@@ -207,7 +259,7 @@ class VoiceCloudTest {
             override fun onEnded(text: String) {}
         }
         val sub = ChatClient.PythonSubscriber.subscribe(listener)
-        assertTrue("could not open the live chat subscription (service state ${connection()?.optString("state")})", sub != null)
+        assertTrue("could not open the live chat subscription (service state ${Cloud.connection()?.optString("state")})", sub != null)
         try {
             sub!!.sending()
             val started = SystemClock.elapsedRealtime()

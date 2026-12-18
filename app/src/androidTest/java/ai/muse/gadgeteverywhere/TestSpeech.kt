@@ -32,18 +32,36 @@ object TestSpeech {
             synthesize(context, text, raw)
             val (nativeRate, mono) = Wav.read(raw.readBytes())   // averages stereo to mono
             check(mono.isNotEmpty()) { "the text-to-speech engine produced no audio" }
-            val pcm = Resample.linear(mono, nativeRate, rate)
             val out = File(context.cacheDir, "speech-$rate-${text.hashCode().toUInt()}.wav")
-            val bytes = ByteArray(pcm.size * 2)
-            for (i in pcm.indices) {
-                bytes[2 * i] = pcm[i].toByte()
-                bytes[2 * i + 1] = (pcm[i].toInt() shr 8).toByte()
-            }
-            out.writeBytes(Wav.encode(bytes, rate))
+            write(Resample.linear(mono, nativeRate, rate), rate, out)
             return out
         } finally {
             raw.delete()
         }
+    }
+
+    /**
+     * [texts] one after the other, with half a second of silence before and after each; all of it again and again until it
+     * lasts at least [atLeastS] seconds.
+     */
+    fun sequence(context: Context, texts: List<String>, rate: Int, atLeastS: Int = 0): File {
+        val spoken = texts.map { text ->
+            val file = wav(context, text, rate)
+            try { Wav.read(file.readBytes()).second } finally { file.delete() }
+        }
+        val pause = ShortArray(rate / 2)
+        var samples = pause
+        do { for (part in spoken) samples = samples + part + pause } while (samples.size < atLeastS * rate)
+        return File.createTempFile("speech-", ".wav", context.cacheDir).also { write(samples, rate, it) }
+    }
+
+    private fun write(samples: ShortArray, rate: Int, out: File) {
+        val bytes = ByteArray(samples.size * 2)
+        for (i in samples.indices) {
+            bytes[2 * i] = samples[i].toByte()
+            bytes[2 * i + 1] = (samples[i].toInt() shr 8).toByte()
+        }
+        out.writeBytes(Wav.encode(bytes, rate))
     }
 
     private fun synthesize(context: Context, text: String, into: File) {
