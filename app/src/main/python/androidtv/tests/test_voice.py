@@ -555,3 +555,20 @@ def test_options_reach_the_call(world):
     assert call.kwargs["half_duplex"] is False
     assert call.kwargs["idle_timeout"] == 20
     assert call.kwargs["overall_timeout"] == 900
+
+
+def test_android_audio_stops_reading_once_a_hang_up_was_asked_for():
+    # Python 3.11's wait_for can swallow the cancel of a hang-up; the call's next read of its audio must still end it.
+    async def read_one():
+        async for _ in voice.AndroidAudio(Bridge(frames=[FRAME])):
+            return "read"
+
+    assert asyncio.run(read_one()) == "read"
+    with voice._lock:
+        voice._hangup = True
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(read_one())
+    finally:
+        with voice._lock:
+            voice._hangup = False

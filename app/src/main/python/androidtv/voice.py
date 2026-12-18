@@ -16,10 +16,14 @@ import logging
 import math
 import threading
 
+# natives applies the library-location hooks, so it must come before upstream's rtc modules load.
+from androidtv import natives  # isort: skip  # noqa: I001
+
 from musegadget import __version__, config, identity, server_hosts
 from musegadget.link_client import DeviceDescription, LinkSession
 from musegadget.muse_api import FETCH_TIMEOUT_S, api_root, fetch_vms_with_status, vm_session_id
 from musegadget.service import select_vm
+from musegadget.video_call import VideoCall
 from musegadget.voice_audio import WavAudio
 from musegadget.voice_call import (FRAME_BYTES, TRANSPORT_READY_TIMEOUT_S, PlaybackFlushed, ResponseStarted,
                                    TranscriptDelta, TranscriptDone, VoiceCall, Working, positive_seconds)
@@ -41,6 +45,8 @@ NO_VM = "Couldn't find your Muse's computer; pair again if this keeps happening"
 NO_PICKUP = "Muse didn't pick up in time"
 MIC_STOPPED = "Microphone stopped"
 BAD_OPTIONS = "Invalid call options"
+NO_VIDEO = "Video calls aren't available on this device"
+VIDEO_EVENT_S = 1.0   # the video event goes at most this often
 
 _lock = threading.Lock()
 _busy = False
@@ -87,6 +93,10 @@ class AndroidAudio:
         # Admission can take seconds: do not replay pre-call capture.
         self._bridge.clearCapture()
         while True:
+            if _hang_up_requested():
+                # Python 3.11's wait_for can swallow the cancel a hang-up sends as the call's start finishes; the
+                # call reads this audio next, so it is the place to see that a hang-up was asked for.
+                raise asyncio.CancelledError
             if not self._bridge.isActive():
                 raise AudioStopped("audio device stopped")
             frame = self._bridge.readFrame()
@@ -110,6 +120,69 @@ class AndroidAudio:
 
     def close(self) -> None:
         self._bridge.close()
+
+
+class AndroidVideo:
+    """Upstream's video output over Kotlin's CallVideo: H.264 access units go to the screen.
+
+    ``write_unit`` raises once the video has stopped (upstream then stops the video and goes on with the audio).
+    Kotlin creates and closes the CallVideo; a call never closes it.
+    """
+
+    def __init__(self, video) -> None:
+        self._video = video
+        self._closed = False
+
+    def write_unit(self, unit: bytes) -> None:
+        if self._closed:
+            raise OSError("video stopped")
+        try:
+            self._video.writeUnit(unit)
+        except Exception:
+            raise OSError("video stopped") from None
+
+    @property
+    def needs_keyframe(self) -> bool:
+        """Whether the decoder wants a keyframe now: read from Kotlin each time it is asked."""
+        if self._closed:
+            return False
+        try:
+            return bool(self._video.needsKeyframe())
+        except Exception:
+            return False
+
+    def close(self) -> None:
+        self._closed = True
+
+
+class _ReadyOnRead:
+    """The call's audio source, reporting "ready" when the call first reads it.
+
+    Upstream's VideoCall has no ready signal; it starts reading its source only after its media is connected.
+    ``backlog_bytes`` passes through (when the source has it), so upstream still paces live capture.
+    """
+
+    def __init__(self, source, on_read) -> None:
+        self._source, self._on_read = source, on_read
+
+    @property
+    def backlog_bytes(self) -> int:
+        return self._source.backlog_bytes
+
+    def __aiter__(self):
+        self._on_read()
+        return self._source.__aiter__()
+
+
+def video_available() -> bool:
+    """Whether libopus loads on this device (video calls carry Opus audio)."""
+    return bool(natives.opus_status()["ok"])
+
+
+def start_video(audio, video, listener, options_json: str) -> str:
+    """A video call over Kotlin's CallAudio and CallVideo; otherwise as ``start``. Worker threads only."""
+    return _run(lambda: AndroidAudio(audio), False, True, listener, options_json,
+                video=lambda: AndroidVideo(video))
 
 
 def start(audio, listener, options_json: str) -> str:
@@ -181,12 +254,14 @@ def _options(options_json: str) -> dict:
     return options
 
 
-def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: str) -> str:
+def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: str, *, video=None) -> str:
     global _busy, _hangup
     try:
         options = _options(options_json)
     except (TypeError, ValueError):   # ValueError includes bad JSON
         return _failed(BAD_OPTIONS)
+    if video is not None and not video_available():
+        return _failed(NO_VIDEO)   # before any request: a missing libopus admits no call
     with _lock:
         if _busy:
             return _failed(IN_PROGRESS)
@@ -199,7 +274,7 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
         except Exception:
             return _failed(NOT_CONNECTED)
         audio = make_audio()
-        reason = asyncio.run(_call(audio, realtime, listener, options))
+        reason = asyncio.run(_call(audio, realtime, listener, options, video=video() if video else None))
         log.info("voice call ended: %s", reason)
         return json.dumps({"ok": True, "reason": reason})
     except (asyncio.CancelledError, AudioStopped) as exc:
@@ -249,7 +324,12 @@ def _failed(error: str) -> str:
     return json.dumps({"ok": False, "error": error})
 
 
-async def _call(audio, realtime: bool, listener, options: dict) -> str:
+def _hang_up_requested() -> bool:
+    with _lock:
+        return _hangup
+
+
+async def _call(audio, realtime: bool, listener, options: dict, *, video=None) -> str:
     global _loop, _task
     with _lock:
         _loop, _task = asyncio.get_running_loop(), asyncio.current_task()
@@ -258,18 +338,19 @@ async def _call(audio, realtime: bool, listener, options: dict) -> str:
         if requested:   # hung up while the service check ran
             raise asyncio.CancelledError
         _emit(listener, {"type": "state", "state": "connecting"})
-        return await _invoke(audio, realtime, listener, options)
+        return await _invoke(audio, realtime, listener, options, video=video)
     finally:
         with _lock:
             _loop = _task = None
 
 
 async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None, call_extra=None,
-                  on_call=None) -> str:
+                  on_call=None, video=None) -> str:
     """Upstream cli.cmd_voice_call's invoke(), with the service's VM choice.
 
     ``source`` replaces the call's input (the wake word listener); ``call_extra`` adds VoiceCall arguments;
-    ``on_call`` gets the VoiceCall once it exists (the wake flow reads its cleanup state).
+    ``on_call`` gets the VoiceCall once it exists (the wake flow reads its cleanup state). ``video`` (an
+    AndroidVideo) makes it upstream's VideoCall instead: the same session and options, no events from the call.
     """
     # WebSocket debug logs include the Authorization header: never for a credentialed call.
     logging.getLogger("websockets").setLevel(logging.WARNING)
@@ -306,17 +387,27 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
     ready = None
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
-        call = VoiceCall(session, device_id=node_id, thread_id=None,
-                         half_duplex=not options["full_duplex"], mic_threshold=0,
-                         idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
-                         on_event=lambda event: _forward(listener, event), **(call_extra or {}))
+        if video is None:
+            call = VoiceCall(session, device_id=node_id, thread_id=None,
+                             half_duplex=not options["full_duplex"], mic_threshold=0,
+                             idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
+                             on_event=lambda event: _forward(listener, event), **(call_extra or {}))
+        else:
+            call = VideoCall(session, device_id=node_id, video_output=video,
+                             half_duplex=not options["full_duplex"],
+                             idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"])
         if on_call is not None:
             on_call(call)
-        ready = asyncio.create_task(_announce_ready(call, listener))
         # The live audio is passed whole so upstream sees its backlog; a WAV file has none and goes as upstream's CLI sends it.
         own_source = source is None
         if own_source:
             source = audio if isinstance(audio, AndroidAudio) else audio.frames()
+        if video is None:
+            ready = asyncio.create_task(_announce_ready(call, listener))
+        else:
+            # Upstream starts reading its source only once the call is set up: that is "ready".
+            ready = asyncio.create_task(_report_video(call, listener))
+            source = _ReadyOnRead(source, lambda: _emit(listener, {"type": "state", "state": "ready"}))
         try:
             return await call.run(source, audio, realtime_input=realtime)
         except WakeWordBacklogError:
@@ -331,6 +422,8 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
     finally:
         if ready is not None:
             ready.cancel()
+            if video is not None:
+                await asyncio.gather(ready, return_exceptions=True)   # it ends with the call
         stop.set()
         try:
             await asyncio.wait_for(connection, 3)
@@ -341,6 +434,17 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
         except Exception:
             connection.cancel()
             await asyncio.gather(connection, return_exceptions=True)
+
+
+async def _report_video(call, listener) -> None:
+    """Tell the screen how many access units Muse has sent: at most once per VIDEO_EVENT_S, when it changed."""
+    last = 0
+    while True:
+        await asyncio.sleep(VIDEO_EVENT_S)
+        frames = call.video_frames
+        if frames != last:
+            last = frames
+            _emit(listener, {"type": "video", "frames": frames})
 
 
 async def _announce_ready(call, listener) -> None:
