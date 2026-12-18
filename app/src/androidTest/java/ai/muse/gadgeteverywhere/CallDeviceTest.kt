@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -292,6 +293,7 @@ class CallDeviceTest {
         while (a.isActive() && SystemClock.elapsedRealtime() < end) Thread.sleep(10)
         assertFalse(a.isActive())
         assertEquals("capture_failed", a.stopReason)
+        assertEquals("Microphone stopped", errorOf(a))
     }
 
     @Test fun captureThatCannotStartFailsStart() {
@@ -433,9 +435,26 @@ class CallDeviceTest {
             while (a.isActive() && SystemClock.elapsedRealtime() < end) Thread.sleep(20)
             assertFalse(a.isActive())
             assertEquals("focus_lost", a.stopReason)
+            assertEquals("the microphone is not what stopped", "Call audio stopped", errorOf(a))
         } finally {
             am.abandonAudioFocusRequest(thief)
         }
+    }
+
+    /** What a manual call says that ends with [a]: the packaged Python over the real CallAudio. */
+    private fun errorOf(a: CallAudio): String {
+        Startup.ensurePython(context)
+        val builtins = Python.getInstance().builtins
+        val names = builtins.callAttr("dict")
+        builtins.callAttr("exec", """
+            |from androidtv import voice
+            |def error(bridge):
+            |    try:
+            |        voice.AndroidAudio(bridge).write(bytes(1920))
+            |    except voice.AudioStopped as e:
+            |        return voice.error_text(e)
+            |""".trimMargin(), names)
+        return names.callAttr("get", "error").call(a).toString()
     }
 
     // ---- Call screen and session (Task 4). A fake engine stands in for Muse; nothing connects. ----

@@ -48,9 +48,10 @@ class Listener:
 class Bridge:
     """CallAudio as Chaquopy shows it to Python."""
 
-    def __init__(self, frames=(), active=True, write_result=1920):
+    def __init__(self, frames=(), active=True, write_result=1920, stop_reason="capture_failed"):
         self.frames = list(frames)
         self.active = active
+        self.stop_reason = stop_reason
         self.write_result = write_result
         self.cleared = 0
         self.written = []
@@ -71,6 +72,9 @@ class Bridge:
 
     def isActive(self):  # noqa: N802
         return self.active
+
+    def getStopReason(self):  # noqa: N802
+        return None if self.active else self.stop_reason
 
     def close(self):
         self.closed += 1
@@ -262,6 +266,64 @@ def test_a_stopped_microphone_ends_the_call_with_its_message(world):
     out = json.loads(voice.start(bridge, Listener(), "{}"))
     assert out == {"ok": False, "error": "Microphone stopped"}
     assert bridge.closed == 0   # the caller owns the audio
+
+
+@pytest.mark.parametrize("stop_reason, text", [
+    ("focus_lost", "Call audio stopped"),        # another app took the audio
+    ("playback_failed", "Call audio stopped"),   # the speaker broke
+    ("capture_failed", "Microphone stopped"),
+])
+@pytest.mark.parametrize("speaking", [False, True])
+def test_the_error_names_what_stopped(world, stop_reason, text, speaking):
+    bridge = Bridge(active=False, write_result=-1, stop_reason=stop_reason)
+
+    async def behaviour(call):
+        call.ready.set()
+        if speaking:   # Muse's next sound notices it first, otherwise the next look at the microphone
+            call.output.write(FRAME)
+        async for _ in call.source:
+            pass
+
+    world.behaviour = behaviour
+    assert json.loads(voice.start(bridge, Listener(), "{}")) == {"ok": False, "error": text}
+
+
+def test_a_speaker_that_takes_no_more_is_not_a_lost_microphone(world):
+    async def behaviour(call):
+        call.output.write(FRAME)
+
+    world.behaviour = behaviour
+    out = json.loads(voice.start(Bridge(write_result=-1), Listener(), "{}"))
+    assert out == {"ok": False, "error": "Call audio stopped"}
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    """How long the audio source waited each time there was no frame."""
+    seen, sleep = [], asyncio.sleep
+
+    async def recorded(delay, *args):
+        if sys._getframe(1).f_code is voice.AndroidAudio.frames.__code__:
+            seen.append(delay)
+        return await sleep(delay, *args)
+
+    monkeypatch.setattr(asyncio, "sleep", recorded)
+    return seen
+
+
+def test_a_call_asks_for_a_frame_every_10_ms(world, waits):
+    async def behaviour(call):
+        call.ready.set()
+        reader = asyncio.ensure_future(call.source.__aiter__().__anext__())
+        while len(waits) < 3:
+            await asyncio.sleep(0)
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        return "remote_end"
+
+    world.behaviour = behaviour
+    assert json.loads(voice.start(Bridge(), Listener(), "{}"))["ok"] is True
+    assert set(waits) == {0.01}
 
 
 def test_the_call_stops_sending_when_the_pairing_changes(world, tmp_path):

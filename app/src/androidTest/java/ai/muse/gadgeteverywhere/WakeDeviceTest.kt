@@ -155,6 +155,7 @@ class WakeDeviceTest {
         const val STOPPED_LINE = "Listening stopped. Turn Hey Muse off and on to start it again."
         const val NEEDS_PERMISSION = "Hey Muse needs microphone permission."
         const val NEEDS_SERVICE = "Hey Muse listens only while the service runs. Start the service on Home."
+        const val CALL_FIRST = "You're on a call with Muse. Hang up first."
         const val DISCLOSURE = "Hey Muse is experimental. In the SDK's own tests it heard 71 to 80 of 100 synthetic voices, and woke by " +
             "mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven't been measured. Each wake starts a call " +
             "that sends audio to Muse, beginning with the last second before it. A call that hears no speech in its first 5 seconds ends. " +
@@ -1553,6 +1554,40 @@ class WakeDeviceTest {
             eventually { wake.runs.get() == 2 && WakeWord.isListening() }
             instrumentation.runOnMainSync { screen.onError(SpeechRecognizer.ERROR_NO_MATCH) }
             stays(300, "a late answer changes nothing") { WakeWord.isListening() }
+        }
+    }
+
+    private fun listen(screen: Activity) = instrumentation.runOnMainSync { findButton(screen.window.decorView, "Listen")!!.performClick() }
+
+    /** On a phone a call goes on behind this screen, and it has the microphone. */
+    @Test fun listenDoesNotStartDuringACall() {
+        val call = manualCalls()
+        withActivity(VoiceActivity::class.java) { _, current ->
+            assertTrue(CallSession.start(context))
+            eventually { call.runs.get() == 1 }
+            listen(current())
+            assertTrue(CALL_FIRST in onMain { texts(current().window.decorView) })
+            stays(1000, "nothing else happens") { CALL_FIRST in onMain { texts(current().window.decorView) } && CallSession.isActive() && extra.single().isActive() }
+            CallSession.hangUp()
+            eventually { !CallSession.isActive() }
+            listen(current())
+            assertFalse("after the call it may", CALL_FIRST in onMain { texts(current().window.decorView) })
+        }
+    }
+
+    @Test fun listenDoesNotStartDuringAWakeCall() {
+        assumeFalse("on a TV this screen ends the call", isTv)
+        whileListening { _, current ->
+            wakeUp()
+            onMain { current().startActivity(Intent(context, VoiceActivity::class.java)) }
+            eventually { inFront() is VoiceActivity }
+            val screen = inFront()!!
+            listen(screen)
+            assertTrue(CALL_FIRST in onMain { texts(screen.window.decorView) })
+            stays(2500, "the call goes on") { CALL_FIRST in onMain { texts(screen.window.decorView) } && CallSession.isActive() && wake.runs.get() == 1 && captures.single().isActive() }
+            CallSession.hangUp()
+            eventually(what = "nobody keeps it paused") { WakeWord.isListening() }
+            closeFront()
         }
     }
 

@@ -73,7 +73,7 @@ class VoiceActivity : Activity(), RecognitionListener {
         setContentView(scroll)
     }
     private fun startListening() {
-        if (listening) return
+        if (listening || busyWithCall()) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
@@ -81,10 +81,13 @@ class VoiceActivity : Activity(), RecognitionListener {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText(R.string.voice_unavailable); return }
         WakeWord.pause(WakeWord.SPEECH_SCREEN) { free ->
             if (listening) return@pause
-            if (free) recognize() else status.setText(R.string.chat_voice_mic_failed)
+            // One may have begun while the microphone was being freed.
+            if (busyWithCall()) Unit else if (free) recognize() else status.setText(R.string.chat_voice_mic_failed)
             if (!listening) WakeWord.resume(WakeWord.SPEECH_SCREEN)
         }
     }
+    /** A call has the microphone, and Android would take it away from the call. */
+    private fun busyWithCall(): Boolean = CallSession.isActive().also { if (it) status.setText(R.string.voice_in_call) }
     private fun recognize() {
         try {
             recognizer?.destroy()

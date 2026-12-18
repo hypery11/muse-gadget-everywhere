@@ -45,9 +45,11 @@ IN_PROGRESS = "A call is already in progress"
 NO_VM = "Couldn't find your Muse's computer; pair again if this keeps happening"
 NO_PICKUP = "Muse didn't pick up in time"
 MIC_STOPPED = "Microphone stopped"
+CALL_AUDIO_STOPPED = "Call audio stopped"   # the speaker went; the microphone did not
 BAD_OPTIONS = "Invalid call options"
 NO_VIDEO = "Video calls aren't available on this device"
 VIDEO_EVENT_S = 1.0   # the video event goes at most this often
+FRAME_POLL_S = 0.01   # how often a call looks for the next captured frame (they come every 40 ms)
 
 _lock = threading.Lock()
 _busy = False
@@ -58,7 +60,14 @@ _external_hangup = None   # set while wake.py owns the busy state: it ends only 
 
 
 class AudioStopped(OSError):
-    """The Android audio stopped or can't take more playback (an OSError, as upstream LiveAudio raises)."""
+    """The Android audio stopped or can't take more playback (an OSError, as upstream LiveAudio raises).
+
+    ``text`` is what a call says that ends with it.
+    """
+
+    def __init__(self, message: str, text: str = MIC_STOPPED) -> None:
+        super().__init__(message)
+        self.text = text
 
 
 class _NotConnected(Exception):
@@ -84,10 +93,13 @@ class AndroidAudio:
     contract wakeword_input uses): it then paces input against the wall clock and catches up on queued capture.
     Without it each frame goes 40 ms after the previous send finished, a live microphone falls behind by every
     send's cost, and CallAudio's 320 ms queue drops audio. The caller owns the CallAudio: a call never closes it.
+
+    ``poll_s`` is how long it waits when no frame is there yet; it may change while ``frames()`` runs.
     """
 
-    def __init__(self, bridge) -> None:
+    def __init__(self, bridge, poll_s: float = FRAME_POLL_S) -> None:
         self._bridge = bridge
+        self.poll_s = poll_s
 
     @property
     def backlog_bytes(self) -> int:
@@ -107,10 +119,10 @@ class AndroidAudio:
                 # call reads this audio next, so it is the place to see that a hang-up was asked for.
                 raise asyncio.CancelledError
             if not self._bridge.isActive():
-                raise AudioStopped("audio device stopped")
+                raise self._stopped("audio device stopped")
             frame = self._bridge.readFrame()
             if frame is None:
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(self.poll_s)
             else:
                 yield bytes(frame)   # a Java byte[] arrives as a jarray
 
@@ -120,8 +132,13 @@ class AndroidAudio:
             raise ValueError("playback needs 1–960 PCM16 samples")
         pending = self._bridge.write(pcm)
         if pending < 0:
-            raise AudioStopped("audio device playback queue full")
+            raise self._stopped("audio device playback queue full")
         return pending
+
+    def _stopped(self, message: str) -> AudioStopped:
+        # CallAudio says why it stopped; while it still runs, only the speaker can be the reason.
+        speaker = self._bridge.getStopReason() in (None, "focus_lost", "playback_failed")
+        return AudioStopped(message, CALL_AUDIO_STOPPED if speaker else MIC_STOPPED)
 
     def flush(self) -> int:
         """Discard queued PCM and return the number of bytes removed."""
@@ -325,7 +342,7 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
 def error_text(exc: BaseException) -> str:
     """What a failed call says, for a manual call's error and a wake call's call_failed alike."""
     if isinstance(exc, AudioStopped):
-        return MIC_STOPPED
+        return exc.text
     if isinstance(exc, _NotConnected):
         return NOT_CONNECTED
     if isinstance(exc, _NoVm):

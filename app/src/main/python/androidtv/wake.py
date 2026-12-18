@@ -32,7 +32,7 @@ CONNECTED_CHECK_S = 2         # per wake; capture keeps queueing inside upstream
 FAILURE_PAUSE_S = 1.0         # after call_failed, so a failure that repeats at once is not a busy loop
 DEFAULT_OPTIONS = {"sensitivity": "default", "full_duplex": False}
 NO_CALL_AUDIO = "Couldn't start call audio"
-CALL_AUDIO_STOPPED = "Call audio stopped"   # the speaker went; the microphone did not
+LISTEN_POLL_S = 0.02          # while only the words are waited for, which is all day; CallAudio keeps 320 ms
 
 STOPPED = {"ok": True, "reason": "stopped"}
 
@@ -179,7 +179,7 @@ async def _main(audio, listener, detector, options) -> dict:
         while True:
             if stop_event.is_set():
                 return STOPPED
-            source = voice.AndroidAudio(audio)
+            source = voice.AndroidAudio(audio, LISTEN_POLL_S)
             wake_input = WakeWordInput(source.frames(), detector, realtime=True)
             try:
                 final, pause = await _round(source, wake_input, listener, options, stop_event)
@@ -249,6 +249,7 @@ async def _wake_call(source, wake_input, listener, options, stop_event):
     global _in_call, _hung, _call_task
     with _lock:
         _in_call, _hung, _call_task = True, False, None
+    source.poll_s = voice.FRAME_POLL_S   # the call goes on with the same capture
     try:
         log.info("hey muse: wake")
         voice._emit(listener, {"type": "wake"})
@@ -287,7 +288,7 @@ def _outcome(task, call, hung: bool, stop_event, listener, bridge):
         if hung:   # Kotlin hangs up and then closes the audio at once
             return _call_ended(listener, "hung_up"), False
         if bridge.isActive():   # only the call phase ended (the speaker lost its focus): capture goes on
-            _call_failed(listener, exc, CALL_AUDIO_STOPPED)
+            _call_failed(listener, exc, voice.CALL_AUDIO_STOPPED)
             return None, True
         _call_failed(listener, exc)   # the capture is gone
         return _failure(exc), False

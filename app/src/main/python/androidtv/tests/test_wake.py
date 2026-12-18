@@ -21,7 +21,7 @@ from musegadget.voice_audio import WavAudio  # noqa: E402
 from musegadget.wakeword_input import WakeWordBacklogError, WakeWordInput  # noqa: E402
 
 from androidtv import service, voice, wake  # noqa: E402
-from test_voice import FakeCall, Listener as PlainListener, world  # noqa: E402,F401  (the world fixture)
+from test_voice import FakeCall, Listener as PlainListener, waits, world  # noqa: E402,F401  (the fixtures)
 
 NOISE = bytes(1920)
 WAKE = bytes([7]) * 1920
@@ -69,6 +69,9 @@ class Bridge:
 
     def isActive(self):  # noqa: N802
         return self.active
+
+    def getStopReason(self):  # noqa: N802
+        return None if self.active else "capture_failed"
 
     def beginCall(self):  # noqa: N802
         self.begin_calls += 1
@@ -636,6 +639,35 @@ def test_a_lost_speaker_fails_the_call_and_listens_again(rig):
     assert {"type": "call_failed", "error": "Call audio stopped"} in rig.listener.events
     assert rig.order[-3:] == ["endCall", "call_failed", "listening"]
     assert rig.thread.is_alive()
+    assert rig.stop_and_join() == STOPPED
+
+
+def test_listening_asks_for_a_frame_every_20_ms_and_its_call_every_10(rig, waits):
+    in_call = []
+
+    async def behaviour(call):
+        call.ready.set()
+        reader = asyncio.ensure_future(call.source.__aiter__().__anext__())
+        # What was waited for when the words were heard is over by then; from here on it is the call's own pace.
+        await asyncio.sleep(0.05)
+        before = len(waits)
+        rig.bridge.push(NOISE)
+        while len(waits) < before + 3:
+            await asyncio.sleep(0)
+        in_call.extend(waits[before:])
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        return "remote_end"
+
+    rig.world.behaviour = behaviour
+    rig.start().wait_for(lambda: len(waits) >= 3)
+    assert set(waits) == {0.02}
+    rig.trigger()
+    rig.wait_for(rig.saw("listening", 2))
+    assert set(in_call) == {0.01}
+    after = len(waits)
+    rig.wait_for(lambda: len(waits) >= after + 3)
+    assert set(waits[after:]) == {0.02}   # and slower again once the call is over
     assert rig.stop_and_join() == STOPPED
 
 
