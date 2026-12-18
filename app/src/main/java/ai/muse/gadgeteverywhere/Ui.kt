@@ -109,17 +109,23 @@ object Ui {
 
     /** Narrow windows and enlarged text stack actions instead of clipping labels. */
     fun actions(context: Context, vararg buttons: Button): LinearLayout = LinearLayout(context).apply {
+        buttons.forEach { addView(it) }
+        arrange(this, buttons.asList())
+    }
+
+    /** Lays out a row of [actions] for [buttons], the ones that show; the others take no room. */
+    fun arrange(row: LinearLayout, buttons: List<Button>) {
+        val context = row.context
         val largest = buttons.maxOfOrNull { it.paint.measureText(it.text.toString()) + context.dp(32) } ?: 0f
         val needed = largest * buttons.size + context.dp(8 * (buttons.size - 1))
         val horizontal = needed <= context.dp(context.resources.configuration.screenWidthDp - 80) &&
             context.resources.configuration.fontScale <= 1.2f
-        orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        row.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         buttons.forEachIndexed { index, button ->
             button.layoutParams = LinearLayout.LayoutParams(if (horizontal) 0 else -1, -2, if (horizontal) 1f else 0f).apply {
                 topMargin = context.dp(8)
                 if (horizontal && index > 0) marginStart = context.dp(8)
             }
-            addView(button)
         }
     }
 

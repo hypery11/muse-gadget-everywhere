@@ -148,6 +148,7 @@ object ErrorText {
         "Microphone stopped",
         "Couldn't start call audio",
         "Call audio stopped",
+        "Video calls aren't available on this device",
         "Invalid call options",
     )
     private val uploadRefused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)""")

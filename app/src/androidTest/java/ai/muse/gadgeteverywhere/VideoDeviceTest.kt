@@ -1,27 +1,53 @@
 package ai.muse.gadgeteverywhere
 
+import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.media.Image
 import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,7 +58,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.random.Random
 
-/** Muse's call video on the device's own decoder: clips from its encoder, shown on surfaces the test reads back. */
+/**
+ * Muse's call video on the device's own decoder: clips from its encoder, shown on surfaces the test reads back, and in the
+ * second half on the call screen.
+ */
 @RunWith(AndroidJUnit4::class)
 class VideoDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -43,6 +72,7 @@ class VideoDeviceTest {
 
     @After fun closeAll() {
         gates.forEach { it.countDown() }
+        endCall()
         videos.forEach { it.close() }
         screens.forEach { it.close() }
     }
@@ -903,5 +933,507 @@ class VideoDeviceTest {
         }
     }
 
+    // ---- The call screen. A stand-in for Python sends clips as Muse does; nothing connects. ----
+
+    /** A video call without Muse: one unit every 40 ms, and a keyframe next when one is asked for. */
+    private class Muse(@Volatile var clip: TestVideo.Clip) : CallEngine {
+        val runs = AtomicInteger()
+        @Volatile var video: CallVideo? = null
+        @Volatile var audio: CallAudio? = null
+        /** As upstream: a video that has stopped does not end the call. */
+        @Volatile var videoStopped = false
+        private val over = CountDownLatch(1)
+
+        override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw AssertionError("a voice call")
+
+        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject {
+            this.audio = audio; this.video = video
+            runs.incrementAndGet()
+            for (state in listOf("connecting", "ready")) listener.onEvent("""{"type":"state","state":"$state"}""")
+            var playing = clip
+            var at = 0
+            var next = SystemClock.elapsedRealtime()
+            do {
+                if (clip !== playing) { playing = clip; at = 0 }
+                if (!videoStopped) try {
+                    video.writeUnit(playing.units[at])
+                    at = if (video.needsKeyframe()) 0 else (at + 1) % playing.units.size
+                } catch (_: IllegalStateException) { videoStopped = true }
+                next += TestVideo.FRAME_MS
+            } while (!over.await(maxOf(0, next - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS))
+            return JSONObject().put("ok", true).put("reason", "hung_up")
+        }
+
+        override fun hangUp(): Boolean { over.countDown(); return true }
+    }
+
+    /** A microphone that always hears the same loudness. */
+    private class Hum : CaptureSource {
+        override val sampleRate = 24000
+        @Volatile private var running = true
+        override fun start() = true
+        override fun read(into: ShortArray): Int {
+            Thread.sleep(into.size * 1000L / sampleRate)
+            into.fill(3000)
+            return if (running) into.size else -1
+        }
+        override fun stop() { running = false }
+    }
+
+    private val isTv get() = Hardware.isTv(context)
+    private val savedCall = listOf(CallSession.engine, CallSession.audioFactory, CallSession.videoFactory, CallSession.videoCheck, CallSession.permissionCheck)
+
+    private fun shell(command: String) =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    @Before fun wake() { shell("input keyevent KEYCODE_WAKEUP") }
+
+    /** What [muse] sets up, and any call, screen or rotation that a test left behind. */
+    private fun endCall() {
+        CallSession.hangUp()
+        waitFor("the call is over") { !CallSession.isActive() }
+        waitFor("no call screen is left") { onScreenNow { front()?.finish(); GadgetApplication.visibleActivity.get() !is CallActivity } }
+        @Suppress("UNCHECKED_CAST")
+        savedCall.let { (engine, audio, video, check, permission) ->
+            CallSession.engine = engine as CallEngine
+            CallSession.audioFactory = audio as (Context) -> CallAudio
+            CallSession.videoFactory = video as (Context) -> CallVideo
+            CallSession.videoCheck = check as () -> JSONObject
+            CallSession.permissionCheck = permission as (Context) -> Boolean
+        }
+        Hardware.micOverride = null
+    }
+
+    private fun muse(opener: VideoDecoder.Opener? = null, clip: TestVideo.Clip = TestVideo.clip()): Muse {
+        Hardware.micOverride = true
+        CallSession.permissionCheck = { true }
+        CallSession.audioFactory = { CallAudio(it, Hum()) }
+        CallSession.videoCheck = { JSONObject().put("ok", true).put("error", "") }
+        if (opener != null) CallSession.videoFactory = { CallVideo(it, opener, SystemClock::elapsedRealtime) }
+        context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(CallActivity.NOTICE_KEY, true).commit()
+        return Muse(clip).also { CallSession.engine = it }
+    }
+
+    private fun <T> onScreenNow(block: () -> T): T {
+        var out: T? = null
+        instrumentation.runOnMainSync { out = block() }
+        @Suppress("UNCHECKED_CAST") return out as T
+    }
+
+    /** The call screen in front. */
+    private fun front(): CallActivity? = (GadgetApplication.visibleActivity.get() as? CallActivity)?.takeIf { !it.isFinishing && !it.isDestroyed }
+    private fun view(screen: Activity, tag: String): View? = onScreenNow { screen.window.decorView.findViewWithTag(tag) }
+    private fun shown(screen: Activity, tag: String): Boolean = onScreenNow { screen.window.decorView.findViewWithTag<View>(tag)?.isShown ?: false }
+    private fun usable(screen: Activity, tag: String): Boolean = shown(screen, tag) && onScreenNow { screen.window.decorView.findViewWithTag<View>(tag).isEnabled }
+    private fun text(screen: Activity, tag: String): String = onScreenNow { (screen.window.decorView.findViewWithTag<View>(tag) as? TextView)?.text?.toString().orEmpty() }
+    private fun click(screen: Activity, tag: String) = onMain { screen.window.decorView.findViewWithTag<View>(tag).performClick() }
+    private fun focus(screen: Activity): Any? = onScreenNow { screen.currentFocus?.tag }
+
+    private fun withScreen(body: (CallActivity) -> Unit) {
+        ActivityScenario.launch<CallActivity>(Intent(context, CallActivity::class.java)).use {
+            waitFor("the call screen") { front() != null }
+            body(front()!!)
+        }
+    }
+
+    /** Turns the phone, for as long as the call screen is there, and returns the screen that is in front then. */
+    private fun turn(orientation: Int): CallActivity {
+        val landscape = orientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onMain { front()!!.requestedOrientation = orientation }
+        waitFor("turned to $orientation") { onScreenNow { front()?.window?.decorView?.run { width > 0 && (width > height) == landscape } ?: false } }
+        return front()!!
+    }
+
+    /** Taps Video call and waits until the call runs and [frames] frames were shown. */
+    private fun dialVideo(screen: CallActivity, muse: Muse, frames: Int = 10) {
+        waitFor("the Video call button") { usable(screen, "call_video") }
+        click(screen, "call_video")
+        waitFor("the video call") { muse.runs.get() == 1 }
+        if (frames > 0) morePictures(muse, frames)
+    }
+
+    private fun morePictures(muse: Muse, count: Int = 10) {
+        val goal = muse.video!!.renderedFrames + count
+        waitFor("$count more frames") { muse.video!!.renderedFrames >= goal }
+    }
+
+    private fun assertLive() { assertEquals("listening", CallSession.state); assertTrue(CallSession.isActive()) }
+
+    private fun screenshot(): Bitmap? = instrumentation.uiAutomation.takeScreenshot()?.let { shot -> shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() } }
+
+    /**
+     * What somebody in front of the device sees: the clip's bright and dark halves where the picture is, in the shape of
+     * [width] x [height] and as large as its room allows, and Hang up, whole and without scrolling.
+     */
+    private fun assertVideoCallIsVisible(screen: CallActivity, width: Int = 640, height: Int = 360) {
+        waitFor("a picture of ${width}x$height") {
+            onScreenNow {
+                val picture = screen.window.decorView.findViewWithTag<View>("call_picture") ?: return@onScreenNow false
+                picture.isShown && picture.width > 0 && abs(picture.width * height - picture.height * width) <= maxOf(width, height)
+            }
+        }
+        val at = IntArray(2)
+        val picture = view(screen, "call_picture") as SurfaceView
+        onMain {
+            val room = picture.parent as View
+            assertTrue("${picture.width}x${picture.height} in ${room.width}x${room.height}", picture.width <= room.width && picture.height <= room.height)
+            assertTrue("as large as it can be: ${picture.width}x${picture.height} in ${room.width}x${room.height}", room.width - picture.width <= 1 || room.height - picture.height <= 1)
+            assertFalse("the picture takes no focus", picture.isFocusable)
+            val window = Rect().also { screen.window.decorView.getGlobalVisibleRect(it) }
+            assertTrue("the picture has most of the screen: ${room.height} of ${window.height()}", room.height > window.height() / 2)
+            val hangUp = screen.window.decorView.findViewWithTag<View>("call_hangup")
+            val seen = Rect()
+            assertTrue("Hang up is in view", hangUp.isShown && hangUp.getGlobalVisibleRect(seen))
+            assertEquals("all of it", hangUp.width to hangUp.height, seen.width() to seen.height())
+            assertTrue("below the picture", seen.top >= IntArray(2).also { room.getLocationOnScreen(it) }[1] + room.height)
+            assertTrue("nothing to scroll", generateSequence(hangUp.parent) { it.parent }.none { it is ScrollView })
+            assertFalse("no transcript box", screen.window.decorView.findViewWithTag<View>("call_transcript")?.isShown ?: false)
+            picture.getLocationOnScreen(at)
+        }
+        // The window system puts the two together a moment later than the view knows its place.
+        var seen = "no screenshot"
+        val end = SystemClock.elapsedRealtime() + 5_000
+        while (true) {
+            val shot = screenshot()
+            if (shot != null) {
+                fun light(part: Double): Int = Color.green(shot.getPixel(at[0] + (picture.width * part).toInt(), at[1] + picture.height / 4))
+                val left = light(0.25)
+                val right = light(0.75)
+                shot.recycle()
+                if (left > 150 && right < 100) return
+                seen = "left $left, right $right"
+            }
+            assertTrue("the picture is not on the display: $seen", SystemClock.elapsedRealtime() < end)
+            SystemClock.sleep(100)
+        }
+    }
+
+    @Test fun videoCallShowsThePictureAndHangUp() {
+        val watched = Watched()
+        val muse = muse(watched)
+        withScreen { screen ->
+            dialVideo(screen, muse)
+            assertEquals("On a video call", text(screen, "call_status"))
+            assertVideoCallIsVisible(screen)
+            waitFor("the microphone's level") { (view(screen, "call_level") as ProgressBar).progress in 5..50 }
+            click(screen, "call_hangup")
+            waitFor("ended") { text(screen, "call_status") == "Call ended" }
+            assertEquals("hung_up", CallSession.endReason)
+            waitFor("the picture is gone") { !shown(screen, "call_picture") }
+            waitFor("a new call can be made") { usable(screen, "call_dial") && usable(screen, "call_video") }
+            assertFalse(muse.audio!!.isActive())
+            assertEquals("one decoder, released", 1 to 0, watched.opened.get() to watched.live)
+            waitFor("its thread ends") { noWorkerLeft() }
+            assertTrue("the transcript box is back", shown(screen, "call_transcript"))
+        }
+    }
+
+    /** The session makes the picture on its worker, the window system the surface: the order is not fixed. */
+    @Test fun thePictureShowsWhicheverIsThereFirst() {
+        val made = gate()
+        var muse = muse()
+        CallSession.videoFactory = { made.await(); CallVideo(it) }
+        withScreen { screen ->
+            waitFor("the Video call button") { usable(screen, "call_video") }
+            click(screen, "call_video")
+            waitFor("the surface") { onScreenNow { screen.window.decorView.findViewWithTag<SurfaceView>("call_picture")?.holder?.surface?.isValid ?: false } }
+            assertEquals("Connecting…", text(screen, "call_status"))
+            assertNull(CallSession.picture)
+            made.countDown()
+            waitFor("the video call") { muse.runs.get() == 1 }
+            morePictures(muse)
+            assertVideoCallIsVisible(screen)
+        }
+        endCall()
+        muse = muse()
+        assertTrue(CallSession.start(context, video = true))
+        waitFor("the video call") { muse.runs.get() == 1 }
+        waitFor("units are dropped") { muse.video!!.droppedUnits > 10 }
+        withScreen { screen ->
+            morePictures(muse)
+            assertVideoCallIsVisible(screen)
+        }
+    }
+
+    @Test fun videoStoppedShowsALineAndTheCallGoesOn() {
+        for (hangs in listOf(false, true)) {
+            val watched = Watched()
+            val muse = muse(watched)
+            withScreen { first ->
+                dialVideo(first, muse, 5)
+                assertFalse(shown(first, "call_video_stopped"))
+                val release = gate()
+                if (hangs) watched.beforeRelease = { release.await() }
+                watched.fail(retry = false)
+                waitFor("the line, decoder hangs $hangs") { shown(first, "call_video_stopped") && !shown(first, "call_picture") }
+                assertEquals("Video stopped", text(first, "call_video_stopped"))
+                waitFor("Muse's video goes nowhere") { muse.videoStopped }
+                SystemClock.sleep(500)
+                assertLive()
+                assertTrue("the sound goes on", muse.audio!!.isActive())
+                assertEquals("On a video call", text(first, "call_status"))
+                onMain { first.recreate() }
+                waitFor("rebuilt") { front().let { it != null && it !== first } }
+                val screen = front()!!
+                waitFor("the line is there again") { shown(screen, "call_video_stopped") && !shown(screen, "call_picture") }
+                assertEquals("no decoder for it", 1, watched.opened.get())
+                val asked = SystemClock.elapsedRealtime()
+                click(screen, "call_hangup")
+                waitFor("ended", 2_000) { text(screen, "call_status") == "Call ended" }
+                waitFor("and over", 3_000) { !CallSession.isActive() }
+                Log.i(TAG, "hung up in ${SystemClock.elapsedRealtime() - asked} ms, decoder hangs $hangs")
+                release.countDown()
+                waitFor("released") { watched.live == 0 && noWorkerLeft() }
+            }
+        }
+    }
+
+    @Test fun tvLeavingAVideoCallHangsUp() {
+        assumeTrue("a phone's call goes on", isTv)
+        val watched = Watched()
+        val muse = muse(watched)
+        withScreen { screen ->
+            dialVideo(screen, muse)
+            shell("input keyevent KEYCODE_HOME")
+            waitFor("leaving hangs up", 3_000) { CallSession.state == "ended" }
+            assertEquals("left_screen", CallSession.endReason)
+            waitFor("everything is released", 3_000) { !CallSession.isActive() && !muse.audio!!.isActive() && watched.live == 0 && noWorkerLeft() }
+        }
+    }
+
+    @Test fun dpadReachesVideoCallAndHangUp() {
+        assumeTrue("needs a remote", isTv)
+        val muse = muse()
+        instrumentation.setInTouchMode(false)
+        withScreen { screen ->
+            waitFor("focus on Call") { onScreenNow { screen.hasWindowFocus() } && focus(screen) == "call_dial" }
+            waitFor("the Video call button") { usable(screen, "call_video") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitFor("focus on Video call", 2_000) { focus(screen) == "call_video" }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            waitFor("and back on Call", 2_000) { focus(screen) == "call_dial" }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitFor("focus on Video call", 2_000) { focus(screen) == "call_video" }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitFor("the video call") { muse.runs.get() == 1 }
+            waitFor("focus on Hang up") { focus(screen) == "call_hangup" }
+            morePictures(muse)
+            for (key in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                instrumentation.sendKeyDownUpSync(key)
+                assertEquals("focus stays on Hang up", "call_hangup", focus(screen))
+            }
+            assertVideoCallIsVisible(screen)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitFor("ended", 2_000) { CallSession.state == "ended" }
+            assertEquals("hung_up", CallSession.endReason)
+            waitFor("focus is back on Call") { focus(screen) == "call_dial" }
+        }
+    }
+
+    @Test fun rotationKeepsTheVideoCall() {
+        assumeFalse("a TV does not turn", isTv)
+        val watched = Watched()
+        val muse = muse(watched)
+        withScreen {
+            var screen = turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            dialVideo(screen, muse)
+            assertVideoCallIsVisible(screen)
+            for ((n, orientation) in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE).withIndex()) {
+                val before = screen
+                screen = turn(orientation)
+                assertNotSame("rebuilt", before, screen)
+                morePictures(muse)
+                assertVideoCallIsVisible(screen)
+                assertEquals("On a video call", text(screen, "call_status"))
+                assertEquals("a decoder for each screen, one at a time", n + 2 to 1, watched.opened.get() to watched.live)
+            }
+            assertLive()
+            assertEquals("the same call", 1, muse.runs.get())
+            assertFalse(muse.video!!.stopped)
+            click(screen, "call_hangup")
+            waitFor("over") { !CallSession.isActive() && watched.live == 0 }
+        }
+    }
+
+    /** The real service, unpaired, for its notification. Without the permission it gets no microphone type, and then a call ends with its screen. */
+    private fun withService(body: () -> Unit) {
+        shell("pm grant ${context.packageName} ${Manifest.permission.RECORD_AUDIO}")
+        if (Build.VERSION.SDK_INT >= 33) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        onMain { GadgetService.start(context) }
+        try {
+            waitFor("the service") { GadgetService.foregroundTypeForTest() >= 0 }
+            body()
+        } finally {
+            onMain { GadgetService.stop(context) }
+            waitFor("the service has stopped") { GadgetService.foregroundTypeForTest() < 0 }
+        }
+    }
+
+    @Test fun aVideoCallInTheBackgroundGoesOnWithoutAPicture() {
+        assumeFalse("a TV hangs up", isTv)
+        val watched = Watched()
+        val muse = muse(watched)
+        withService {
+            withScreen { screen ->
+                dialVideo(screen, muse)
+                val video = muse.video!!
+                shell("input keyevent KEYCODE_HOME")
+                waitFor("the picture has let go") { watched.live == 0 }
+                val notes = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                waitFor("the in-call notification") { notes.activeNotifications.any { n -> n.notification.actions?.any { it.title.toString() == "Hang up" } == true } }
+                val rendered = video.renderedFrames
+                val dropped = video.droppedUnits
+                waitFor("units are dropped") { video.droppedUnits > dropped + 25 }
+                assertEquals("nothing is drawn", rendered, video.renderedFrames)
+                assertFalse("and no keyframe asked for", video.needsKeyframe())
+                assertLive()
+                assertTrue(muse.audio!!.isActive())
+                context.startActivity(Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                waitFor("back") { front() != null }
+                morePictures(muse)
+                assertVideoCallIsVisible(front()!!)
+                assertEquals(1, muse.runs.get())
+            }
+        }
+    }
+
+    /**
+     * Another call screen over [old]. The system hands a start to the call screen on top, so it goes through a screen that is
+     * gone before it shows, and [old] stops only after the new one is up.
+     */
+    private fun withAnotherScreen(old: CallActivity, seeThrough: Boolean = false, body: (CallActivity) -> Unit) {
+        val app = context.applicationContext as Application
+        val relay = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (activity is SettingsActivity) {
+                    activity.startActivity(Intent(activity, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+                    activity.finish()
+                } else if (seeThrough && activity is CallActivity) Modern11.seeThrough(activity)
+            }
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, out: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        }
+        app.registerActivityLifecycleCallbacks(relay)
+        try {
+            onMain { old.startActivity(Intent(old, SettingsActivity::class.java)) }
+            waitFor("another screen") { front().let { it != null && it !== old } }
+            body(front()!!)
+        } finally { app.unregisterActivityLifecycleCallbacks(relay) }
+    }
+
+    /** The old screen stops after the new one is up, so its surface goes last. */
+    @Test fun theOldScreenDoesNotDetachTheNewSurface() {
+        val watched = Watched()
+        val muse = muse(watched)
+        withScreen { old ->
+            dialVideo(old, muse)
+            val gone = AtomicInteger()
+            val picture = view(old, "call_picture") as SurfaceView
+            onMain { picture.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {}
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                override fun surfaceDestroyed(holder: SurfaceHolder) { gone.incrementAndGet() }
+            }) }
+            withAnotherScreen(old) { new ->
+                waitFor("the old surface is gone") { gone.get() == 1 }
+                morePictures(muse, 25)
+                assertVideoCallIsVisible(new)
+                assertEquals("a decoder for each, one at a time", 2 to 1, watched.opened.get() to watched.live)
+                assertLive()
+                // Back on the old one, with a new surface; here the new screen's goes last.
+                onMain { new.finish() }
+                waitFor("the old screen is in front") { front() === old }
+                waitFor("the new one is gone") { new.isDestroyed }
+                morePictures(muse, 25)
+                assertVideoCallIsVisible(old)
+                assertEquals(3 to 1, watched.opened.get() to watched.live)
+                assertLive()
+            }
+        }
+    }
+
+    /** The screen under a see-through one keeps its surface, so nothing but its return to the front tells that the picture belongs there again. */
+    @Test fun aScreenThatWasOnlyCoveredTakesThePictureBack() {
+        assumeTrue("needs screens that can be made see-through", Build.VERSION.SDK_INT >= 30)
+        val watched = Watched()
+        val muse = muse(watched)
+        withScreen { old ->
+            dialVideo(old, muse)
+            val surface = (view(old, "call_picture") as SurfaceView).holder.surface
+            withAnotherScreen(old, seeThrough = true) { new ->
+                waitFor("the picture is there now") { watched.opened.get() == 2 }
+                morePictures(muse)
+                assertTrue("the covered one kept its surface", surface.isValid)
+                // Whatever the session tells, it tells both screens; the covered one leaves the picture where it is.
+                onMain { old.refresh() }
+                morePictures(muse)
+                assertEquals(2 to 1, watched.opened.get() to watched.live)
+                onMain { new.finish() }
+                waitFor("the old screen is in front") { front() === old }
+                waitFor("the new one is gone") { new.isDestroyed }
+                waitFor("the picture is back") { watched.opened.get() == 3 }
+                morePictures(muse)
+                assertVideoCallIsVisible(old)
+                assertEquals(3 to 1, watched.opened.get() to watched.live)
+                assertLive()
+            }
+        }
+    }
+
+    @Test fun pictureKeepsItsShape() {
+        val wide = TestVideo.clip()
+        val tall = TestVideo.clip(480, 640, 1)
+        val muse = muse(clip = wide)
+        withScreen { first ->
+            val screen = if (isTv) first else turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            dialVideo(screen, muse)
+            assertVideoCallIsVisible(screen, 640, 360)
+            for ((clip, width, height) in listOf(Triple(tall, 480, 640), Triple(wide, 640, 360))) {
+                muse.clip = clip
+                waitFor("the new size is known") { muse.video!!.videoSize == width to height }
+                morePictures(muse)
+                assertVideoCallIsVisible(screen, width, height)
+            }
+            assertSame("the same screen", screen, front())
+            assertFalse(muse.video!!.stopped)
+            assertLive()
+        }
+    }
+
+    /** The Python side: it writes to this class and asks it, and its entry point takes what the app passes. Nothing is connected, so the call is refused. */
+    @Test fun thePackagedVideoCallReachesTheDecoder() {
+        Startup.ensurePython(context)
+        val clip = TestVideo.clip()
+        val voice = Python.getInstance().getModule("androidtv.voice")
+        assertTrue(voice.callAttr("video_available").toBoolean())
+        val video = video()
+        video.attach(screen().surface)
+        val output = voice.callAttr("AndroidVideo", video)
+        assertTrue("it asks Muse for a keyframe", output["needs_keyframe"]!!.toBoolean())
+        for (unit in clip.units) {
+            output.callAttr("write_unit", Python.getInstance().builtins.callAttr("bytes", unit))
+            SystemClock.sleep(TestVideo.FRAME_MS)
+        }
+        waitFor("most frames rendered") { video.renderedFrames >= clip.units.size * 9 / 10 }
+        assertFalse(output["needs_keyframe"]!!.toBoolean())
+        val events = CopyOnWriteArrayList<String>()
+        val result = PythonCallEngine.runVideo(CallAudio(context, Hum()), video, { events += it }, """{"full_duplex":false}""")
+        assertFalse(result.optBoolean("ok", true))
+        assertEquals("Not connected to Muse", result.optString("error"))
+        assertEquals("no call, no events", emptyList<String>(), events)
+        assertFalse("the picture is not Python's to close", video.stopped)
+        assertTrue(Thread.getAllStackTraces().keys.any { it.name == "call-video" })
+    }
+
     private companion object { const val TAG = "VideoDeviceTest" }
+}
+
+/** API 30 calls live here: the test runner reflects over the test class, which must load on API 24. */
+@androidx.annotation.RequiresApi(30)
+private object Modern11 {
+    fun seeThrough(activity: Activity) { activity.setTranslucent(true) }
 }

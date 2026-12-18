@@ -13,13 +13,15 @@ import com.chaquo.python.Python
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Python calls [onEvent] with one JSON event at a time (state, response, transcript, transcript_done, working, flushed). */
+/** Python calls [onEvent] with one JSON event at a time (state, response, transcript, transcript_done, working, flushed; in a video call state and video). */
 fun interface CallListener { fun onEvent(json: String) }
 
 /** Runs one call to the end. Tests swap in a fake so nothing connects to Muse. */
 interface CallEngine {
     /** Blocks until the call ends; returns {"ok":true,"reason":r} or {"ok":false,"error":e}. Worker thread only. */
     fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject
+    /** As [run], for a video call: Muse's picture goes to [video], which the engine writes to and never closes. */
+    fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject
     /** Ask the running call to end; true once the engine took the request. Never call from the main thread. */
     fun hangUp(): Boolean
 }
@@ -30,6 +32,11 @@ object PythonCallEngine : CallEngine {
     override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
         Startup.ensurePython(GadgetApplication.app)
         return JSONObject(voice().callAttr("start", audio, listener, optionsJson).toString())
+    }
+
+    override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject {
+        Startup.ensurePython(GadgetApplication.app)
+        return JSONObject(voice().callAttr("start_video", audio, video, listener, optionsJson).toString())
     }
 
     /** Also ends a call that Hey Muse started, which never went through [run]. Until Python is up there is nothing to stop, and it must not be started. */
@@ -47,8 +54,14 @@ object PythonCallEngine : CallEngine {
  * closed. A call that Hey Muse started runs inside the listening run, on its worker and its microphone: [WakeWord] hands over its
  * start, its events and its end, and a hang-up only asks the engine to end the call, so listening goes on afterwards.
  *
- * [state]: idle, then for each call connecting, listening / thinking / speaking in any order, ended. A hang-up shows as ended at
- * once, while [isActive] stays true until the engine is done.
+ * A video call is a manual call with a [picture] as well. The worker makes it first and closes it last, whatever happens in
+ * between; the call screen in front only puts its surface on it and takes it off again.
+ *
+ * [state]: idle, then for each call connecting, listening / thinking / speaking in any order, ended. A video call stays at
+ * listening, because Muse does not tell more of it. A hang-up shows as ended at once, while [isActive] stays true until the
+ * engine is done.
+ *
+ * Nothing that can wait, such as the engine, the audio or the picture, is called while [lock] is held.
  */
 object CallSession {
     const val MANUAL = "manual"
@@ -61,12 +74,19 @@ object CallSession {
 
     @Volatile var engine: CallEngine = PythonCallEngine
     @Volatile var audioFactory: (Context) -> CallAudio = { CallAudio(it) }
+    @Volatile var videoFactory: (Context) -> CallVideo = { CallVideo(it) }
+    /** Whether video calls work on this device, which is whether Opus loads: the answer behind [videoStatus]. */
+    @Volatile var videoCheck: () -> JSONObject = { EngineStatus.fromPython("opus_status") }
+        set(value) { field = value; videoStatus = EngineStatus(value) { changed() } }
     @Volatile var permissionCheck: (Context) -> Boolean =
         { it.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
 
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
     private val observers = CopyOnWriteArrayList<() -> Unit>()
+
+    /** The observers hear of its answer, too. */
+    @Volatile internal var videoStatus = EngineStatus(videoCheck) { changed() }; private set
 
     @Volatile var state: String = "idle"; private set
     @Volatile var endMessage: String? = null; private set
@@ -75,6 +95,12 @@ object CallSession {
     @Volatile var transcript: String = ""; private set
     /** Who started this call, or the last one: [MANUAL] or [WAKE]. */
     @Volatile var origin: String = MANUAL; private set
+    /** Whether this call, or the last one, is a video call. Hey Muse starts only voice calls. */
+    @Volatile var isVideo = false; private set
+    /** Where this video call shows Muse's picture: there from shortly after the start, also while the call still waits for the microphone, until the engine is done. */
+    @Volatile var picture: CallVideo? = null; private set
+    /** How many pieces of video Muse has sent in this call, or the last one. Together with the picture's own count it tells who failed when nothing shows. */
+    @Volatile var videoFrames = 0; private set
     /** When the call ended for the user (elapsedRealtime): with a hang-up, not when the engine was done after it. */
     @Volatile var endedAt = 0L; private set
     /** How long a TV may take to show the call screen after a wake. Up to Android 9 the system can hold it back for about 5 s after Home was pressed. */
@@ -133,10 +159,11 @@ object CallSession {
     }
 
     /** Takes the one place for a call; null while another call has it. */
-    private fun claim(app: Context, from: String, microphone: CallAudio?): Int? = synchronized(lock) {
+    private fun claim(app: Context, from: String, microphone: CallAudio?, video: Boolean): Int? = synchronized(lock) {
         if (runActive) return null
         runActive = true
         origin = from
+        isVideo = video; videoFrames = 0
         appContext = app
         ready = false; working = false; localReason = null; audio = microphone
         responses.clear()
@@ -146,11 +173,11 @@ object CallSession {
     }
 
     /**
-     * Start a call. False when one is in progress (or its engine run has not finished), the microphone is not allowed, or
-     * there is none by the rule every voice entry uses ([Hardware.micAvailable]): then the call ends before it begins, with
-     * the needs-a-microphone text as its message.
+     * Start a voice call, or a video call with [video]. False when one is in progress (or its engine run has not finished),
+     * the microphone is not allowed, or there is none by the rule every voice entry uses ([Hardware.micAvailable]): then the
+     * call ends before it begins, with the needs-a-microphone text as its message.
      */
-    fun start(context: Context): Boolean {
+    fun start(context: Context, video: Boolean = false): Boolean {
         val app = context.applicationContext
         if (!permissionCheck(app)) return false
         if (!Hardware.micAvailable(app)) {
@@ -165,10 +192,10 @@ object CallSession {
         }
         val fullDuplex = try { AppSettings.read(app).optBoolean("call_full_duplex", false) } catch (_: Exception) { false }
         val options = JSONObject().put("full_duplex", fullDuplex).toString()
-        val token = claim(app, MANUAL, null) ?: return false
+        val token = claim(app, MANUAL, null, video) ?: return false
         WakeWord.pause(WakeWord.CALL)   // a wake that is heard from now on loses
         liveChanged(app)
-        Thread({ runCall(app, options, token) }, "muse-call").start()
+        Thread({ runCall(app, options, token, video) }, "muse-call").start()
         return true
     }
 
@@ -179,7 +206,7 @@ object CallSession {
      */
     fun beginWakeCall(context: Context, audio: CallAudio? = null): Boolean {
         val app = context.applicationContext
-        val token = claim(app, WAKE, audio) ?: return false
+        val token = claim(app, WAKE, audio, false) ?: return false
         startPoller(token)
         liveChanged(app)
         if (Hardware.isTv(app)) main.post { showOnTv(app, token) }
@@ -237,12 +264,19 @@ object CallSession {
         poll.start()
     }
 
-    private fun runCall(app: Context, options: String, token: Int) {
+    private fun runCall(app: Context, options: String, token: Int, video: Boolean) {
         startPoller(token)
         var result: JSONObject? = null
         var a: CallAudio? = null
+        var v: CallVideo? = null
         val noAudio = JSONObject().put("ok", false).put("error", app.getString(R.string.call_audio_failed))
         try {
+            if (video) {
+                v = videoFactory(app)
+                v.onChange = { changed() }   // set here and nowhere else, so no screen can take it from another
+                picture = v
+                changed()
+            }
             // Until Hey Muse's run has returned, its microphone may be open and Python refuses another call.
             if (!WakeWord.awaitReleased(releaseMs) { synchronized(lock) { localReason != null } }) result = noAudio
             else {
@@ -251,7 +285,10 @@ object CallSession {
                 if (skip) { a.close() }
                 else if (!a.start()) { result = noAudio }
                 else if (synchronized(lock) { localReason != null }) { /* hung up while the audio started */ }
-                else result = engine.run(a, CallListener { handle(it, token) }, options)
+                else {
+                    val listener = CallListener { handle(it, token) }
+                    result = if (v == null) engine.run(a, listener, options) else engine.runVideo(a, v, listener, options)
+                }
             }
         } catch (e: Throwable) {
             android.util.Log.w("CallSession", "call failed: ${e.javaClass.simpleName}")   // the class name only, never its message
@@ -259,6 +296,7 @@ object CallSession {
                 .put("error", ErrorText.GENERIC)   // never the exception's class name
         } finally {
             try { a?.close() } catch (_: Throwable) { }
+            try { v?.close() } catch (_: Throwable) { }
         }
         WakeWord.resume(WakeWord.CALL)   // before finish: the pause of a call that is dialled right after this one must come later
         finish(app, result, token)
@@ -285,7 +323,7 @@ object CallSession {
             if (local == null) endedAt = SystemClock.elapsedRealtime()
             state = "ended"
             runActive = false
-            audio = null
+            audio = null; picture = null
             poller?.interrupt(); poller = null
         }
         liveChanged(app)
@@ -303,6 +341,11 @@ object CallSession {
 
     private fun handle(json: String, token: Int) {
         val e = try { JSONObject(json) } catch (_: Exception) { return }
+        if (e.optString("type") == "video") {
+            // Also after a hang-up: the last count comes when the engine ends the call.
+            synchronized(lock) { if (token == generation && runActive) videoFrames = e.optInt("frames") }
+            return
+        }
         val pending = pendingPlayback()
         synchronized(lock) {
             if (token != generation || !runActive || localReason != null) return
@@ -325,6 +368,7 @@ object CallSession {
 
     private fun derive(pending: Int): String = when {
         !ready -> "connecting"
+        isVideo -> "listening"   // Muse's sound never pauses in a video call, so what is played says nothing
         pending > 0 -> "speaking"
         working -> "thinking"
         else -> "listening"
@@ -351,5 +395,41 @@ object CallSession {
                 }
             }
         } catch (_: InterruptedException) { }
+    }
+}
+
+/**
+ * Whether something native works on this device: {"ok":bool,"error":class name or ""}. [ask] loads it, and may have to start
+ * Python first, so it is asked once and never on the main thread. [changed] is called when the answer is there.
+ */
+internal class EngineStatus(private val ask: () -> JSONObject, private val changed: () -> Unit) {
+    @Volatile private var answer: JSONObject? = null
+
+    /** False until the answer is there, too. */
+    val ok: Boolean get() = answer?.optBoolean("ok") == true
+
+    /** The answer, asked for if nobody has yet; whoever comes meanwhile waits for the same one. Worker threads only. */
+    fun check(): JSONObject {
+        answer?.let { return it }
+        synchronized(this) {
+            answer?.let { return it }
+            answer = try { ask() } catch (e: Throwable) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName) }
+        }
+        changed()
+        return answer!!
+    }
+
+    /** Asks off the main thread, unless the answer is there. */
+    fun load() {
+        if (answer == null) Thread({ check() }, "muse-status").start()
+    }
+
+    companion object {
+        /** [function] of androidtv.natives. */
+        fun fromPython(function: String): JSONObject {
+            Startup.ensurePython(GadgetApplication.app)
+            val status = Python.getInstance().getModule("androidtv.natives").callAttr(function)
+            return JSONObject().put("ok", status.callAttr("get", "ok").toBoolean()).put("error", status.callAttr("get", "error").toString())
+        }
     }
 }

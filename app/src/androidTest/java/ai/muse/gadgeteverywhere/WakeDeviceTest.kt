@@ -218,6 +218,7 @@ class WakeDeviceTest {
     /** The call engine while only Hey Muse calls: it is asked to hang up, and never to run a second call. */
     private inner class WakeCalls : CallEngine {
         override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw AssertionError("a wake call has no engine run of its own")
+        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject = run(audio, listener, optionsJson)
         override fun hangUp() = wake.hangUp()
     }
 
@@ -761,6 +762,7 @@ class WakeDeviceTest {
             runs.incrementAndGet(); release.await(20, TimeUnit.SECONDS)
             return JSONObject().put("ok", true).put("reason", "hung_up")
         }
+        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject = run(audio, listener, optionsJson)
         override fun hangUp(): Boolean { release.countDown(); return true }
     }
 
@@ -1819,6 +1821,7 @@ class WakeDeviceTest {
                 runs.incrementAndGet(); hangUps.tryAcquire(20, TimeUnit.SECONDS)
                 return JSONObject().put("ok", true).put("reason", "hung_up")
             }
+            override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String) = run(audio, listener, optionsJson)
             override fun hangUp(): Boolean { hangUps.release(); return true }
         }
         whileListening { _, _ ->
@@ -1927,6 +1930,7 @@ class WakeDeviceTest {
             manualCalls()
             CallSession.engine = object : CallEngine {
                 override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("x")
+                override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String) = run(audio, listener, optionsJson)
                 override fun hangUp() = true
             }
             assertTrue(CallSession.start(context)); resumed("an engine that throws", "Something went wrong")

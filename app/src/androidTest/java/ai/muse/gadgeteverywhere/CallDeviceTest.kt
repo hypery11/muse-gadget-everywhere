@@ -448,6 +448,14 @@ class CallDeviceTest {
             release.await(30, java.util.concurrent.TimeUnit.SECONDS)
             return result
         }
+        /** The runs among [runs] that were video calls. */
+        val videoRuns = AtomicInteger()
+        @Volatile var video: CallVideo? = null
+        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject {
+            this.video = video
+            videoRuns.incrementAndGet()
+            return run(audio, listener, optionsJson)
+        }
         /** Refuses the first [refuse] requests, as Python does before its call has started. */
         @Volatile var refuse = 0
         override fun hangUp(): Boolean {
@@ -463,6 +471,8 @@ class CallDeviceTest {
     private val savedFactory = CallSession.audioFactory
     private val savedCheck = CallSession.permissionCheck
     private val savedRequest = CallActivity.requestMic
+    private val savedVideoFactory = CallSession.videoFactory
+    private val savedVideoCheck = CallSession.videoCheck
 
     private fun useFake(engine: FakeEngine, noticeSeen: Boolean = true) {
         // A fake call still needs a microphone to start; the mic rule has tests of its own, and this keeps the
@@ -483,6 +493,8 @@ class CallDeviceTest {
         CallSession.audioFactory = savedFactory
         CallSession.permissionCheck = savedCheck
         CallActivity.requestMic = savedRequest
+        CallSession.videoFactory = savedVideoFactory
+        CallSession.videoCheck = savedVideoCheck
         Hardware.micOverride = null
     }
 
@@ -1161,6 +1173,7 @@ class CallDeviceTest {
     @Test fun anEngineThatThrowsEndsTheCallWithAGenericMessage() {
         val engine = object : CallEngine {
             override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("secret")
+            override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("secret")
             override fun hangUp() = true
         }
         useFake(FakeEngine()); CallSession.engine = engine
@@ -1508,5 +1521,387 @@ class CallDeviceTest {
                 assertTrue(onMain { toggle.isChecked })
             }
         } finally { AppSettings.write(context, JSONObject(saved)) }
+    }
+
+    // ---- Video calls: the button, what a tap starts, and the session. VideoDeviceTest has the picture. ----
+
+    private fun answer(ok: Boolean, error: String = "") = JSONObject().put("ok", ok).put("error", error)
+
+    private fun useFakeVideo(engine: FakeEngine, noticeSeen: Boolean = true) {
+        useFake(engine, noticeSeen)
+        CallSession.videoCheck = { answer(true) }
+    }
+
+    private fun shown(activity: android.app.Activity, tag: String) = visibility(activity, tag) == View.VISIBLE
+
+    private fun stays(millis: Long, what: String, check: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + millis
+        while (SystemClock.elapsedRealtime() < end) { assertTrue(what, check()); Thread.sleep(20) }
+    }
+
+    private fun pictureThreads() = Thread.getAllStackTraces().keys.count { it.name == "call-video" && it.isAlive }
+
+    private fun doctorRow(name: String): JSONObject =
+        Doctor.androidChecks(context).let { all -> (0 until all.length()).map { all.getJSONObject(it) }.first { it.getString("name") == name } }
+
+    @Test fun videoButtonHiddenWhenOpusIsUnavailable() {
+        val asked = AtomicInteger()
+        useFake(FakeEngine())
+        CallSession.videoCheck = { asked.incrementAndGet(); answer(false, "OpusUnavailable") }
+        withActivity(CallActivity::class.java) { scenario, current ->
+            eventually(3000) { asked.get() == 1 }
+            stays(700, "only Call") { !shown(current(), "call_video") && shown(current(), "call_dial") }
+            scenario.recreate()
+            stays(500, "still only Call") { !shown(current(), "call_video") && shown(current(), "call_dial") }
+            assertEquals("asked once", 1, asked.get())
+        }
+        assertEquals("not available on this device (OpusUnavailable)", doctorRow("Video calls").getString("detail"))
+        assertEquals("warn", doctorRow("Video calls").getString("status"))
+    }
+
+    @Test fun theVideoButtonComesWithTheAnswerAndFocusStays() {
+        val asked = AtomicInteger(); val onMainThread = AtomicInteger(); val known = CountDownLatch(1)
+        useFake(FakeEngine())
+        CallSession.videoCheck = {
+            asked.incrementAndGet()
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) onMainThread.incrementAndGet()
+            known.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            answer(true)
+        }
+        leaveTouchMode()
+        try {
+            withActivity(CallActivity::class.java) { scenario, current ->
+                eventually(3000) { asked.get() == 1 }
+                scenario.recreate()   // the new screen asks too, and that must not ask Python a second time
+                eventually(3000) { focused(current(), "call_dial") }
+                stays(500, "nothing until the answer is there") { !shown(current(), "call_video") && enabled(current(), "call_dial") }
+                known.countDown()
+                eventually(3000) { shown(current(), "call_video") }
+                assertTrue(enabled(current(), "call_video"))
+                assertEquals("Video call", textOf(current(), "call_video"))
+                stays(500, "focus stays on Call") { focused(current(), "call_dial") }
+                assertEquals(1, asked.get()); assertEquals("never on the main thread", 0, onMainThread.get())
+            }
+        } finally { known.countDown() }
+    }
+
+    private fun lines(view: View, text: String): Int = when {
+        view.visibility != View.VISIBLE -> 0
+        view is ViewGroup -> (0 until view.childCount).sumOf { lines(view.getChildAt(it), text) }
+        else -> if ((view as? TextView)?.text?.contains(text) == true) 1 else 0
+    }
+
+    @Test fun oneLineStandsForBothButtonsWithoutAMicrophone() {
+        val engine = FakeEngine(); useFakeVideo(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            eventually { shown(current(), "call_video") && shown(current(), "call_dial") }
+            Hardware.micOverride = false
+            val screen = current() as CallActivity
+            instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
+            eventually { !shown(current(), "call_video") && !shown(current(), "call_dial") }
+            assertEquals(1, onMain { lines(screen.window.decorView, "microphone") })
+            click(current(), "call_video")   // even if it were reached, nothing starts
+            Thread.sleep(300)
+            assertEquals(0, engine.runs.get())
+            Hardware.micOverride = true
+            instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesAdded(emptyArray()) }
+            eventually { shown(current(), "call_video") && enabled(current(), "call_video") && shown(current(), "call_dial") }
+            assertEquals(0, onMain { lines(screen.window.decorView, "microphone") })
+        }
+        Hardware.micOverride = false
+        assertFalse(CallSession.start(context, video = true))
+        assertEquals("no_mic", CallSession.endReason)
+        assertEquals("not available on this device (no microphone)", doctorRow("Video calls").getString("detail"))
+    }
+
+    private fun pressNotice(activity: android.app.Activity, button: Int) {
+        eventually { (activity as CallActivity).noticeDialog?.isShowing == true }
+        val dialog = (activity as CallActivity).noticeDialog!!
+        instrumentation.runOnMainSync { dialog.getButton(button).performClick() }
+    }
+
+    @Test fun theNoticeStartsTheKindThatWasTapped() {
+        val yes = android.app.AlertDialog.BUTTON_POSITIVE; val no = android.app.AlertDialog.BUTTON_NEGATIVE
+        for (video in listOf(true, false)) {
+            val (first, other) = if (video) "call_video" to "call_dial" else "call_dial" to "call_video"
+            val engine = FakeEngine(); useFakeVideo(engine, noticeSeen = false)
+            withActivity(CallActivity::class.java) { _, current ->
+                eventually { shown(current(), "call_video") }
+                click(current(), other); pressNotice(current(), no)   // what was cancelled is forgotten
+                click(current(), first); pressNotice(current(), yes)
+                eventually { engine.runs.get() == 1 }
+                assertEquals("$first, after the notice", if (video) 1 else 0, engine.videoRuns.get())
+                assertEquals(video, CallSession.isVideo)
+                click(current(), "call_hangup")
+                eventually { !CallSession.isActive() && enabled(current(), other) }
+                // Seen once, for both.
+                val next = FakeEngine(); CallSession.engine = next
+                click(current(), other)
+                eventually { next.runs.get() == 1 }
+                assertNull((current() as CallActivity).noticeDialog)
+                assertEquals("$other, without the notice", if (video) 0 else 1, next.videoRuns.get())
+                click(current(), "call_hangup")
+                eventually { !CallSession.isActive() }
+            }
+        }
+    }
+
+    /** The system's dialog outlives a screen that is rebuilt under it, and its answer goes to the new one. */
+    @Test fun thePermissionStartsTheKindThatWasTapped() {
+        for (tag in listOf("call_video", "call_dial")) for (rebuilt in listOf(false, true)) {
+            val engine = FakeEngine(); useFakeVideo(engine)
+            CallSession.permissionCheck = { false }
+            val asked = AtomicInteger()
+            CallActivity.requestMic = { asked.incrementAndGet() }
+            withActivity(CallActivity::class.java) { scenario, current ->
+                eventually { shown(current(), "call_video") }
+                click(current(), tag)
+                assertEquals(1, asked.get()); assertEquals(0, engine.runs.get())
+                if (rebuilt) scenario.recreate()
+                CallSession.permissionCheck = { true }
+                val screen = current()
+                instrumentation.runOnMainSync {
+                    screen.onRequestPermissionsResult(CallActivity.REQUEST_MIC, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_GRANTED))
+                }
+                eventually { engine.runs.get() == 1 }
+                assertEquals("$tag, rebuilt $rebuilt", if (tag == "call_video") 1 else 0, engine.videoRuns.get())
+                CallSession.hangUp()
+                eventually { !CallSession.isActive() }
+            }
+        }
+    }
+
+    @Test fun aVideoCallOnlySaysThatItIsOn() {
+        val engine = FakeEngine(); useFakeVideo(engine)
+        withActivity(CallActivity::class.java) { _, current ->
+            eventually { shown(current(), "call_video") }
+            click(current(), "call_video")
+            eventually { engine.runs.get() == 1 }
+            assertTrue(CallSession.isVideo); assertEquals(1, engine.videoRuns.get())
+            assertEquals("the same options as a voice call", "{\"full_duplex\":false}", engine.options)
+            engine.emit("""{"type":"state","state":"connecting"}""")
+            eventually { textOf(current(), "call_status") == "Connecting…" }
+            engine.emit("""{"type":"state","state":"ready"}""")
+            eventually { textOf(current(), "call_status") == "On a video call" }
+            assertFalse("no transcript box", tagged(current(), "call_transcript")?.isShown ?: false)
+            engine.emit("""{"type":"working","working":true}""")
+            val audio = engine.audio!!
+            repeat(8) { audio.write(ByteArray(1920)) }
+            stays(600, "never speaking or thinking") { audio.write(ByteArray(1920)); textOf(current(), "call_status") == "On a video call" }
+            engine.result = JSONObject().put("ok", false).put("error", "Video calls aren't available on this device")
+            engine.release.countDown()
+            eventually { textOf(current(), "call_status") == "Call ended" }
+            assertEquals("Video calls aren't available on this device", textOf(current(), "call_message"))
+            eventually { enabled(current(), "call_dial") && enabled(current(), "call_video") }
+        }
+    }
+
+    /** Python tells the last count after a hang-up, when it ends the call at Muse: only the count is taken then. */
+    @Test fun theLastVideoCountCountsAfterAHangUp() {
+        val engine = FakeEngine(releaseOnHangUp = false); useFakeVideo(engine)
+        assertTrue(CallSession.start(context, video = true))
+        eventually { engine.runs.get() == 1 }
+        val old = engine.listener!!
+        engine.emit("""{"type":"state","state":"ready"}""")
+        engine.emit("""{"type":"video","frames":25}""")
+        assertEquals(25, CallSession.videoFrames)
+        CallSession.hangUp()
+        engine.emit("""{"type":"video","frames":31}""")
+        engine.emit("""{"type":"transcript","response_id":"r","text":"too late"}""")
+        assertEquals(31, CallSession.videoFrames)
+        assertEquals("ended", CallSession.state); assertEquals("hung_up", CallSession.endReason); assertEquals("", CallSession.transcript)
+        engine.release.countDown()
+        eventually { !CallSession.isActive() }
+        assertEquals("kept after the call", 31, CallSession.videoFrames)
+        val next = FakeEngine(); CallSession.engine = next
+        assertTrue(CallSession.start(context, video = true))
+        eventually { next.runs.get() == 1 }
+        old.onEvent("""{"type":"video","frames":99}""")
+        assertEquals("not the last call's", 0, CallSession.videoFrames)
+    }
+
+    @Test fun thePictureIsClosedOnEveryWayOutAndNotBefore() {
+        val made = java.util.concurrent.CopyOnWriteArrayList<CallVideo>()
+        val dead = object : CaptureSource {
+            override val sampleRate = 24000
+            override fun start() = false
+            override fun read(into: ShortArray) = -1
+            override fun stop() {}
+        }
+        fun round(how: String, engine: CallEngine, video: Boolean = true, during: () -> Unit = {}) {
+            made.clear()
+            CallSession.engine = engine
+            assertTrue(how, CallSession.start(context, video))
+            during()
+            eventually { !CallSession.isActive() }
+            assertEquals("$how: one picture for a video call, none for a voice call", if (video) 1 else 0, made.size)
+            assertNull(how, CallSession.picture)
+            assertEquals("$how: closed", 0, pictureThreads())
+        }
+        fun ready() { useFakeVideo(FakeEngine()); CallSession.videoFactory = { CallVideo(it).also { v -> made += v } } }
+        fun returning() = FakeEngine().also { it.release.countDown() }
+        ready(); round("the engine returns", returning())
+        ready(); round("a voice call", returning(), video = false)
+        ready(); round("the engine throws", object : CallEngine {
+            override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("x")
+            override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("x")
+            override fun hangUp() = true
+        })
+        assertEquals("Something went wrong", CallSession.endMessage)
+        ready(); CallSession.audioFactory = { throw IllegalStateException("x") }; round("no audio", returning())
+        ready(); CallSession.audioFactory = { CallAudio(it, dead) }; round("a microphone that cannot open", returning())
+        assertEquals("Couldn't start the microphone or speaker", CallSession.endMessage)
+        ready(); CallSession.videoFactory = { throw IllegalStateException("x") }
+        CallSession.engine = returning()
+        assertTrue(CallSession.start(context, video = true))
+        eventually { !CallSession.isActive() }
+        assertEquals("no picture at all", "Something went wrong", CallSession.endMessage); assertNull(CallSession.picture)
+        ready()
+        val slow = FakeEngine(releaseOnHangUp = false)
+        round("a hang-up", slow) {
+            eventually { slow.runs.get() == 1 }
+            assertTrue("the engine writes to the session's picture", slow.video === CallSession.picture && slow.video === made.single())
+            CallSession.hangUp()
+            stays(400, "Python may still write to it until it is done") { pictureThreads() == 1 && CallSession.picture === made.single() }
+            slow.release.countDown()
+        }
+        // Afterwards a voice call is a voice call, whoever starts it.
+        ready(); round("a voice call after a video call", returning(), video = false)
+        assertFalse(CallSession.isVideo)
+        ready(); round("a video call again", returning()); assertTrue(CallSession.isVideo)
+        withoutWakeScreen {
+            assertTrue(CallSession.beginWakeCall(context))
+            assertFalse("Hey Muse starts voice calls", CallSession.isVideo); assertNull(CallSession.picture)
+        }
+    }
+
+    /** Hey Muse without Python: it listens until it is stopped, and then lets go once [late] allows. */
+    private class Listening : WakeEngine {
+        val runs = AtomicInteger()
+        @Volatile var late: CountDownLatch? = null
+        @Volatile var audio: CallAudio? = null
+        @Volatile private var stopped = false
+        override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
+            stopped = false; this.audio = audio
+            runs.incrementAndGet()
+            listener.onEvent("""{"type":"listening"}""")
+            while (!stopped && audio.isActive()) Thread.sleep(5)
+            late?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            return JSONObject().put("ok", true).put("reason", "stopped")
+        }
+        override fun stop(): Boolean { stopped = true; return true }
+        override fun status(): JSONObject = JSONObject().put("ok", true).put("error", "")
+    }
+
+    /** The real service with the switch on and the app in front, as WakeDeviceTest has it. */
+    private fun whileHeyMuseListens(wake: Listening, body: () -> Unit) {
+        shell("pm grant ${context.packageName} ${Manifest.permission.RECORD_AUDIO}")
+        if (isTv) shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        val engine = WakeWord.engine; val factory = WakeWord.audioFactory; val notifications = GadgetService.notificationCheck
+        val settings = AppSettings.read(context).toString()
+        Startup.ensurePython(context)
+        // The unpaired runtime reports that it is not connected, which would pause Hey Muse.
+        val service = com.chaquo.python.Python.getInstance().getModule("androidtv.service")
+        val builtins = com.chaquo.python.Python.getInstance().builtins
+        val report = service["_update"]
+        service.put("_update", builtins.callAttr("eval", "lambda *a, **k: None", builtins.callAttr("dict")))
+        WakeWord.engine = wake
+        WakeWord.audioFactory = { CallAudio(it, WavCapture(wav())) }
+        GadgetService.notificationCheck = { true }
+        try {
+            withService {
+                try {
+                    onMain { GadgetService.connectionChanged("connected") }
+                    withActivity(ControlActivity::class.java) { _, _ ->
+                        onMain { WakeWord.setEnabled(context, true) }
+                        eventually(15000) { WakeWord.isListening() }
+                        body()
+                    }
+                } finally {
+                    wake.late?.countDown()
+                    CallSession.hangUp()
+                    onMain { WakeWord.setEnabled(context, false) }
+                    assertTrue("listening was released", WakeWord.awaitReleased(5000))
+                }
+            }
+        } finally {
+            service.put("_update", report)
+            WakeWord.engine = engine; WakeWord.audioFactory = factory; GadgetService.notificationCheck = notifications
+            AppSettings.write(context, JSONObject(settings))
+        }
+    }
+
+    /** As a voice call does. The picture is there from the start of the wait, for the screen to put its surface on. */
+    @Test fun aVideoCallPausesHeyMuse() {
+        val wake = Listening(); val engine = FakeEngine(); useFakeVideo(engine)
+        val release = CallSession.releaseMs
+        try {
+            whileHeyMuseListens(wake) {
+                wake.late = CountDownLatch(1)
+                assertTrue(CallSession.start(context, video = true))
+                eventually { CallSession.picture != null }
+                val picture = CallSession.picture
+                stays(1000, "it waits for Hey Muse") { CallSession.state == "connecting" && engine.runs.get() == 0 && CallSession.picture === picture }
+                assertTrue(CallSession.isVideo); assertEquals("manual", CallSession.origin); assertFalse(WakeWord.isListening())
+                wake.late!!.countDown()
+                eventually { engine.runs.get() == 1 }
+                assertTrue("the same picture", picture === engine.video)
+                stays(300, "one microphone") { engine.audio!!.isActive() && !wake.audio!!.isActive() && wake.runs.get() == 1 }
+                CallSession.hangUp()
+                eventually { !CallSession.isActive() && wake.runs.get() == 2 && WakeWord.isListening() }
+                assertNull(CallSession.picture); assertEquals(0, pictureThreads())
+
+                // Hey Muse does not let go in time, then the user does not wait: the engine never runs, and nothing is left.
+                for ((how, message) in listOf("gives up" to "Couldn't start the microphone or speaker", "hang-up" to "Call ended")) {
+                    val runs = wake.runs.get()
+                    CallSession.releaseMs = if (how == "gives up") 700 else 60_000
+                    wake.late = CountDownLatch(1)
+                    assertTrue(CallSession.start(context, video = true))
+                    eventually { CallSession.picture != null }
+                    if (how == "hang-up") CallSession.hangUp()
+                    eventually(3000) { !CallSession.isActive() }
+                    assertEquals(how, message, CallSession.endMessage)
+                    assertEquals("$how: never ran", 1, engine.runs.get())
+                    assertNull(how, CallSession.picture); assertEquals("$how: closed", 0, pictureThreads())
+                    wake.late!!.countDown()
+                    eventually { wake.runs.get() == runs + 1 && WakeWord.isListening() }
+                }
+            }
+        } finally { CallSession.releaseMs = release }
+    }
+
+    /** A call dialled on the screen that a wake opened makes the screen the user's, also when no key or touch reached it, as with a screen reader. */
+    @Test fun aCallDialledOnTheWakesScreenKeepsItOpen() {
+        org.junit.Assume.assumeTrue("a phone opens none", isTv)
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        val close = CallActivity.closeMs
+        CallActivity.closeMs = 1500
+        fun front() = (GadgetApplication.visibleActivity.get() as? CallActivity)?.takeIf { !it.isFinishing }
+        try {
+            for (tag in listOf("call_video", "call_dial")) {
+                val engine = FakeEngine(); useFakeVideo(engine)
+                pressHome()
+                assertTrue(CallSession.beginWakeCall(context))
+                eventually { front() != null }
+                val screen = front()!!
+                CallSession.endWakeCall("remote_end", null)
+                eventually { shown(screen, tag) && enabled(screen, tag) }
+                click(screen, tag)
+                eventually { engine.runs.get() == 1 && CallSession.origin == "manual" }
+                stays(2000, "it stays under the call") { front() === screen && CallSession.isLive() }
+                CallSession.hangUp()
+                eventually { !CallSession.isActive() }
+                stays(2000, "and after it") { front() === screen }
+                onMain { screen.finish() }
+                eventually { screen.isDestroyed }
+            }
+        } finally { CallActivity.closeMs = close }
+    }
+
+    /** The packaged library, asked the way the app asks for it. */
+    @Test fun doctorListsVideoCalls() {
+        Hardware.micOverride = true
+        val row = doctorRow("Video calls")
+        assertEquals("available", row.getString("detail")); assertEquals("ok", row.getString("status"))
     }
 }

@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -13,11 +14,17 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -30,6 +37,9 @@ import java.lang.ref.WeakReference
  * On a TV a wake opens it by itself ([showForWake]), maybe by mistake and with nobody near. Such a screen closes itself a
  * moment after its call, so that it does not cover what was on, unless the user presses a key on it after the end. A press
  * during the call does not count: who hangs up wants back what was on.
+ *
+ * A video call takes the whole screen ([VideoPanel]). The picture belongs to the call; the screen lends it a surface while it
+ * is the one that shows the call, and takes it back before the surface goes.
  */
 class CallActivity : Activity() {
     private lateinit var status: TextView
@@ -38,7 +48,17 @@ class CallActivity : Activity() {
     private lateinit var transcriptScroll: ScrollView
     private lateinit var level: ProgressBar
     private lateinit var dial: Button
+    /** Beside Call once it is known that the device can do it. */
+    private lateinit var videoDial: Button
     private lateinit var hangUp: Button
+    private lateinit var buttons: LinearLayout
+    /** All of the screen except during a video call. */
+    private lateinit var main: View
+    private val video by lazy { VideoPanel(this) }
+    private var videoShown = false
+    /** The video panel's surface while there is one, and the call picture that got it last. */
+    private var surface: Surface? = null
+    private var attached: CallVideo? = null
     /** In Call's place when there is no microphone. */
     private lateinit var needsMic: TextView
     /** [Hardware.micAvailable], read when the screen starts and whenever an audio device comes or goes. */
@@ -47,6 +67,8 @@ class CallActivity : Activity() {
     private var started = false
     private var asking = false
     private var permissionNote = false
+    /** What the permission was asked for; its answer may reach a screen that was recreated meanwhile. */
+    private var wantsVideo = false
     private val byWake get() = intent.getBooleanExtra(BY_WAKE, false)
     /** The user pressed something here after a call, so the screen is theirs to close. */
     private var kept = false
@@ -67,11 +89,16 @@ class CallActivity : Activity() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = micMaybeChanged()
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = micMaybeChanged()
     }
-    private fun micMaybeChanged() { mic = Hardware.micAvailable(this); refresh() }
+    private fun micMaybeChanged() { readMic(); refresh() }
+    /** Without a microphone there is no call of either kind, so nothing is loaded to find out about video. */
+    private fun readMic() {
+        mic = Hardware.micAvailable(this)
+        if (mic) CallSession.videoStatus.load()
+    }
     private val ticker = object : Runnable {
         override fun run() {
             if (!started) return
-            level.progress = (CallSession.level() * 100).toInt().coerceIn(0, 100)
+            (if (videoShown) video.level else level).progress = (CallSession.level() * 100).toInt().coerceIn(0, 100)
             handler.postDelayed(this, 100)
         }
     }
@@ -80,6 +107,7 @@ class CallActivity : Activity() {
         super.onCreate(state)
         kept = state?.getBoolean(KEPT) ?: false
         shownAt = state?.getLong(SHOWN_AT) ?: SystemClock.elapsedRealtime()
+        wantsVideo = state?.getBoolean(WANTS_VIDEO) ?: false
         val (scroll, content) = Ui.screenFrame(this)
         content.addView(Ui.twoToneTitle(this, getString(R.string.call_title_a), getString(R.string.call_title_b), 28f).apply { Ui.run { accessibilityHeadingCompat() } })
         status = Ui.bodyText(this, 22f).apply {
@@ -95,12 +123,7 @@ class CallActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         content.addView(message)
-        level = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            tag = "call_level"
-            max = 100
-            contentDescription = getString(R.string.call_mic_level)
-            layoutParams = android.widget.LinearLayout.LayoutParams(-1, dp(12)).apply { topMargin = dp(8); bottomMargin = dp(12) }
-        }
+        level = micLevel(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(12)).apply { topMargin = dp(8); bottomMargin = dp(12) } }
         content.addView(level)
         transcriptView = Ui.bodyText(this, 16f).apply { tag = "call_transcript"; setPadding(dp(12), dp(10), dp(12), dp(10)) }
         transcriptScroll = ScrollView(this).apply {
@@ -108,12 +131,19 @@ class CallActivity : Activity() {
             contentDescription = getString(R.string.call_transcript_label)
             setBackgroundResource(R.drawable.card)
             addView(transcriptView)
-            layoutParams = android.widget.LinearLayout.LayoutParams(-1, dp(220))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(220))
         }
         content.addView(transcriptScroll)
-        dial = Ui.primaryButton(this, getString(R.string.call_dial)).apply { tag = "call_dial"; setOnClickListener { onDial() } }
-        hangUp = Ui.secondaryButton(this, getString(R.string.call_hang_up)).apply { tag = "call_hangup"; setOnClickListener { CallSession.hangUp() } }
-        content.addView(Ui.actions(this, dial, hangUp))
+        dial = Ui.primaryButton(this, getString(R.string.call_dial)).apply { tag = "call_dial"; setOnClickListener { onDial(false) } }
+        videoDial = Ui.primaryButton(this, getString(R.string.call_dial_video)).apply {
+            tag = "call_video"
+            visibility = View.GONE
+            setOnClickListener { onDial(true) }
+        }
+        hangUp = hangUpButton(this)
+        buttons = Ui.actions(this, dial, videoDial, hangUp)
+        Ui.arrange(buttons, listOf(dial, hangUp))
+        content.addView(buttons)
         needsMic = Ui.bodyText(this, 15f).apply {
             tag = "call_needs_mic"
             text = getString(R.string.chat_call_needs_mic)
@@ -125,10 +155,11 @@ class CallActivity : Activity() {
         dial.id = View.generateViewId(); hangUp.id = View.generateViewId(); transcriptScroll.id = View.generateViewId()
         // Natural D-pad directions: the buttons sit side by side under the transcript.
         dial.nextFocusUpId = transcriptScroll.id; hangUp.nextFocusUpId = transcriptScroll.id
-        setContentView(scroll)
+        main = scroll
+        setContentView(main)
         mic = Hardware.micAvailable(this)
         refresh()
-        val first = if (inCall()) hangUp else dial
+        val first = if (videoShown) video.hangUp else if (inCall()) hangUp else dial
         if (android.os.Build.VERSION.SDK_INT >= 26) first.isFocusedByDefault = true
         first.requestFocus()
     }
@@ -140,7 +171,7 @@ class CallActivity : Activity() {
         CallSession.observe(observer)
         // A headset unplugged while the screen was away is seen here.
         (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.registerAudioDeviceCallback(deviceCallback, handler)
-        mic = Hardware.micAvailable(this)
+        readMic()
         refresh()
         handler.post(ticker)
     }
@@ -149,6 +180,7 @@ class CallActivity : Activity() {
     override fun onResume() {
         super.onResume()
         showing = WeakReference(this)
+        lendSurface()   // the screen that covered it may have had the picture
     }
 
     override fun onStop() {
@@ -174,7 +206,7 @@ class CallActivity : Activity() {
     }
 
     override fun onSaveInstanceState(out: Bundle) {
-        out.putBoolean(KEPT, kept); out.putLong(SHOWN_AT, shownAt)
+        out.putBoolean(KEPT, kept); out.putLong(SHOWN_AT, shownAt); out.putBoolean(WANTS_VIDEO, wantsVideo)
         super.onSaveInstanceState(out)
     }
 
@@ -207,14 +239,16 @@ class CallActivity : Activity() {
         val active = state == "connecting" || state == "listening" || state == "thinking" || state == "speaking"
         // A start refused for want of a microphone never began a call: the line in Call's place says why.
         val refused = state == "ended" && CallSession.endReason == "no_mic"
-        status.text = getString(when (if (refused) "idle" else state) {
+        val statusText = getString(when (if (refused) "idle" else state) {
             "connecting" -> R.string.call_state_connecting
-            "listening" -> R.string.call_state_listening
+            "listening" -> if (CallSession.isVideo) R.string.call_state_video else R.string.call_state_listening
             "thinking" -> R.string.call_state_thinking
             "speaking" -> R.string.call_state_speaking
             "ended" -> R.string.call_state_ended
             else -> R.string.call_state_idle
         })
+        status.text = statusText
+        showVideo(active && CallSession.isVideo, statusText)
         val end = if (state == "ended" && !refused) CallSession.endMessage else null
         val text = when {
             permissionNote && !active -> getString(R.string.call_needs_permission)
@@ -241,14 +275,21 @@ class CallActivity : Activity() {
         // Without a microphone the line takes Call's place. Call also waits for the last call's engine to wind down.
         val wasDialable = dial.isEnabled && dial.visibility == View.VISIBLE
         dial.visibility = if (mic) View.VISIBLE else View.GONE
+        val videoVisibility = if (mic && CallSession.videoStatus.ok) View.VISIBLE else View.GONE
+        if (videoDial.visibility != videoVisibility) {
+            videoDial.visibility = videoVisibility
+            Ui.arrange(buttons, listOf(dial, videoDial, hangUp).filter { it !== videoDial || videoVisibility == View.VISIBLE })
+            // Side by side all have the transcript above them, stacked it is Call.
+            videoDial.nextFocusUpId = if (buttons.orientation == LinearLayout.HORIZONTAL) transcriptScroll.id else View.NO_ID
+        }
         needsMic.visibility = if (mic) View.GONE else View.VISIBLE
         val canDial = mic && !active && !asking && !CallSession.isActive()
-        dial.isEnabled = canDial
+        dial.isEnabled = canDial; videoDial.isEnabled = canDial
         hangUp.isEnabled = active
         if (active) permissionNote = false
         val focused = currentFocus
         if (active) {
-            if (focused == null || !focused.isEnabled) hangUp.requestFocus()
+            if (focused == null || !focused.isEnabled) (if (videoShown) video.hangUp else hangUp).requestFocus()
         } else if (canDial && (focused == null || !focused.isEnabled || (!wasDialable && focused !is Button))) {
             // Back from a wind-down or a missing microphone: on a TV, focus returns to Call rather than staying where it fell.
             dial.requestFocus()
@@ -256,7 +297,43 @@ class CallActivity : Activity() {
         closeAfterTheCall()
     }
 
-    private fun onDial() {
+    /** Puts the video panel on the screen or takes it off, and brings it up to date. */
+    private fun showVideo(show: Boolean, statusText: String) {
+        if (show != videoShown) {
+            videoShown = show
+            setContentView(if (show) video.root else main)
+        }
+        if (!show) return
+        if (video.status.text.toString() != statusText) video.status.text = statusText
+        val picture = CallSession.picture
+        picture?.videoSize?.let { (width, height) -> video.picture.setPictureSize(width, height) }
+        val stopped = picture?.stopped == true
+        video.picture.visibility = if (stopped) View.GONE else View.VISIBLE
+        video.stopped.visibility = if (stopped) View.VISIBLE else View.GONE
+        lendSurface()
+    }
+
+    private val surfaceCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) { surface = holder.surface; lendSurface() }
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            surface = null
+            attached?.detach(holder.surface)   // returns once the decoder has let go; nothing happens if another screen's took over
+            attached = null
+        }
+    }
+
+    /** The surface and the call's picture come in any order, so this is called whenever one of them may be new. Doing it twice is harmless. */
+    private fun lendSurface() {
+        if (showing.get() !== this) return
+        val to = CallSession.picture ?: return
+        val on = surface ?: return
+        attached = to
+        to.attach(on)
+    }
+
+    private fun onDial(withVideo: Boolean) {
+        pressed()   // a screen reader's click comes without a key or a touch
         if (CallSession.isActive() || asking || noticeDialog != null) return
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(NOTICE_KEY, false)) {
@@ -265,24 +342,24 @@ class CallActivity : Activity() {
                 .setPositiveButton(R.string.call_notice_ok) { _, _ ->
                     prefs.edit().putBoolean(NOTICE_KEY, true).apply()
                     noticeDialog = null
-                    dialNow()
+                    dialNow(withVideo)
                 }
                 .setNegativeButton(R.string.call_notice_cancel) { _, _ -> noticeDialog = null }
                 .setOnCancelListener { noticeDialog = null }
                 .show()
             return
         }
-        dialNow()
+        dialNow(withVideo)
     }
 
-    private fun dialNow() {
+    private fun dialNow(withVideo: Boolean) {
         if (!Hardware.micAvailable(this)) { micMaybeChanged(); return }   // no microphone to ask permission for
         if (CallSession.permissionCheck(applicationContext)) {
             permissionNote = false
-            CallSession.start(applicationContext)
+            CallSession.start(applicationContext, withVideo)
             refresh()
         } else {
-            asking = true
+            asking = true; wantsVideo = withVideo
             refresh()
             requestMic(this)
         }
@@ -295,7 +372,7 @@ class CallActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             permissionNote = false
             // Refused when the microphone went away while the dialog was up: the screen shows the line instead of Call.
-            if (!CallSession.start(applicationContext)) mic = Hardware.micAvailable(this)
+            if (!CallSession.start(applicationContext, wantsVideo)) mic = Hardware.micAvailable(this)
         } else permissionNote = true
         refresh()
     }
@@ -307,6 +384,7 @@ class CallActivity : Activity() {
         private const val BY_WAKE = "by_wake"
         private const val KEPT = "kept"
         private const val SHOWN_AT = "shown_at"
+        private const val WANTS_VIDEO = "wants_video"
 
         /** How long a screen that a wake opened stays after its call, and when it shows an error. */
         @Volatile internal var closeMs = 3000L
@@ -334,5 +412,86 @@ class CallActivity : Activity() {
         /** Asks for the microphone; device tests replace it so no system dialog appears. */
         @Volatile var requestMic: (Activity) -> Unit =
             { it.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC) }
+
+        private fun hangUpButton(context: Context) = Ui.secondaryButton(context, context.getString(R.string.call_hang_up)).apply {
+            tag = "call_hangup"
+            setOnClickListener { CallSession.hangUp() }
+        }
+
+        private fun micLevel(context: Context) = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            tag = "call_level"
+            max = 100
+            contentDescription = context.getString(R.string.call_mic_level)
+        }
+    }
+
+    /**
+     * What a video call shows: Muse's picture as large as it fits, and below it the status, the microphone's level and Hang up,
+     * which is the only thing that takes focus. Nothing scrolls. Only one of this and [main] is in the window, so their status,
+     * level and Hang up share their tags.
+     */
+    private class VideoPanel(screen: CallActivity) {
+        val picture = PictureView(screen).apply {
+            tag = "call_picture"
+            contentDescription = screen.getString(R.string.call_picture)
+            isFocusable = false
+            holder.addCallback(screen.surfaceCallback)
+        }
+        /** In the picture's place, so that its last frame does not stay. */
+        val stopped = Ui.bodyText(screen, 18f).apply {
+            tag = "call_video_stopped"
+            text = screen.getString(R.string.call_video_stopped)
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        val status = Ui.bodyText(screen, 18f).apply {
+            tag = "call_status"
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val level = micLevel(screen)
+        val hangUp = hangUpButton(screen).apply { if (android.os.Build.VERSION.SDK_INT >= 26) isFocusedByDefault = true }
+        val root = LinearLayout(screen).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(screen.getColor(R.color.bg))
+            fitsSystemWindows = true
+            addView(FrameLayout(screen).apply {
+                setBackgroundColor(Color.BLACK)
+                addView(picture, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                addView(stopped, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(LinearLayout(screen).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                // Old TVs cut off the edges: the picture may lose a little there, the controls may not.
+                val tv = Hardware.isTv(screen)
+                val side = screen.dp(if (tv) 48 else 20)
+                setPadding(side, screen.dp(10), side, screen.dp(if (tv) 27 else 10))
+                addView(LinearLayout(screen).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(status)
+                    addView(level, LinearLayout.LayoutParams(-1, screen.dp(12)).apply { topMargin = screen.dp(4) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(hangUp, LinearLayout.LayoutParams(-2, -2).apply { marginStart = screen.dp(20) })
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    /** As large as its room allows in the picture's own shape; 16:9 until that is known. */
+    private class PictureView(context: Context) : SurfaceView(context) {
+        private var pictureWidth = 16
+        private var pictureHeight = 9
+
+        fun setPictureSize(width: Int, height: Int) {
+            if (width <= 0 || height <= 0 || width == pictureWidth && height == pictureHeight) return
+            pictureWidth = width; pictureHeight = height
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val height = MeasureSpec.getSize(heightMeasureSpec)
+            if (width.toLong() * pictureHeight <= height.toLong() * pictureWidth) setMeasuredDimension(width, width * pictureHeight / pictureWidth)
+            else setMeasuredDimension(height * pictureWidth / pictureHeight, height)
+        }
     }
 }

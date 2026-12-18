@@ -1959,6 +1959,7 @@ class ParityDeviceTest {
             "A call is already in progress" to "A call is already in progress",
             "Couldn't start call audio" to "Couldn't start call audio",
             "Call audio stopped" to "Call audio stopped",
+            "Video calls aren't available on this device" to "Video calls aren't available on this device",
             "Couldn't start the microphone or speaker" to "Couldn't start the microphone or speaker",
             "the reply stream failed (ClientConnectorError)" to "Something went wrong",
             "PyException: boom" to "Something went wrong",
