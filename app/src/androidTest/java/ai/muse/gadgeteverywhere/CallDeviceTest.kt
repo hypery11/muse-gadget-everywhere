@@ -129,6 +129,122 @@ class CallDeviceTest {
         assertTrue(a.playbackBytes >= 10 * 1920)
     }
 
+    // ---- Short sounds: the speaker starts by itself only once its buffer of four frames is full. ----
+
+    /** The speaker of a running call: a manual one, or one that Hey Muse started. */
+    private fun speaker(wake: Boolean): CallAudio {
+        val quiet = WavCapture(wav(amplitude = 0))
+        if (!wake) return call(quiet)
+        return CallAudio(context, quiet).also { opened += it; assertTrue(it.startListening()); assertTrue(it.beginCall()) }
+    }
+
+    private fun bothKinds(test: (String, CallAudio) -> Unit) {
+        for (wake in listOf(false, true)) speaker(wake).let { test(if (wake) "wake call" else "manual call", it); it.close() }
+    }
+
+    private fun heard(a: CallAudio): Long = a.trackForTest!!.playbackHeadPosition * 2L
+
+    /** [sound] bytes were written since the speaker opened, and the speaker itself says that it has played them. */
+    private fun assertPlayed(what: String, a: CallAudio, sound: Int) {
+        val end = SystemClock.elapsedRealtime() + 1500
+        while (a.pendingPlayback() > 0 && SystemClock.elapsedRealtime() < end) Thread.sleep(10)
+        assertEquals("$what: still pending", 0, a.pendingPlayback())
+        assertTrue("$what: heard ${heard(a)} of $sound bytes", heard(a) >= sound)
+        assertEquals("$what: only the sound counts", sound.toLong(), a.playbackBytes)
+    }
+
+    private fun startThreshold(a: CallAudio): Int = if (android.os.Build.VERSION.SDK_INT >= 31) a.trackForTest!!.startThresholdInFrames else 0
+
+    private fun playbackThreads() = Thread.getAllStackTraces().keys.count { it.name == "call-playback" && it.isAlive }
+
+    @Test fun aShortSoundAtTheStartOfACallIsPlayed() {
+        for (size in listOf(1920, 480, 2)) bothKinds { kind, a ->
+            val threshold = startThreshold(a)
+            assertEquals(size, a.write(ByteArray(size)))
+            assertPlayed("$size bytes, $kind", a, size)
+            eventually(1000) { startThreshold(a) == threshold }   // the next answer waits for a full buffer again
+        }
+    }
+
+    @Test fun aShortSoundAfterTheSpeakerRanDryIsPlayed() = bothKinds { kind, a ->
+        repeat(8) { assertTrue(a.write(frame()) > 0) }
+        assertPlayed("a longer sound, $kind", a, 8 * 1920)
+        assertEquals("what is over does not count", 1920, a.write(frame()))
+        assertPlayed("right after it, $kind", a, 9 * 1920)
+        Thread.sleep(3000)   // Android stops serving a dry speaker after about a second, and starts it like a new one
+        assertEquals(1920, a.write(frame()))
+        assertPlayed("after a pause, $kind", a, 10 * 1920)
+    }
+
+    @Test fun shortSoundsWithGapsAreAllPlayed() = bothKinds { kind, a ->
+        var sound = 0
+        for (gap in listOf(50L, 250L, 400L, 100L, 1500L, 200L, 50L)) {
+            assertTrue(a.write(frame()) > 0)
+            sound += 1920
+            assertTrue("$kind: no more is pending than was written", a.pendingPlayback() <= sound)
+            Thread.sleep(gap)
+        }
+        assertPlayed(kind, a, sound)
+        repeat(3) {
+            assertEquals("$kind: nothing is left of the last one", 1920, a.write(frame()))
+            sound += 1920
+            assertPlayed(kind, a, sound)
+        }
+    }
+
+    /** A sound that fills the buffer starts as before, so nothing is put into it. */
+    @Test fun aLongerSoundIsPlayedAsItIs() = bothKinds { kind, a ->
+        var written = 0
+        val end = SystemClock.elapsedRealtime() + 5000
+        while (written < 25) {
+            if (a.write(frame()) >= 0) written++ else Thread.sleep(10)
+            assertTrue(SystemClock.elapsedRealtime() < end)
+        }
+        assertPlayed(kind, a, 25 * 1920)
+        Thread.sleep(500)
+        assertEquals("$kind: not a sample more", 25 * 1920L, heard(a))
+    }
+
+    @Test fun closingWhileAShortSoundWaitsLeavesNothing() {
+        for (wait in listOf(0L, 100L, 230L)) bothKinds { kind, a ->
+            assertTrue(a.write(frame()) > 0)
+            Thread.sleep(wait)
+            val asked = SystemClock.elapsedRealtime()
+            a.close()
+            assertTrue("$kind closes at once", SystemClock.elapsedRealtime() - asked < 1000)
+            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertEquals("closed", a.stopReason)
+            eventually(1000) { playbackThreads() == 0 }
+        }
+    }
+
+    /** A hang-up gives the speaker back while Hey Muse keeps the microphone; the next call starts with a speaker of its own. */
+    @Test fun endingAWakeCallWhileAShortSoundWaitsLeavesNothing() {
+        val a = speaker(wake = true)
+        for (wait in listOf(0L, 100L, 230L)) {
+            assertEquals(1920, a.write(frame()))
+            Thread.sleep(wait)
+            a.endCall()
+            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertTrue(a.isActive())
+            eventually(1000) { playbackThreads() == 0 }
+            assertTrue(a.beginCall())
+        }
+        val before = a.playbackBytes
+        assertEquals("the next call", 1920, a.write(frame()))
+        eventually(1500) { a.pendingPlayback() == 0 }
+        assertTrue(heard(a) >= 1920); assertEquals(before + 1920, a.playbackBytes)
+    }
+
+    @Test fun flushingAShortSoundDropsOnlyThat() = bothKinds { kind, a ->
+        for (wait in listOf(0L, 100L, 230L, 600L)) {
+            assertTrue(a.write(frame()) > 0)
+            Thread.sleep(wait)
+            assertTrue("$kind, after $wait ms", a.flush() in 0..1920)
+            assertEquals(0, a.pendingPlayback())
+            assertEquals("$kind: a new sound after $wait ms", 1920, a.write(frame()))
+            eventually(1500) { a.pendingPlayback() == 0 }
+        }
+    }
+
     @Test fun writeRefusesWhenTheQueueIsFull() {
         val a = call()
         val results = (1..20).map { a.write(frame()) }

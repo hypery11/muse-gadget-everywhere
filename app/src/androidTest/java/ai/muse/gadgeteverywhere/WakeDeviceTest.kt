@@ -1527,7 +1527,6 @@ class WakeDeviceTest {
             eventually { text(screen, "call_status") == "Thinking…" }
             val audio = captures.single()
             eventually(what = "what is played shows") { audio.write(ByteArray(1920)); text(screen, "call_status") == "Muse is speaking" }
-            repeat(4) { audio.write(ByteArray(1920)) }   // the speaker only starts once its buffer, four frames, is full
             say("""{"type":"working","working":false}""")
             eventually { text(screen, "call_status") == "Listening" }
             say(over("remote_end"))

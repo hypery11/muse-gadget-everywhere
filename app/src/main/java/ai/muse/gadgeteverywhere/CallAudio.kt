@@ -114,6 +114,9 @@ class MicCapture(
  * playback thread, on top of the few frames the speaker buffer holds. One thread each; every method is safe to call from any thread and none
  * of them throw after [close].
  *
+ * The speaker starts once its buffer is full, which keeps an answer from stuttering while its sound still arrives. A sound
+ * too short for that would never start, so when no more follows the playback thread makes the speaker play what it has.
+ *
  * A manual call uses [start]: microphone, speaker and audio focus for its whole life. Hey Muse uses [startListening]: the
  * microphone only, so nothing that plays is disturbed. Each call it starts then borrows the same open microphone:
  * [beginCall] takes the focus and opens the speaker, [endCall] gives both back. There, losing the focus or the speaker
@@ -159,9 +162,13 @@ class CallAudio(
     private val queue = ArrayDeque<ByteArray>()
     private var queuedBytes = 0
     private var trackWritten = 0L
+    /** The silence in [trackWritten], as positions (from, until) in it. It only made a short sound start, so nobody waits for it. */
+    private val silence = ArrayDeque<Pair<Long, Long>>()
     private var headBase = 0
     private var epoch = 0
     private var track: AudioTrack? = null
+    /** Tests only: the open speaker, to read how far it has really played. */
+    internal val trackForTest: AudioTrack? get() = synchronized(lock) { track }
 
     /** Gives back the audio focus the current phase holds (guarded by lock); taken out before it is called, so it runs once. */
     private var releaseFocus: (() -> Unit)? = null
@@ -269,6 +276,7 @@ class CallAudio(
             queue.clear()
             queuedBytes = 0
             trackWritten = 0
+            silence.clear()
             epoch++
             t = track; track = null
             release = releaseFocus; releaseFocus = null
@@ -339,6 +347,7 @@ class CallAudio(
             queue.clear()
             queuedBytes = 0
             trackWritten = 0
+            silence.clear()
             epoch++
             t = track
         }
@@ -404,7 +413,9 @@ class CallAudio(
         val played = try {
             ((t.playbackHeadPosition - headBase).toLong() and 0xFFFFFFFFL) * 2
         } catch (_: IllegalStateException) { 0L }
-        val onTrack = (trackWritten - played).coerceAtLeast(0)
+        while (silence.isNotEmpty() && silence.first().second <= played) silence.removeFirst()
+        val silent = silence.sumOf { (from, until) -> until - maxOf(from, played) }
+        val onTrack = (trackWritten - played - silent).coerceAtLeast(0)
         return queuedBytes + onTrack.toInt()
     }
 
@@ -521,38 +532,67 @@ class CallAudio(
 
     private fun playbackLoop(t: AudioTrack, mine: Int) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        /** Where the speaker stood when its start threshold was lowered; null while it is the usual one. */
+        var loweredAt: Int? = null
         try {
+            val usualThreshold = if (Build.VERSION.SDK_INT >= 31) t.startThresholdInFrames else 1
             while (true) {
-                var frame: ByteArray
-                var myEpoch: Int
+                val frame: ByteArray?
+                val myEpoch: Int
+                val head: Int
+                val stuck: Boolean
                 synchronized(lock) {
-                    while (queue.isEmpty() && speaking(mine)) lock.wait(100)
+                    val before = t.playbackHeadPosition
+                    if (queue.isEmpty() && speaking(mine)) lock.wait(NO_MORE_MS)
                     if (!speaking(mine)) return
-                    frame = queue.removeFirst()
+                    frame = queue.removeFirstOrNull()
                     myEpoch = epoch
+                    head = t.playbackHeadPosition
+                    stuck = frame == null && head == before && pendingLocked() > 0
                 }
-                var off = 0
-                while (off < frame.size) {
-                    val len = minOf(SLICE_BYTES, frame.size - off)
-                    val n = try { t.write(frame, off, len) } catch (_: IllegalStateException) { -1 }
-                    if (n < 0) {
-                        if (speaking(mine)) { Log.w(TAG, "AudioTrack write failed: $n"); speakerLost(mine, "playback_failed") }
-                        return
-                    }
-                    off += n
-                    synchronized(lock) {
-                        if (myEpoch != epoch) return@synchronized
-                        queuedBytes -= n
-                        trackWritten += n
-                        playbackBytes += n
-                    }
-                    val stale = synchronized(lock) { myEpoch != epoch }
-                    if (stale || !speaking(mine)) break
+                if (Build.VERSION.SDK_INT >= 31 && loweredAt != null && head != loweredAt) {
+                    t.setStartThresholdInFrames(usualThreshold)   // it plays, so the next answer waits for a full buffer again
+                    loweredAt = null
+                }
+                if (frame != null) {
+                    if (!put(t, mine, myEpoch, frame)) return
+                } else if (stuck) {
+                    if (Build.VERSION.SDK_INT >= 31 && loweredAt == null) {
+                        t.setStartThresholdInFrames(1)
+                        loweredAt = head
+                    } else if (!put(t, mine, myEpoch, ByteArray(t.bufferSizeInFrames * 2), silent = true)) return   // Android 11 and older, or when that was not enough
                 }
             }
+        } catch (_: IllegalStateException) {
+            if (speaking(mine)) speakerLost(mine, "playback_failed")   // otherwise a close that did not wait any longer has released the track
         } finally {
             releaseTrack(t)
         }
+    }
+
+    /** Hands [bytes] to the speaker, waiting for room; [silent] ones only fill the room there is. False when the speaker is gone. */
+    private fun put(t: AudioTrack, mine: Int, myEpoch: Int, bytes: ByteArray, silent: Boolean = false): Boolean {
+        var off = 0
+        while (off < bytes.size) {
+            val len = minOf(SLICE_BYTES, bytes.size - off)
+            val n = try {
+                t.write(bytes, off, len, if (silent) AudioTrack.WRITE_NON_BLOCKING else AudioTrack.WRITE_BLOCKING)
+            } catch (_: IllegalStateException) { -1 }
+            if (n < 0) {
+                if (speaking(mine)) { Log.w(TAG, "AudioTrack write failed: $n"); speakerLost(mine, "playback_failed") }
+                return false
+            }
+            if (silent && n == 0) return true
+            off += n
+            synchronized(lock) {
+                if (myEpoch != epoch) return true
+                trackWritten += n
+                if (silent) silence.addLast(trackWritten - n to trackWritten)
+                else { queuedBytes -= n; playbackBytes += n }
+            }
+            if (!speaking(mine)) return true
+        }
+        return true
     }
 
     private companion object {
@@ -563,5 +603,7 @@ class CallAudio(
         const val MAX_QUEUE = 8 * FRAME_BYTES
         const val TRACK_BUFFER = 4 * FRAME_BYTES
         const val SLICE_BYTES = 480
+        /** No new sound for this long, and a speaker that has not started will not start by itself. */
+        const val NO_MORE_MS = 200L
     }
 }
