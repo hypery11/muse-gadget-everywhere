@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Rect
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Build
@@ -148,16 +149,16 @@ class WakeDeviceTest {
     private companion object {
         const val LISTENING = "Listening for Hey Muse"
         const val PAUSED = "Hey Muse is paused"
-        const val NEEDS_MIC = "Voice calls and voice notes need a microphone (USB headset)."
+        const val NEEDS_MIC = "Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset."
         const val NEEDS_OVERLAY = "On a TV, Hey Muse shows a small sign while it listens. Allow Display over other apps first."
         const val NEEDS_NOTIFICATIONS = "Hey Muse shows a notification while it listens. Allow notifications first."
         const val STOPPED_LINE = "Listening stopped. Turn Hey Muse off and on to start it again."
         const val NEEDS_PERMISSION = "Hey Muse needs microphone permission."
         const val NEEDS_SERVICE = "Hey Muse listens only while the service runs. Start the service on Home."
-        const val DISCLOSURE = "Hey Muse is experimental. Measured on synthetic voices, it wakes by mistake about 0.3 to 1.4 times an hour " +
-            "(low to high sensitivity); real voices haven't been measured. Each wake starts a call that sends audio to Muse, and a call " +
-            "that hears no speech in its first 5 seconds ends. It also ends a call that's going on in the Muse app. " +
-            "The microphone stays on while listening."
+        const val DISCLOSURE = "Hey Muse is experimental. In the SDK's own tests it heard 71 to 80 of 100 synthetic voices, and woke by " +
+            "mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven't been measured. Each wake starts a call " +
+            "that sends audio to Muse, beginning with the last second before it. A call that hears no speech in its first 5 seconds ends. " +
+            "It also ends a call that's going on in the Muse app. The microphone stays on while listening, which uses battery."
         const val WAKE = """{"type":"wake"}"""
         const val READY = """{"type":"state","state":"ready"}"""
         const val IN_CALL = "On a call with Muse"
@@ -519,6 +520,46 @@ class WakeDeviceTest {
         }
     }
 
+    /** On a TV with the largest text the notice is higher than the screen. Nobody can agree to what they cannot reach. */
+    @Test fun theNoticeCanBeReadToItsEndWithARemote() {
+        assumeTrue("needs a remote", isTv)
+        assumeTrue("changes the text size, so it runs on emulators only", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        disclosureSeen(false)
+        val usual = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
+        fun textSize(scale: Float) {
+            shell("settings put system font_scale $scale")
+            eventually(15000, "text size $scale") { context.resources.configuration.fontScale == scale }
+        }
+        try {
+            textSize(2f)
+            instrumentation.setInTouchMode(false)
+            withActivity(SettingsActivity::class.java) { _, current ->
+                eventually { shown(current(), "wake_word") }
+                click(current(), "wake_word")
+                val notice = dialog(current())
+                eventually(what = "window focus") { onMain { notice.window!!.decorView.hasWindowFocus() } }
+                val message = onMain { notice.findViewById<TextView>(android.R.id.message) }
+                fun seen(): Rect = onMain { Rect().also { message.getLocalVisibleRect(it) } }
+                assertTrue("it does not fit on the screen", seen().bottom < message.height)
+                assertEquals("it begins at the top", 0, seen().top)
+                fun button() = onMain { notice.window!!.currentFocus?.let { it === notice.getButton(AlertDialog.BUTTON_POSITIVE) || it === notice.getButton(AlertDialog.BUTTON_NEGATIVE) } ?: false }
+                for (n in 1..40) { if (seen().bottom >= message.height) break; instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(100) }
+                assertTrue("down goes to its end", seen().bottom >= message.height)
+                for (n in 1..5) { if (button()) break; instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(100) }
+                assertTrue("and then to a button", button())
+                for (n in 1..40) { if (seen().top == 0) break; instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP); Thread.sleep(100) }
+                assertEquals("up goes back", 0, seen().top)
+                for (n in 1..40) { if (button()) break; instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(100) }
+                for (key in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN)) {
+                    if (!onMain { notice.getButton(AlertDialog.BUTTON_POSITIVE).isFocused }) instrumentation.sendKeyDownUpSync(key)
+                }
+                assertTrue("Turn on has the focus", onMain { notice.getButton(AlertDialog.BUTTON_POSITIVE).isFocused })
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                eventually { WakeWord.enabled(context) && checked(current()) }
+            }
+        } finally { textSize(usual) }
+    }
+
     @Test fun turningOnWithoutThePermissionAsksForIt() {
         disclosureSeen(false)
         var granted = false
@@ -675,6 +716,13 @@ class WakeDeviceTest {
             assertFalse("not while the service starts", flashed)
             eventually(15000, "armed, with the service") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
             assertFalse(shown(screen, "wake_line"))
+        }
+    }
+
+    @Test fun settingsSayWhatTheCameraAndTheMicrophoneNeed() {
+        withActivity(SettingsActivity::class.java) { _, current ->
+            val all = onMain { texts(current().window.decorView) }
+            assertTrue("Keep these off until you need them. Camera and microphone need Android permission, and the camera works only on a visible screen." in all)
         }
     }
 

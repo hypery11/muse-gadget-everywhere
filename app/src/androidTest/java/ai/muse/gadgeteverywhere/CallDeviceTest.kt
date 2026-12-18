@@ -34,6 +34,10 @@ class CallDeviceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val opened = mutableListOf<CallAudio>()
 
+    private companion object {
+        const val NEEDS_MIC = "Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset."
+    }
+
     @Before fun grantMic() {
         // pm grant, because UiAutomation.grantRuntimePermission only exists from API 26.
         InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -573,7 +577,7 @@ class CallDeviceTest {
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
                 eventually { tagged(current(), "chat_send") != null }
                 assertNull(tagged(current(), "chat_voice"))
-                assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "chat_call_note"))
+                assertEquals(NEEDS_MIC, textOf(current(), "chat_call_note"))
             }
             Hardware.micOverride = true
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
@@ -819,7 +823,7 @@ class CallDeviceTest {
             withActivity(ControlActivity::class.java, chat) { _, current ->
                 eventually { tagged(current(), "chat_send") != null }
                 assertNull(tagged(current(), "chat_call"))
-                assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "chat_call_note"))
+                assertEquals(NEEDS_MIC, textOf(current(), "chat_call_note"))
             }
             Hardware.micOverride = true
             withActivity(ControlActivity::class.java, chat) { _, current ->
@@ -924,7 +928,7 @@ class CallDeviceTest {
         assertEquals(0, engine.runs.get())
         assertFalse(CallSession.isActive())
         assertEquals("no_mic", CallSession.endReason)
-        assertEquals("Voice calls and voice notes need a microphone (USB headset).", CallSession.endMessage)
+        assertEquals(NEEDS_MIC, CallSession.endMessage)
         assertEquals("the screens may show it", CallSession.endMessage, ErrorText.safe(context, CallSession.endMessage))
     }
 
@@ -935,7 +939,7 @@ class CallDeviceTest {
         assertEquals("no_mic", CallSession.endReason)
         withActivity(CallActivity::class.java) { _, current ->
             eventually { visibility(current(), "call_needs_mic") == View.VISIBLE }
-            assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "call_needs_mic"))
+            assertEquals(NEEDS_MIC, textOf(current(), "call_needs_mic"))
             assertEquals("Ready to call", textOf(current(), "call_status"))
             assertEquals("", textOf(current(), "call_message"))
         }
@@ -983,7 +987,7 @@ class CallDeviceTest {
             instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
             eventually { visibility(current(), "call_dial") == View.GONE }
             assertEquals(View.VISIBLE, visibility(current(), "call_needs_mic"))
-            assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "call_needs_mic"))
+            assertEquals(NEEDS_MIC, textOf(current(), "call_needs_mic"))
             click(current(), "call_dial")   // even if it were reached, nothing starts
             Thread.sleep(300)
             assertEquals(0, engine.runs.get())

@@ -58,7 +58,7 @@
     <string name="wake_low">Low</string>
     <string name="wake_default">Default</string>
     <string name="wake_high">High</string>
-    <string name="wake_disclosure">Hey Muse is experimental. Measured on synthetic voices, it wakes by mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven\'t been measured. Each wake starts a call that sends audio to Muse, and a call that hears no speech in its first 5 seconds ends. It also ends a call that\'s going on in the Muse app. The microphone stays on while listening.</string>
+    <string name="wake_disclosure">Hey Muse is experimental. In the SDK\'s own tests it heard 71 to 80 of 100 synthetic voices, and woke by mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven\'t been measured. Each wake starts a call that sends audio to Muse, beginning with the last second before it. A call that hears no speech in its first 5 seconds ends. It also ends a call that\'s going on in the Muse app. The microphone stays on while listening, which uses battery.</string>
     <string name="wake_turn_on">Turn on</string>
     <string name="wake_cancel">Cancel</string>
     <string name="wake_needs_overlay">On a TV, Hey Muse shows a small sign while it listens. Allow Display over other apps first.</string>
@@ -251,7 +251,7 @@
     <string name="settings_privacy">Events &amp; advanced access</string>
     <string name="settings_home_help">Optional. Connect to your own Home Assistant instance. Reading states does not require enabling actions.</string>
     <string name="settings_mqtt_help">Optional. Connect to your broker. Publishing stays off unless you enable it below.</string>
-    <string name="settings_privacy_help">Keep these off until you need them. Camera and microphone still require Android permission and a visible screen.</string>
+    <string name="settings_privacy_help">Keep these off until you need them. Camera and microphone need Android permission, and the camera works only on a visible screen.</string>
     <string name="settings_save_failed">Settings could not be saved. Please try again.</string>
     <string name="health_title">Health check</string>
     <string name="health_running">Checking…</string>
@@ -347,7 +347,7 @@
     <string name="chat_voice_empty">Nothing was recorded.</string>
     <string name="chat_voice_permission">Voice notes need microphone permission.</string>
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
-    <string name="chat_call_needs_mic">Voice calls and voice notes need a microphone (USB headset).</string>
+    <string name="chat_call_needs_mic">Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset.</string>
     <string name="call_title_a">Call</string>
     <string name="call_title_b">Muse</string>
     <string name="call_dial">Call</string>
