@@ -255,9 +255,10 @@ class WakeDeviceTest {
     }
 
     /** A real key press, to the window in front. */
-    private fun key(activity: Activity, code: Int = KeyEvent.KEYCODE_DPAD_DOWN) {
+    /** Pressed twice: in touch mode Android takes the first press of an arrow key for itself, and only its release reaches the screen. */
+    private fun key(activity: Activity) {
         eventually(what = "window focus") { onMain { activity.hasWindowFocus() } }
-        instrumentation.sendKeyDownUpSync(code)
+        repeat(2) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
     }
 
     /** A real touch, in the middle of [view]. */
@@ -778,7 +779,7 @@ class WakeDeviceTest {
         stays(500, "no listening without a screen") { !WakeWord.isArmed() && wake.runs.get() == 0 }
         if (!isTv) {
             eventually { resumeNotice() != null }
-            assertEquals("Listening stopped. Open the app to start it again.", body(resumeNotice()!!))
+            assertEquals("Listening stopped. Tap here to start it again.", body(resumeNotice()!!))
         }
         withActivity(ControlActivity::class.java) { _, current ->
             stays(500, "a screen in front is no sign of a user") { !WakeWord.isArmed() }
@@ -807,6 +808,71 @@ class WakeDeviceTest {
             stays(700, "nobody is there") { !WakeWord.isArmed() && wake.runs.get() == 0 }
             key(current())
             eventually { WakeWord.isListening() }
+        }
+    }
+
+    /** Until Muse's screen is drawn, keys and touches still go to the one it covers. */
+    private fun <A : Activity> sentWhileCovered(type: Class<A>, send: (A) -> Unit) = withActivity(type) { _, current ->
+        val screen = current()
+        muse("screen.show", """{"text":"hello"}""")
+        eventually(what = "the card") { inFront() is DisplayActivity }
+        onMain { send(screen) }
+        muse("screen.clear")
+        eventually(what = "the app is back in front") { inFront() === screen }
+        stays(700, "nobody is there (${type.simpleName})") { !WakeWord.isArmed() && wake.runs.get() == 0 }
+    }
+    private fun send(screen: Activity, vararg actions: Int) {
+        val now = SystemClock.uptimeMillis()
+        for (action in actions) MotionEvent.obtain(now, now, action, 1f, 1f, 0).let { screen.dispatchTouchEvent(it); it.recycle() }
+    }
+
+    @Test fun aKeyThatReachesACoveredScreenDoesNotArm() {
+        startService()
+        writeSwitch(true)
+        val send = { screen: Activity -> for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) screen.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_DOWN)) }
+        sentWhileCovered(ControlActivity::class.java, send)
+        sentWhileCovered(SettingsActivity::class.java, send)
+    }
+
+    @Test fun aTouchThatReachesACoveredScreenDoesNotArm() {
+        startService()
+        writeSwitch(true)
+        val send = { screen: Activity -> send(screen, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL) }
+        sentWhileCovered(ControlActivity::class.java, send)
+        sentWhileCovered(SettingsActivity::class.java, send)
+    }
+
+    /** A finger or a key that was down before the screen came back is no new press. */
+    @Test fun theRestOfAnOldPressDoesNotArm() {
+        startService()
+        writeSwitch(true)
+        fun <A : Activity> check(type: Class<A>) = withActivity(type) { _, current ->
+            val rest = mapOf<String, (Activity) -> Unit>(
+                "a move" to { send(it, MotionEvent.ACTION_MOVE) },
+                "a lifted finger" to { send(it, MotionEvent.ACTION_UP) },
+                "a cancelled gesture" to { send(it, MotionEvent.ACTION_CANCEL) },
+                "a key let go" to { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN)) },
+                "a key still held" to { it.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 1)) },
+            )
+            for ((what, send) in rest) {
+                onMain { send(current()) }
+                stays(200, "$what (${type.simpleName})") { !WakeWord.isArmed() }
+            }
+        }
+        check(ControlActivity::class.java)
+        check(SettingsActivity::class.java)
+    }
+
+    @Test fun aLaterPressArmsOnceAMicrophoneIsThere() {
+        startService()
+        writeSwitch(true)
+        Hardware.micOverride = false
+        withActivity(ControlActivity::class.java) { _, current ->
+            key(current())
+            stays(300, "there is no microphone") { !WakeWord.isArmed() }
+            Hardware.micOverride = true   // plugged in
+            touch(current(), view(current(), "nav_0")!!)
+            eventually(what = "a new press tries again") { WakeWord.isListening() }
         }
     }
 
@@ -984,7 +1050,7 @@ class WakeDeviceTest {
             if (isTv) assertNull(resumeNotice())
             else {
                 eventually { resumeNotice() != null }
-                assertEquals("Listening stopped. Open the app to start it again.", body(resumeNotice()!!))
+                assertEquals("Listening stopped. Tap here to start it again.", body(resumeNotice()!!))
             }
             // Off and on, as the line says.
             click(current(), "wake_word"); eventually { resumeNotice() == null }
@@ -1014,18 +1080,16 @@ class WakeDeviceTest {
 
     @Test fun anyOtherFailureDisarmsAtOnce() {
         WakeWord.retryDelayMs = 20
-        whileListening { scenario, current ->
+        whileListening { _, current ->
             wake.results.add(failure("InputStalled"))
             eventually { !WakeWord.isArmed() && !WakeWord.isListening() }
             stays(300, "no retry") { wake.runs.get() == 1 }
             if (!isTv) eventually { resumeNotice() != null }
             assertTrue("Settings says so", WakeWord.stoppedByItself())
-            // Back in the app, but not connected yet: it waits, so it has not stopped any more.
+            // The user's next press, on the same screen, but not connected yet: it waits, so it has not stopped any more.
             connection("reconnecting")
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
             key(current())
-            eventually { WakeWord.isArmed() }
+            eventually(what = "a new press tries again") { WakeWord.isArmed() }
             assertFalse(WakeWord.stoppedByItself())
             eventually { resumeNotice() == null }
         }

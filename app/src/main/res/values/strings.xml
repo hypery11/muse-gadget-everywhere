@@ -70,7 +70,7 @@
     <string name="wake_stop">Stop listening</string>
     <string name="wake_resume">Tap to resume Hey Muse</string>
     <string name="wake_resume_restarted">Listening stopped when the device restarted or the app updated.</string>
-    <string name="wake_resume_stopped">Listening stopped. Open the app to start it again.</string>
+    <string name="wake_resume_stopped">Listening stopped. Tap here to start it again.</string>
     <string name="stop_service">Stop service</string>
     <string name="settings_title">Settings</string>
     <string name="settings_help">Settings stay on this device. Saving stops the runtime; start it again to apply changes. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network. The network proxy comes from Android\'s network settings and is read when the service starts, so a proxy change takes effect after you stop and start the service.</string>

@@ -14,6 +14,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.MotionEvent
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import org.json.JSONObject
@@ -130,7 +133,7 @@ object WakeWord {
     private var watching = false
     private var restarted = false
     private var serviceFailed = false
-    /** The screen on which the user did something since it last came to the front. */
+    /** The screen on which the user pressed something since it last came to the front, or that the tapped notice opens. */
     private var userOn = WeakReference<Activity>(null)
     /** What the resume notice's own intent carries. It lives only here and there, and works once. */
     private var noticeValue: String? = null
@@ -196,11 +199,20 @@ object WakeWord {
 
     // ---- Arming ----
 
-    /** A key press or a touch on [screen]. The first one since the screen came to the front counts, until it leaves the front. Main thread. */
-    fun userActed(screen: Activity) {
-        if (userOn.get() === screen) return
+    /**
+     * [screen] got a key or a touch. Only a new press on the screen in front is the user's; it counts until the screen leaves
+     * the front. A covered screen still gets input until the new one is drawn, and the rest of an old gesture or a held key
+     * can arrive after it has come back. Each press tries again, because what was missing may be there now. Main thread.
+     */
+    fun userActed(screen: Activity, event: InputEvent) {
+        val press = when (event) {
+            is KeyEvent -> event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+            is MotionEvent -> event.actionMasked == MotionEvent.ACTION_DOWN
+            else -> false
+        }
+        if (!press || GadgetApplication.visibleActivity.get() !== screen) return
         userOn = WeakReference(screen)
-        startIfEnabled()
+        if (!isArmed()) startIfEnabled()
     }
 
     internal fun screenResumed(screen: Activity) { if (userOn.get() === screen) startIfEnabled() }
@@ -217,7 +229,7 @@ object WakeWord {
         val value = noticeValue ?: return
         if (intent.getStringExtra(NOTICE_EXTRA) != value) return
         noticeValue = null
-        userActed(screen)   // not in front yet: screenResumed goes on from here
+        userOn = WeakReference(screen)   // not in front yet: screenResumed goes on from here
     }
 
     /** Listen again if the switch is on and the user is here. A service the user stopped stays stopped; this is called again when it starts. */

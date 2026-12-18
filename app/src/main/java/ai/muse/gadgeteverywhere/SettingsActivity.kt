@@ -307,9 +307,9 @@ class SettingsActivity : Activity() {
     /** Also back from the system's permission pages. */
     override fun onResume() { super.onResume(); finishTurningOn(); refreshWake() }
 
-    /** A key or a touch here is a user's, so Hey Muse may listen again. A screen in front alone is not: Muse can bring it there. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean { WakeWord.userActed(this); return super.dispatchKeyEvent(event) }
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean { WakeWord.userActed(this); return super.dispatchTouchEvent(event) }
+    /** A press here is a user's, so Hey Muse may listen again. A screen in front alone is not: Muse can bring it there. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean { WakeWord.userActed(this, event); return super.dispatchKeyEvent(event) }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean { WakeWord.userActed(this, event); return super.dispatchTouchEvent(event) }
 
     override fun onStop() {
         WakeWord.unobserve(wakeObserver)
