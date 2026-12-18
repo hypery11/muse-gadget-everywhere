@@ -129,8 +129,8 @@ object ChatModel {
 
     private fun answered(waiting: Line, mine: Line, result: JSONObject) {
         busy = false
-        // The ids the Muse gave the sent message: the history row for it is matched by these.
-        mine.acks = ChatClient.acknowledgedIds(result)
+        // The id the Muse gave the sent message: the history row for it is matched by it.
+        mine.ack = ChatClient.acknowledgedId(result)
         waiting.pending = false
         if (waitingLine === waiting) waitingLine = null
         val streamed = bound.containsValue(waiting)

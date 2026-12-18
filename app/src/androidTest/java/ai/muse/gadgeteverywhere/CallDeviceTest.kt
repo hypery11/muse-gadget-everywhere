@@ -378,6 +378,9 @@ class CallDeviceTest {
         }
     }
 
+    /** These tests assert where focus lands, which only happens outside touch mode; an earlier tap can leave the device in it. */
+    private fun leaveTouchMode() = instrumentation.setInTouchMode(false)
+
     private fun <T> onMain(block: () -> T): T {
         var out: Any? = null
         instrumentation.runOnMainSync { out = block() }
@@ -590,6 +593,7 @@ class CallDeviceTest {
         val sender = VoiceSender(); val old = ChatClient.sender
         ChatClient.sender = sender; ChatModel.reset()
         try {
+            leaveTouchMode()
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
                 eventually { tagged(current(), "chat_voice") != null }
                 click(current(), "chat_voice")
@@ -620,6 +624,7 @@ class CallDeviceTest {
         val sender = VoiceSender(); val old = ChatClient.sender
         ChatClient.sender = sender; ChatModel.reset()
         try {
+            leaveTouchMode()
             withActivity(ControlActivity::class.java, chatIntent()) { _, current ->
                 eventually { tagged(current(), "chat_voice") != null }
                 click(current(), "chat_voice")
@@ -793,6 +798,50 @@ class CallDeviceTest {
         assertEquals("no_mic", CallSession.endReason)
         assertEquals("Voice calls and voice notes need a microphone (USB headset).", CallSession.endMessage)
         assertEquals("the screens may show it", CallSession.endMessage, ErrorText.safe(context, CallSession.endMessage))
+    }
+
+    @Test fun refusedStartDoesNotSayCallEnded() {
+        val engine = FakeEngine(); useFake(engine)
+        Hardware.micOverride = false
+        assertFalse(CallSession.start(context))
+        assertEquals("no_mic", CallSession.endReason)
+        withActivity(CallActivity::class.java) { _, current ->
+            eventually { visibility(current(), "call_needs_mic") == View.VISIBLE }
+            assertEquals("Voice calls and voice notes need a microphone (USB headset).", textOf(current(), "call_needs_mic"))
+            assertEquals("Ready to call", textOf(current(), "call_status"))
+            assertEquals("", textOf(current(), "call_message"))
+        }
+    }
+
+    private fun keepsScreenOn(activity: android.app.Activity) =
+        onMain { activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }
+
+    @Test fun keepScreenOnFlagChangesOnlyWhenTheCallStateFlips() {
+        val engine = FakeEngine(); useFake(engine)
+        withActivity(CallActivity::class.java) { scenario, current ->
+            fun refreshTenTimes() = instrumentation.runOnMainSync { repeat(10) { (current() as CallActivity).refresh() } }
+            assertFalse("a new window starts without the flag", keepsScreenOn(current()))
+            refreshTenTimes()
+            assertEquals("idle refreshes change nothing", 0, (current() as CallActivity).keepOnWrites)
+            click(current(), "call_dial")
+            eventually { engine.runs.get() == 1 }
+            engine.emit("""{"type":"state","state":"ready"}""")
+            eventually { textOf(current(), "call_status") == "Listening" }
+            refreshTenTimes()
+            assertTrue(keepsScreenOn(current()))
+            assertEquals("the flag was set once", 1, (current() as CallActivity).keepOnWrites)
+            // Rotation mid-call: the new window starts without the flag and gets it once.
+            scenario.recreate()
+            eventually { textOf(current(), "call_status") == "Listening" }
+            refreshTenTimes()
+            assertTrue(keepsScreenOn(current()))
+            assertEquals(1, (current() as CallActivity).keepOnWrites)
+            click(current(), "call_hangup")
+            eventually { textOf(current(), "call_status") == "Call ended" }
+            refreshTenTimes()
+            assertFalse(keepsScreenOn(current()))
+            assertEquals("set once, cleared once", 2, (current() as CallActivity).keepOnWrites)
+        }
     }
 
     @Test fun theCallButtonFollowsTheMicWhileTheScreenIsOpen() {
@@ -1009,7 +1058,8 @@ class CallDeviceTest {
         val engine = FakeEngine().also { it.result = JSONObject().put("ok", false).put("error", "The call failed (CancelledError)"); it.release.countDown() }
         useFake(engine)
         assertTrue(CallSession.start(context))
-        eventually { CallSession.state == "ended" }
+        // The first start in a fresh process also starts Python, which can take a while on a cold emulator.
+        eventually(30000) { CallSession.state == "ended" }
         assertEquals("error", CallSession.endReason)
         assertEquals("Something went wrong", CallSession.endMessage)
     }

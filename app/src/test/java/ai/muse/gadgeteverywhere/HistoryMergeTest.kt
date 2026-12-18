@@ -11,7 +11,7 @@ class HistoryMergeTest {
     private fun row(mine: Boolean, text: String, id: String? = null) = ChatLine(mine, text, seq = ++seq).also { it.raw = text; it.historic = true; it.id = id }
     private fun u(text: String, id: String? = null) = row(true, text, id)
     private fun a(text: String, id: String? = null) = row(false, text, id)
-    private fun sent(text: String, ack: String? = null) = ChatLine(true, text, seq = ++seq).also { it.raw = text; it.acks = listOfNotNull(ack) }
+    private fun sent(text: String, ack: String? = null) = ChatLine(true, text, seq = ++seq).also { it.raw = text; it.ack = ack }
     private fun reply(text: String, vararg parts: Pair<String, String>) = ChatLine(false, text, seq = ++seq).also { l -> parts.forEach { l.parts[it.first] = it.second } }
     private fun pending() = ChatLine(false, "Muse is answering…", pending = true, seq = ++seq)
     private fun shown(lines: List<ChatLine>) = lines.map { (if (it.mine) "U:" else "A:") + it.text }
@@ -76,11 +76,21 @@ class HistoryMergeTest {
     }
 
     @Test fun theSentMessagesOwnIdWinsOverTheIdItRepliesTo() {
-        // The acknowledgement names the new message (message_id) and an older one it follows up (reply_to_message_id).
-        // The older row is another message and stays; the sent message's own row is the one it replaces.
-        val line = sent("again please").also { it.acks = listOf("m9", "m1") }
+        // The acknowledgement names the new message (message_id) and an older one it follows up (reply_to_message_id, not
+        // kept). The older row is another message and stays; the sent message's own row is the one it replaces.
+        val line = sent("again please", ack = "m9")
         val rows = listOf(u("the first question", "m1"), a("first answer", "a1"), u("again please", "m9"))
         assertEquals(listOf("U:the first question", "A:first answer", "U:again please"), merged(rows, line))
+    }
+
+    @Test fun ackPrefersOwnMessageIdAndNeverMatchesByReplyToAlone() {
+        val rows = listOf(u("the first question", "m1"), a("first answer", "a1"), u("again please", "m9"))
+        // Only reply_to_message_id came back (no message_id): the line has no ack, and reply_to alone never picks a row.
+        val out = HistoryMerge.merge(rows, listOf(sent("again please")))
+        assertEquals("m1 stays: it is the older message", listOf("m1", "a1"), out.filter { it.historic }.map { it.id }.take(2))
+        // With its own id, the row of that id goes and the older one stays.
+        assertEquals(listOf("U:the first question", "A:first answer", "U:again please"),
+            merged(rows, sent("again please", ack = "m9")))
     }
 
     @Test fun aReleasedHeldLineKeepsItsIdSoItMatchesTheRowById() {
@@ -107,7 +117,7 @@ class HistoryMergeTest {
         val rows = listOf(u("old"), a("old a"), u("what the recording said", "m7"), a("reply", "m8"))
         val voice = ChatLine(true, "(voice note, 3 s)", seq = ++seq)   // no raw text
         assertEquals(listOf("U:old", "A:old a", "U:what the recording said", "A:reply", "U:(voice note, 3 s)"), merged(rows, voice))
-        voice.acks = listOf("m7")
+        voice.ack = "m7"
         // As ChatModel always has it: the waiting line after the note, holding the result's reply (streamed or not).
         assertEquals(listOf("U:old", "A:old a", "U:(voice note, 3 s)", "A:reply"), merged(rows, voice, reply("reply", "m8" to "reply")))
         assertEquals(listOf("U:old", "A:old a", "U:(voice note, 3 s)", "A:reply"), merged(rows, voice, reply("reply")))

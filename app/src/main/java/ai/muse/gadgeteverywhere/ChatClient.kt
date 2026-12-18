@@ -90,16 +90,16 @@ object ChatClient {
     fun replyText(result: JSONObject): String = if (result.isNull("reply")) "" else result.optString("reply")
 
     /**
-     * The ids the Muse acknowledged a sent message with, read as upstream's `_acknowledged_message_ids` reads the
+     * The id the Muse acknowledged a sent message with, read as upstream's `_acknowledged_message_ids` reads the
      * acknowledgement (`{"response": {"result": {"message_id": …}}}`): the response's "result" (the response itself when
-     * it has none), its non-empty string "message_id" and "reply_to_message_id", in that order: the message's own id comes
-     * first. As live_chat.sent, only an ok result counts.
+     * it has none), its non-empty string "message_id". The "reply_to_message_id" is the older message this one follows up,
+     * not this message, so it is not read. As live_chat.sent, only an ok result counts.
      */
-    fun acknowledgedIds(result: JSONObject): List<String> {
-        if (!result.optBoolean("ok")) return emptyList()
-        val response = result.optJSONObject("response") ?: return emptyList()
-        val ack = if (response.has("result")) response.optJSONObject("result") ?: return emptyList() else response
-        return listOf("message_id", "reply_to_message_id").mapNotNull { (ack.opt(it) as? String)?.ifEmpty { null } }.distinct()
+    fun acknowledgedId(result: JSONObject): String? {
+        if (!result.optBoolean("ok")) return null
+        val response = result.optJSONObject("response") ?: return null
+        val ack = if (response.has("result")) response.optJSONObject("result") ?: return null else response
+        return (ack.opt("message_id") as? String)?.ifEmpty { null }
     }
 
     /** The default talks to Python; device tests replace it so they never reach a real Muse. */

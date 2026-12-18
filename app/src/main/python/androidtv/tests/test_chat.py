@@ -211,6 +211,19 @@ def test_an_unrelated_refusal_that_says_exists_is_not_a_name_clash(monkeypatch):
         assert out == {"ok": False, "status": 403, "error": "The Muse refused the upload (HTTP 403)"}
 
 
+def test_upload_name_clash_matches_only_the_phrase(monkeypatch):
+    # "profile exists" contains the letters "file exists" but is not the phrase.
+    for body in ({"error": "profile exists"}, "the profile exists already"):
+        patch_session(monkeypatch, FakeSession({"ok": False, "status": 400, "response": body}))
+        out = chat.upload("a.txt", b"data", "text/plain")
+        assert out == {"ok": False, "status": 400, "error": "The Muse refused the upload (HTTP 400)"}
+    for body in ({"error": "File exists"}, "error: file exists and overwrite is false"):
+        patch_session(monkeypatch, FakeSession({"ok": False, "status": 400, "response": body}))
+        assert chat.upload("a.txt", b"data", "text/plain")["error"] == "A file with this name is already in Muse's files"
+    patch_session(monkeypatch, FakeSession({"ok": False, "status": 409, "response": "anything"}))
+    assert chat.upload("a.txt", b"data", "text/plain")["error"] == "A file with this name is already in Muse's files"
+
+
 def test_upload_strips_crlf_from_mime(monkeypatch):
     s = FakeSession({"ok": True, "status": 200, "response": {}})
     patch_session(monkeypatch, s)

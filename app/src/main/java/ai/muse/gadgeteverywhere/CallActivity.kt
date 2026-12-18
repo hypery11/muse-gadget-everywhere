@@ -39,6 +39,11 @@ class CallActivity : Activity() {
     /** The first-call notice while it is showing; the activity keeps it so a recreate does not leak it. */
     internal var noticeDialog: AlertDialog? = null; private set
 
+    /** The flag as this screen's window has it: a recreated screen has a new window, which starts without it. */
+    private var keepingOn = false
+    /** How many times this screen has written the keep-screen-on window flag (a test counts the real changes). */
+    internal var keepOnWrites = 0; private set
+
     private val observer: () -> Unit = { refresh() }
     /** While the screen is started: a headset plugged in or out swaps Call and the needs-a-microphone line. */
     internal val deviceCallback = object : AudioDeviceCallback() {
@@ -140,10 +145,12 @@ class CallActivity : Activity() {
 
     private fun inCall() = CallSession.state.let { it == "connecting" || it == "listening" || it == "thinking" || it == "speaking" }
 
-    private fun refresh() {
+    internal fun refresh() {
         val state = CallSession.state
         val active = state == "connecting" || state == "listening" || state == "thinking" || state == "speaking"
-        status.text = getString(when (state) {
+        // A start refused for want of a microphone never began a call: the line in Call's place says why.
+        val refused = state == "ended" && CallSession.endReason == "no_mic"
+        status.text = getString(when (if (refused) "idle" else state) {
             "connecting" -> R.string.call_state_connecting
             "listening" -> R.string.call_state_listening
             "thinking" -> R.string.call_state_thinking
@@ -151,12 +158,10 @@ class CallActivity : Activity() {
             "ended" -> R.string.call_state_ended
             else -> R.string.call_state_idle
         })
-        val end = if (state == "ended") CallSession.endMessage else null
+        val end = if (state == "ended" && !refused) CallSession.endMessage else null
         val text = when {
             permissionNote && !active -> getString(R.string.call_needs_permission)
-            // A start refused for want of a microphone is what the line in Call's place says, and must not outlive a
-            // headset plugged back in.
-            end != null && end != getString(R.string.call_state_ended) && end != getString(R.string.chat_call_needs_mic) -> end
+            end != null && end != getString(R.string.call_state_ended) -> end
             else -> ""
         }
         message.text = text
@@ -170,8 +175,12 @@ class CallActivity : Activity() {
         }
         transcriptView.setTextColor(getColor(if (shown.isEmpty()) R.color.ink_dim else R.color.ink))
         // A live call keeps the screen on: a TV, or a phone whose notification can't be seen, hangs up when it goes.
-        if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (active != keepingOn) {
+            keepingOn = active
+            keepOnWrites++
+            if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         // Without a microphone the line takes Call's place. Call also waits for the last call's engine to wind down.
         val wasDialable = dial.isEnabled && dial.visibility == View.VISIBLE
         dial.visibility = if (mic) View.VISIBLE else View.GONE

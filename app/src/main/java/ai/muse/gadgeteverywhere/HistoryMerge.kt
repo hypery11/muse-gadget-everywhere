@@ -13,10 +13,10 @@ class ChatLine(val mine: Boolean, var text: String, var pending: Boolean = false
     /** The message id of a history row, when the Muse gave one. */
     var id: String? = null
     /**
-     * The ids the Muse acknowledged a sent message with, in upstream's order: the message's own message_id, then the
-     * reply_to_message_id it follows up (see [ChatClient.acknowledgedIds]); empty until the send's result.
+     * The message_id the Muse acknowledged a sent message with (see [ChatClient.acknowledgedId]); null until the send's
+     * result, or when it gave none. The acknowledgement's reply_to_message_id names an older message and is never kept.
      */
-    var acks: List<String> = emptyList()
+    var ack: String? = null
 }
 
 /**
@@ -50,12 +50,12 @@ object HistoryMerge {
         var floor = 0
         for ((n, line) in newer.withIndex()) {
             if (line.mine) {
-                // The message's own id first (reply_to names an older message, whose row stays), and the newest row with it.
-                val byAck = line.acks.firstNotNullOfOrNull { id -> rows.indexOfLast { it.mine && it.id == id }.takeIf { it >= 0 } } ?: -1
+                // The message's own id, and the newest row with it.
+                val byAck = line.ack?.let { id -> rows.indexOfLast { it.mine && it.id == id } } ?: -1
                 if (byAck >= 0) { rows.removeAt(byAck); floor = minOf(byAck, rows.size); continue }
                 if (line.raw.isBlank()) continue
                 // With an acknowledgement, a row with an id is another message.
-                val textMay = { row: ChatLine -> line.acks.isEmpty() || row.id == null }
+                val textMay = { row: ChatLine -> line.ack == null || row.id == null }
                 if (newer.getOrNull(n + 1)?.pending == true) {
                     val at = rows.indexOfLast { it.mine }
                     if (at >= 0 && textMay(rows[at]) && rows[at].text.trim() == line.raw.trim()) { rows.subList(at, rows.size).clear(); floor = at }
