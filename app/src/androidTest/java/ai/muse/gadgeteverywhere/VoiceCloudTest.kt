@@ -204,13 +204,16 @@ class VoiceCloudTest {
         cloud(); connected()
         val input = speech("gadget test. Please say the word pong.", 24000)
         val transcripts = CopyOnWriteArrayList<String>()
-        val audio = CallAudio(context, WavCapture(input))
+        // The call drops what was captured before it was ready, so the speech waits for that.
+        val microphone = SpeechOnCue(input)
+        val audio = CallAudio(context, microphone)
         val bridge = ReadingBridge(audio)
         val atFirstResponse = java.util.concurrent.atomic.AtomicInteger(-1)
         val counting = counted(transcripts)
         val listener = CallListener { json ->
-            val type = try { JSONObject(json).optString("type") } catch (_: Exception) { "" }
-            if (type == "response") atFirstResponse.compareAndSet(-1, audio.captureDropped)
+            val event = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
+            if (event.optString("state") == "ready") microphone.speak()
+            if (event.optString("type") == "response") atFirstResponse.compareAndSet(-1, audio.captureDropped)
             counting.onEvent(json)
         }
         val options = JSONObject().put("full_duplex", false).put("idle_timeout", 20).put("overall_timeout", 120)
