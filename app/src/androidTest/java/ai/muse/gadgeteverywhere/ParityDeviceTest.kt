@@ -315,6 +315,36 @@ class ParityDeviceTest {
         return v
     }
 
+    @Test fun ackPrefersOwnMessageIdAndNeverMatchesByReplyToAlone() {
+        fun ok(response: org.json.JSONObject) = org.json.JSONObject().put("ok", true).put("response", response)
+        fun ids(own: String?, replyTo: String?) = org.json.JSONObject().also { o ->
+            own?.let { o.put("message_id", it) }; replyTo?.let { o.put("reply_to_message_id", it) }
+        }
+        // Both shapes: {"response": {"result": {...}}} and the flat {"response": {...}}.
+        for (wrap in listOf<(org.json.JSONObject) -> org.json.JSONObject>({ ok(org.json.JSONObject().put("result", it)) }, { ok(it) })) {
+            assertNull("reply_to alone is no acknowledgement", ChatClient.acknowledgedId(wrap(ids(null, "m1"))))
+            assertEquals("m9", ChatClient.acknowledgedId(wrap(ids("m9", "m1"))))
+            assertEquals("m9", ChatClient.acknowledgedId(wrap(ids("m9", null))))
+            assertNull("an empty id is none", ChatClient.acknowledgedId(wrap(ids("", "m1"))))
+        }
+        assertNull("only an ok result counts", ChatClient.acknowledgedId(
+            org.json.JSONObject().put("ok", false).put("response", ids("m9", "m1"))))
+        // End to end: the ack goes into the line and the older row it follows up stays.
+        val older = ChatLine(true, "the first question", seq = 1).also { it.raw = it.text; it.historic = true; it.id = "m1" }
+        val own = ChatLine(true, "again please", seq = 2).also { it.raw = it.text; it.historic = true; it.id = "m9" }
+        val line = ChatLine(true, "again please", seq = 3).also {
+            it.raw = it.text
+            it.ack = ChatClient.acknowledgedId(ok(org.json.JSONObject().put("result", ids("m9", "m1"))))
+        }
+        assertEquals(listOf("m1"), HistoryMerge.merge(listOf(older, own), listOf(line)).filter { it.historic }.map { it.id })
+        val onlyReplyTo = ChatLine(true, "again please", seq = 4).also {
+            it.raw = it.text
+            it.ack = ChatClient.acknowledgedId(ok(org.json.JSONObject().put("result", ids(null, "m1"))))
+        }
+        val kept = HistoryMerge.merge(listOf(older, own), listOf(onlyReplyTo)).filter { it.historic }.map { it.id }
+        assertTrue("the older row stays: $kept", "m1" in kept)
+    }
+
     @Test fun chatSurvivesSaveInstanceStateWhileStopped() {
         val old = ChatClient.sender; val stub = Stub()
         ChatClient.sender = stub; ChatModel.reset()

@@ -83,9 +83,10 @@ class HistoryMergeTest {
         assertEquals(listOf("U:the first question", "A:first answer", "U:again please"), merged(rows, line))
     }
 
-    @Test fun ackPrefersOwnMessageIdAndNeverMatchesByReplyToAlone() {
+    @Test fun aLineWithoutAnAckKeepsTheOlderRowAndOnlyItsOwnIdTakesItsRow() {
         val rows = listOf(u("the first question", "m1"), a("first answer", "a1"), u("again please", "m9"))
-        // Only reply_to_message_id came back (no message_id): the line has no ack, and reply_to alone never picks a row.
+        // No ack (as when the result had no message_id): no row is taken by id. That acknowledgedId never reads reply_to is
+        // tested on a device (ParityDeviceTest.ackPrefersOwnMessageIdAndNeverMatchesByReplyToAlone).
         val out = HistoryMerge.merge(rows, listOf(sent("again please")))
         assertEquals("m1 stays: it is the older message", listOf("m1", "a1"), out.filter { it.historic }.map { it.id }.take(2))
         // With its own id, the row of that id goes and the older one stays.
