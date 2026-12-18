@@ -23,6 +23,7 @@ from musegadget.service import select_vm
 from musegadget.voice_audio import WavAudio
 from musegadget.voice_call import (FRAME_BYTES, TRANSPORT_READY_TIMEOUT_S, PlaybackFlushed, ResponseStarted,
                                    TranscriptDelta, TranscriptDone, VoiceCall, Working, positive_seconds)
+from musegadget.wakeword_input import WakeWordBacklogError
 
 from androidtv import service
 
@@ -46,6 +47,7 @@ _busy = False
 _hangup = False
 _loop = None
 _task = None
+_external_hangup = None   # set while wake.py owns the busy state: it ends only the wake call in progress
 
 
 class AudioStopped(OSError):
@@ -120,19 +122,42 @@ def start_wav(in_path: str, out_path: str, listener, options_json: str) -> str:
     return _run(lambda: WavAudio(in_path, out_path), True, False, listener, options_json)
 
 
+def claim(hang_up_hook) -> bool:
+    """Take the busy state for the wake flow (wake.py), which has its own hang-up. False if a call is busy."""
+    global _busy, _hangup, _external_hangup
+    with _lock:
+        if _busy:
+            return False
+        _busy, _hangup, _external_hangup = True, False, hang_up_hook
+    return True
+
+
+def release() -> None:
+    global _busy, _hangup, _external_hangup
+    with _lock:
+        _busy = _hangup = False
+        _external_hangup = None
+
+
 def hang_up() -> bool:
-    """End the call in progress (from any thread). False if there is none."""
+    """End the call in progress (from any thread). False if there is none.
+
+    While the wake flow is listening this is False; during a wake call it ends only that call.
+    """
     global _hangup
     with _lock:
         if not _busy:
             return False
-        _hangup = True
-        if _loop is not None and _task is not None:
-            try:
-                _loop.call_soon_threadsafe(_task.cancel)
-            except RuntimeError:   # the loop just closed: the call is over
-                pass
-    return True
+        hook = _external_hangup
+        if hook is None:
+            _hangup = True
+            if _loop is not None and _task is not None:
+                try:
+                    _loop.call_soon_threadsafe(_task.cancel)
+                except RuntimeError:   # the loop just closed: the call is over
+                    pass
+            return True
+    return hook()
 
 
 def active() -> bool:
@@ -177,20 +202,11 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
         reason = asyncio.run(_call(audio, realtime, listener, options))
         log.info("voice call ended: %s", reason)
         return json.dumps({"ok": True, "reason": reason})
-    except asyncio.CancelledError:
-        return _hung_up() or _failed("The call failed (CancelledError)")
-    except AudioStopped:
+    except (asyncio.CancelledError, AudioStopped) as exc:
         # Kotlin hangs up and then closes the audio at once: either may reach the call first.
-        return _hung_up() or _failed(MIC_STOPPED)
-    except _NotConnected:
-        return _failed(NOT_CONNECTED)
-    except _NoVm:
-        return _failed(NO_VM)
-    except asyncio.TimeoutError:
-        return _failed(NO_PICKUP)
+        return _hung_up() or _failed(error_text(exc))
     except Exception as exc:
-        # Exception text from network and device libraries may carry credentials or call content.
-        return _failed(f"The call failed ({type(exc).__name__})")
+        return _failed(error_text(exc))
     finally:
         if owns_audio and audio is not None:
             try:
@@ -199,6 +215,20 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
                 log.warning("could not close call audio (%s)", type(exc).__name__)
         with _lock:
             _busy = _hangup = False
+
+
+def error_text(exc: BaseException) -> str:
+    """What a failed call says, for a manual call's error and a wake call's call_failed alike."""
+    if isinstance(exc, AudioStopped):
+        return MIC_STOPPED
+    if isinstance(exc, _NotConnected):
+        return NOT_CONNECTED
+    if isinstance(exc, _NoVm):
+        return NO_VM
+    if isinstance(exc, asyncio.TimeoutError):
+        return NO_PICKUP
+    # Exception text from network and device libraries may carry credentials or call content.
+    return f"The call failed ({type(exc).__name__})"
 
 
 async def _nothing(session) -> None:
@@ -234,8 +264,13 @@ async def _call(audio, realtime: bool, listener, options: dict) -> str:
             _loop = _task = None
 
 
-async def _invoke(audio, realtime: bool, listener, options: dict) -> str:
-    """Upstream cli.cmd_voice_call's invoke(), with the service's VM choice."""
+async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None, call_extra=None,
+                  on_call=None) -> str:
+    """Upstream cli.cmd_voice_call's invoke(), with the service's VM choice.
+
+    ``source`` replaces the call's input (the wake word listener); ``call_extra`` adds VoiceCall arguments;
+    ``on_call`` gets the VoiceCall once it exists (the wake flow reads its cleanup state).
+    """
     # WebSocket debug logs include the Authorization header: never for a credentialed call.
     logging.getLogger("websockets").setLevel(logging.WARNING)
     pairing = config.load_json(config.PAIRING_FILE)
@@ -274,11 +309,25 @@ async def _invoke(audio, realtime: bool, listener, options: dict) -> str:
         call = VoiceCall(session, device_id=node_id, thread_id=None,
                          half_duplex=not options["full_duplex"], mic_threshold=0,
                          idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
-                         on_event=lambda event: _forward(listener, event))
+                         on_event=lambda event: _forward(listener, event), **(call_extra or {}))
+        if on_call is not None:
+            on_call(call)
         ready = asyncio.create_task(_announce_ready(call, listener))
         # The live audio is passed whole so upstream sees its backlog; a WAV file has none and goes as upstream's CLI sends it.
-        source = audio if isinstance(audio, AndroidAudio) else audio.frames()
-        return await call.run(source, audio, realtime_input=realtime)
+        own_source = source is None
+        if own_source:
+            source = audio if isinstance(audio, AndroidAudio) else audio.frames()
+        try:
+            return await call.run(source, audio, realtime_input=realtime)
+        except WakeWordBacklogError:
+            # As upstream's live wake loop: the call failed closed; listen again only if it really ended.
+            if own_source:
+                raise
+            if call.cleanup_cancelled:
+                raise asyncio.CancelledError from None
+            if call.cleanup_error is not None:
+                raise
+            return "capture_backlog"
     finally:
         if ready is not None:
             ready.cancel()
