@@ -2,6 +2,8 @@ package ai.muse.gadgeteverywhere
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.media3.common.AudioAttributes
@@ -30,6 +32,19 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
     @Volatile private var speechReady = false
     @Volatile private var speechState = "initializing"
     @Volatile private var speechJob = ""
+    private val main = Handler(Looper.getMainLooper())
+    private var silentChecks = 0
+    /**
+     * Hey Muse listens again once nothing is being said. This asks the engine and waits for no callback, so there is one way out
+     * for all: a text that is done, failed, was stopped, refused or replaced by a newer one, and an engine that died without a word.
+     * Twice in a row, because a text takes a moment to begin, and its sound one to die away.
+     */
+    private val speechWatch = object : Runnable {
+        override fun run() {
+            silentChecks = if (tts?.isSpeaking == true) 0 else silentChecks + 1
+            if (silentChecks < 2) main.postDelayed(this, SPEECH_CHECK_MS) else WakeWord.resume(WakeWord.SPEECH)
+        }
+    }
 
     init {
         player.addListener(object : Player.Listener {
@@ -45,7 +60,7 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
                 emit("media.error", JSONObject().put("job_id", mediaJob).put("error", mediaError))
             }
         })
-        tts = TextToSpeech(context) { code ->
+        tts = speechEngine(context) { code ->
             speechReady = code == TextToSpeech.SUCCESS
             speechState = if (speechReady) "ready" else "unavailable"
         }
@@ -137,6 +152,9 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         tts?.setSpeechRate(rate.toFloat())
         speechJob = UUID.randomUUID().toString()
         speechState = "queued"
+        WakeWord.pause(WakeWord.SPEECH)   // before the first sound
+        silentChecks = 0
+        main.removeCallbacks(speechWatch); main.postDelayed(speechWatch, SPEECH_CHECK_MS)
         require(tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, speechJob) == TextToSpeech.SUCCESS) { "TTS rejected the utterance" }
         return speechStatus()
     }
@@ -155,9 +173,17 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
     fun close() {
         tts?.stop()
         tts?.shutdown()
+        main.removeCallbacks(speechWatch)
+        WakeWord.resume(WakeWord.SPEECH)
         mediaSession.release()
         player.release()
         GadgetService.playbackActive(false)
         GadgetService.playbackActive(false, "speech")
+    }
+
+    companion object {
+        private const val SPEECH_CHECK_MS = 500L
+        /** The device's speech engine; tests swap in one that they control. */
+        @Volatile internal var speechEngine: (Context, TextToSpeech.OnInitListener) -> TextToSpeech = { context, ready -> TextToSpeech(context, ready) }
     }
 }

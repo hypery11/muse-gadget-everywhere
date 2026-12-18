@@ -7,19 +7,25 @@ import android.app.Instrumentation
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -46,6 +52,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -179,6 +186,7 @@ class WakeDeviceTest {
     private val savedClose = CallActivity.closeMs
     private val savedErrorClose = CallActivity.errorCloseMs
     private val savedOpen = CallActivity.openScreen
+    private val savedSpeech = NativeMedia.speechEngine
     private var savedSettings = "{}"
     private var pushState: PyObject? = null
 
@@ -218,7 +226,7 @@ class WakeDeviceTest {
         shell("input keyevent KEYCODE_WAKEUP")
         onMain {
             WakeWord.setEnabled(context, false)
-            WakeWord.resume(WakeWord.VOICE_NOTE); WakeWord.resume(WakeWord.DICTATION)
+            WakeWord.resume(WakeWord.VOICE_NOTE); WakeWord.resume(WakeWord.DICTATION); WakeWord.resume(WakeWord.SPEECH)
             CallSession.hangUp()
             GadgetService.stop(context)
         }
@@ -232,6 +240,7 @@ class WakeDeviceTest {
         eventually(10000, "no call screen is left") { onMain { (inFront() as? CallActivity)?.finish(); inFront() !is CallActivity } }
         CallSession.screenWaitMs = savedWait; CallSession.releaseMs = savedRelease
         CallActivity.closeMs = savedClose; CallActivity.errorCloseMs = savedErrorClose; CallActivity.openScreen = savedOpen
+        NativeMedia.speechEngine = savedSpeech
         pushState?.let { service().put("_update", it) }
         captures.forEach { it.close() }; extra.forEach { it.close() }
         WakeWord.engine = savedEngine; WakeWord.audioFactory = savedFactory
@@ -1429,6 +1438,178 @@ class WakeDeviceTest {
             eventually { !WakeWord.isListening() && captures.none { it.isActive() } }
             WakeWord.resume("last")
             eventually { WakeWord.isListening() }
+        }
+    }
+
+    // ---- What the app says itself ----
+
+    /** Makes no sound: the test says when it ends, and what the engine then tells, if anything. */
+    private class FakeSpeech(context: Context, ready: OnInitListener) : TextToSpeech(object : ContextWrapper(context) {
+        override fun bindService(intent: Intent, connection: ServiceConnection, flags: Int) = false   // not the device's own engine
+    }, {}) {
+        lateinit var listener: UtteranceProgressListener
+        val jobs = CopyOnWriteArrayList<String>()
+        @Volatile var speaking = false
+        @Volatile var refuses = false
+        /** Runs as the sound begins, before [speak] returns. */
+        @Volatile var atFirstSound: () -> Unit = {}
+        init { ready.onInit(SUCCESS) }
+
+        override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int {
+            if (refuses) return ERROR
+            jobs += utteranceId; speaking = true
+            atFirstSound()
+            return SUCCESS
+        }
+        override fun isSpeaking() = speaking
+        override fun stop(): Int { speaking = false; return SUCCESS }
+        override fun shutdown() {}
+        override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int { this.listener = listener; return SUCCESS }
+        override fun isLanguageAvailable(locale: Locale?) = LANG_COUNTRY_AVAILABLE
+        override fun setLanguage(locale: Locale?) = LANG_COUNTRY_AVAILABLE
+        override fun setSpeechRate(rate: Float) = SUCCESS
+        override fun getVoice(): Voice? = null
+        override fun getDefaultEngine() = "fake"
+    }
+
+    private fun command(name: String, params: JSONObject = JSONObject()) = JSONObject(DeviceBridge.current!!.invoke(name, params.toString()))
+    private fun speak(text: String = "Say Hey Muse to call me") = command("speech.say", JSONObject().put("text", text))
+
+    /** Hey Muse listens, and what Muse says goes to the fake engine. */
+    private fun whileItCanSpeak(body: (FakeSpeech, () -> ControlActivity) -> Unit) {
+        val engines = CopyOnWriteArrayList<FakeSpeech>()
+        NativeMedia.speechEngine = { c, ready -> FakeSpeech(c, ready).also { engines += it } }
+        whileListening { _, current -> body(engines.last(), current) }
+    }
+
+    @Test fun whatMuseSaysDoesNotWakeIt() {
+        whileItCanSpeak { speech, _ ->
+            val run = wake.listener!!
+            var signAtFirstSound: Boolean? = null
+            speech.atFirstSound = {
+                signAtFirstSound = WakeWord.isListening()
+                Thread { run.onEvent(WAKE); run.onEvent(READY) }.apply { start(); join() }   // it hears itself at once
+            }
+            assertTrue(speak().getBoolean("ok"))
+            assertEquals("paused before the first sound", false, signAtFirstSound)
+            eventually(what = "the microphone is closed") { captures.none { it.isActive() } }
+            speech.listener.onStart(speech.jobs.single())
+            stays(2500, "as long as it speaks") { !CallSession.isActive() && !WakeWord.isListening() && wake.runs.get() == 1 }
+            assertTrue(WakeWord.isArmed()); assertEquals(WakeWord.Sign.PAUSED, WakeWord.sign())
+            val quiet = SystemClock.elapsedRealtime()
+            speech.speaking = false; speech.listener.onDone(speech.jobs.single())
+            eventually(3000, "it listens again") { WakeWord.isListening() }
+            assertTrue("not before the sound has died away", SystemClock.elapsedRealtime() - quiet > 300)
+            assertEquals(2, wake.runs.get())
+        }
+    }
+
+    @Test fun everyWayOutOfSpeakingResumesListening() {
+        whileItCanSpeak { speech, _ ->
+            var round = 1
+            fun resumed(how: String) {
+                eventually(3000, "$how resumes") { wake.runs.get() == round + 1 && WakeWord.isListening() }
+                round++
+            }
+            fun begin() { assertTrue(speak().getBoolean("ok")); assertFalse(WakeWord.isListening()) }
+            @Suppress("DEPRECATION")
+            run { begin(); speech.speaking = false; speech.listener.onError(speech.jobs.last()); resumed("an error") }
+            begin(); speech.speaking = false; speech.listener.onError(speech.jobs.last(), TextToSpeech.ERROR_SYNTHESIS); resumed("an error with a code")
+            begin(); assertTrue(command("speech.stop").getBoolean("ok")); resumed("speech.stop")
+            begin(); speech.speaking = false; resumed("an engine that died without a word")
+            speech.refuses = true
+            assertFalse(speak().getBoolean("ok")); resumed("a text the engine refused")
+            assertFalse("no text", speak(" ").getBoolean("ok"))
+            stays(300, "a text that never came to the engine changes nothing") { wake.runs.get() == round && WakeWord.isListening() }
+        }
+    }
+
+    /** The end of the first text comes late, or while the second is being said. Only the end of the second counts. */
+    @Test fun aNewerTextKeepsListeningPaused() {
+        whileItCanSpeak { speech, _ ->
+            assertTrue(speak().getBoolean("ok"))
+            Thread.sleep(700)
+            speech.speaking = false; speech.listener.onDone(speech.jobs[0])   // over, but not yet long enough
+            assertTrue(speak("And another").getBoolean("ok"))
+            speech.listener.onStart(speech.jobs[1]); speech.listener.onStop(speech.jobs[0], true)
+            stays(2500, "the second is still being said") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            // A third that the engine refuses leaves the second one speaking.
+            speech.refuses = true
+            assertFalse(speak("Too much").getBoolean("ok"))
+            stays(1500, "it still speaks") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            speech.speaking = false; speech.listener.onDone(speech.jobs[1])
+            eventually(3000) { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    @Test fun theEndOfTheServiceEndsTheSpeechPause() {
+        whileItCanSpeak { speech, _ ->
+            assertTrue(speak().getBoolean("ok"))
+            onMain { GadgetService.stop(context) }
+            eventually(10000) { GadgetService.foregroundTypeForTest() < 0 && DeviceBridge.current == null }
+            speech.speaking = true   // an engine that does not even stop
+            onMain { WakeWord.setEnabled(context, true) }
+            eventually(15000, "service running") { GadgetService.foregroundTypeForTest() >= 0 }
+            connection("connected")
+            eventually(10000, "nothing is left of the pause") { WakeWord.isListening() }
+            stays(1500, "and it stays so") { WakeWord.isListening() && wake.runs.get() == 2 }
+        }
+    }
+
+    @Test fun speakingLeavesAWakeCallAlone() {
+        whileItCanSpeak { speech, _ ->
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            assertTrue(speak().getBoolean("ok"))
+            stays(1500, "the call goes on") { CallSession.state == "listening" && captures.single().isActive() && wake.stops.get() == 0 }
+            say(over("remote_end"))
+            eventually(what = "after it, the speech still counts") { !CallSession.isActive() && captures.none { it.isActive() } }
+            stays(1500, "paused") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            speech.speaking = false
+            eventually(3000) { wake.runs.get() == 2 && WakeWord.isListening() }
+            // It ends during the call: then nothing is left to wait for.
+            wakeUp(); say(READY)
+            assertTrue(speak().getBoolean("ok")); speech.speaking = false
+            stays(1500, "the call goes on") { CallSession.isActive() && captures.last().isActive() }
+            say(over("remote_end"))
+            eventually { WakeWord.isListening() }
+            assertEquals("the same run", 2, wake.runs.get())
+        }
+    }
+
+    private fun speechStatus() = command("speech.status").getJSONObject("payload")
+
+    /** Says [text] with the device's own engine, or skips the test where none speaks English. */
+    private fun speakForReal(text: String) {
+        val end = SystemClock.elapsedRealtime() + 20_000
+        while (speechStatus().getString("state") == "initializing" && SystemClock.elapsedRealtime() < end) Thread.sleep(100)
+        val answer = command("speech.say", JSONObject().put("text", text).put("language", "en-US"))
+        assumeTrue("no text-to-speech engine with an English voice here", answer.getBoolean("ok"))
+    }
+
+    /** The device's own engine says that it speaks for as long as the sound lasts. */
+    @Test fun listeningIsPausedForAsLongAsTheRealEngineSpeaks() {
+        whileListening { _, _ ->
+            speakForReal("One two three four five six seven eight nine ten.")
+            val started = SystemClock.elapsedRealtime()
+            while (speechStatus().getString("state") in listOf("queued", "speaking") && SystemClock.elapsedRealtime() - started < 30_000) {
+                assertFalse("it listens while it speaks, after ${SystemClock.elapsedRealtime() - started} ms", WakeWord.isListening() || wake.runs.get() > 1)
+                Thread.sleep(20)
+            }
+            assertEquals("completed", speechStatus().getString("state"))
+            assertTrue("it has really spoken", SystemClock.elapsedRealtime() - started > 1500)
+            eventually(3000) { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    @Test fun listeningResumesWhenTheRealEngineIsKilled() {
+        whileListening { _, _ ->
+            speakForReal((1..200).joinToString(" "))   // far longer than this test
+            eventually(20_000, "it speaks") { speechStatus().getString("state") == "speaking" }
+            stays(1500, "paused") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            shell("am force-stop ${speechStatus().getString("engine")}")
+            eventually(5000, "it listens again") { wake.runs.get() == 2 && WakeWord.isListening() }
+            assertEquals("the engine told nothing", "speaking", speechStatus().getString("state"))
         }
     }
 

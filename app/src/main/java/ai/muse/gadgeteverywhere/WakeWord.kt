@@ -86,6 +86,8 @@ object WakeWord {
     /** The speech screen the chat page opens, and this app's own ([VoiceActivity]): each ends only its own pause. */
     const val DICTATION = "dictation"
     const val SPEECH_SCREEN = "speech_screen"
+    /** What Muse says through this app ([NativeMedia.speak]): its text can have the words in it. */
+    const val SPEECH = "speech"
     internal const val NOTICE_EXTRA = "notice"
 
     private const val TAG = "WakeWord"
