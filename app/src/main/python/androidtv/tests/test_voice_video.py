@@ -257,7 +257,7 @@ def test_video_frames_event_is_rate_limited():
             events.append((loop.time(), json.loads(text)))
 
     async def scenario():
-        reporter = asyncio.create_task(voice._report_video(call, Timed()))
+        reporter = asyncio.create_task(voice._VideoReport(call, Timed()).run())
         start = loop.time()
         for _ in range(105):          # ten frames a second for 10.5 s
             call.video_frames += 1
@@ -283,7 +283,7 @@ def test_video_frames_event_is_rate_limited():
     assert counts[-1] <= 105
 
 
-def test_the_video_event_reaches_the_listener_and_its_task_ends_with_the_call(world, monkeypatch):
+def test_the_video_event_reaches_the_listener(world, monkeypatch):
     monkeypatch.setattr(voice, "VIDEO_EVENT_S", 0.01)
 
     class Counting(FakeVideoCall):
@@ -298,20 +298,6 @@ def test_the_video_event_reaches_the_listener_and_its_task_ends_with_the_call(wo
     listener = Listener()
     assert run_video(listener=listener)["ok"]
     assert {"type": "video", "frames": 3} in listener.events
-
-
-def test_no_task_outlives_a_video_call(world, monkeypatch):
-    monkeypatch.setattr(voice, "VIDEO_EVENT_S", 0.01)
-    monkeypatch.setattr(voice, "VideoCall", lambda session, **kwargs: FakeVideoCall(world, session, **kwargs))
-
-    async def scenario():
-        before = asyncio.all_tasks()
-        options = voice._options("{}")
-        assert await voice._invoke(voice.AndroidAudio(Bridge()), True, Listener(), options,
-                                   video=voice.AndroidVideo(Video())) == "remote_end"
-        return asyncio.all_tasks() - before - {asyncio.current_task()}
-
-    assert asyncio.run(scenario()) == set()
 
 
 # ---- upstream's real VideoCall under a hang-up --------------------------------------------------------------
@@ -329,6 +315,7 @@ class Gate:
         self.capture_reads = threading.Event()
         self.lost = None
         self.call = self.media = self.loop = None
+        self.paths = []
 
 
 class ScriptedMedia:
@@ -385,6 +372,7 @@ class ScriptedSession(FakeSession):
 
     async def request(self, method, path, body=None, headers=None, timeout=None):
         gate = self.gate
+        gate.paths.append(path)
         if path == "/voice/calls/media-endpoint":
             if gate.stage == "endpoint":
                 await block(gate)
@@ -512,3 +500,290 @@ def test_a_failing_video_output_does_not_end_a_real_video_call(scripted):
     assert voice.hang_up()
     thread.join(5)
     assert result["out"] == {"ok": True, "reason": "hung_up"}
+
+
+# ---- the hang-up arrives after the audio was closed (Kotlin's order) ----------------------------------------
+
+@pytest.mark.parametrize("hops", range(0, 8))
+def test_audio_closed_then_hang_up_a_few_loop_turns_later(scripted, hops):
+    gate = scripted("running")
+
+    class Closing(WatchedBridge):
+        fired = False
+
+        def isActive(self):  # noqa: N802
+            if not self.active and not self.fired:
+                self.fired = True
+
+                def hop(n):
+                    voice.hang_up() if n == 0 else gate.loop.call_soon(hop, n - 1)
+
+                gate.loop.call_soon(hop, hops)
+            return self.active
+
+    bridge = Closing(gate)
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(out=run_video(bridge)), daemon=True)
+    thread.start()
+    assert gate.capture_reads.wait(3)
+    bridge.active = False
+    thread.join(5)
+    assert not thread.is_alive()
+    assert result["out"] == {"ok": True, "reason": "hung_up"}
+    assert gate.end_calls == 1 and gate.media_closed == 1
+
+
+@pytest.mark.parametrize("delay", [0, 0.001, 0.005, 0.02, 0.1])
+def test_audio_closed_then_hang_up_from_another_thread_on_a_busy_loop(scripted, delay):
+    gate = scripted("running")
+    bridge = WatchedBridge(gate)
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(out=run_video(bridge)), daemon=True)
+    thread.start()
+    assert gate.capture_reads.wait(3)
+
+    async def busy():
+        while True:
+            await asyncio.sleep(0)
+
+    gate.loop.call_soon_threadsafe(lambda: gate.loop.create_task(busy()))
+    bridge.active = False
+    timer = threading.Timer(delay, voice.hang_up)
+    timer.start()
+    thread.join(5)
+    timer.join()   # a late hang-up must not reach the next test's call
+    assert not thread.is_alive()
+    # A call that had already ended on the closed audio before the hang-up came reports that; Kotlin knows it hung up.
+    assert result["out"] in ({"ok": True, "reason": "hung_up"}, {"ok": False, "error": voice.MIC_STOPPED})
+    assert gate.end_calls == 1 and gate.media_closed == 1
+
+
+def test_a_second_hang_up_changes_nothing(scripted):
+    gate = scripted("cleanup")
+    bridge = WatchedBridge(gate)
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(out=run_video(bridge)), daemon=True)
+    thread.start()
+    assert gate.capture_reads.wait(3)
+    assert voice.hang_up()
+    assert gate.reached.wait(3)       # waiting for Muse to acknowledge the end-call
+    assert voice.hang_up()
+    assert voice.hang_up()
+    assert thread.is_alive()          # the clean-up is waited for
+    loop_release(gate)
+    thread.join(5)
+    assert result["out"] == {"ok": True, "reason": "hung_up"}
+    assert gate.end_calls == 1 and gate.media_closed == 1
+
+
+def test_waiting_for_the_clean_up_is_bounded(scripted, monkeypatch):
+    gate = scripted("cleanup")
+
+    def quick_cleanup(session, **kwargs):
+        gate.call = VideoCall(session, cleanup_timeout=0.3, **kwargs)
+        return gate.call
+
+    monkeypatch.setattr(voice, "VideoCall", quick_cleanup)
+    bridge = WatchedBridge(gate)
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(out=run_video(bridge)), daemon=True)
+    thread.start()
+    assert gate.capture_reads.wait(3)
+    assert voice.hang_up()
+    thread.join(5)                    # the end-call is never acknowledged
+    assert not thread.is_alive()
+    assert result["out"] == {"ok": True, "reason": "hung_up"}
+    assert gate.end_calls == 1
+
+
+def test_a_hang_up_swallowed_in_the_transport_wait_sends_no_join(world, scripted, monkeypatch):
+    gate = scripted("none")
+
+    class Swallowing(ScriptedSession):
+        async def wait_transport_ready(self, timeout):
+            async def inner():
+                await asyncio.sleep(0)
+                assert voice.hang_up()   # lands as the inner await finishes: wait_for returns, the cancel is gone
+
+            await asyncio.wait_for(inner(), 5)
+
+    monkeypatch.setattr(voice, "LinkSession", lambda **kwargs: Swallowing(world, **kwargs))
+    assert run_video(WatchedBridge(gate)) == {"ok": True, "reason": "hung_up"}
+    assert "/voice/calls/join" not in gate.paths and gate.end_calls == 0
+    assert not voice.active()
+
+
+# ---- an end-call that was not confirmed (D57) ---------------------------------------------------------------
+
+def test_a_video_call_whose_end_call_timed_out_says_it_failed(scripted, monkeypatch):
+    gate = scripted("cleanup")
+
+    def quick_cleanup(session, **kwargs):
+        gate.call = VideoCall(session, cleanup_timeout=0.3, **kwargs)
+        return gate.call
+
+    monkeypatch.setattr(voice, "VideoCall", quick_cleanup)
+    result = {}
+    bridge = WatchedBridge(gate)
+    thread = threading.Thread(target=lambda: result.update(out=run_video(bridge)), daemon=True)
+    thread.start()
+    assert gate.capture_reads.wait(3)
+    gate.lost.set()   # the media is lost, the end-call is never answered
+    thread.join(5)
+    assert result["out"] == {"ok": False, "error": "The call failed (TimeoutError)"}
+    assert isinstance(gate.call.cleanup_error, asyncio.TimeoutError)
+
+
+def test_a_voice_call_whose_end_call_timed_out_says_it_failed(world):
+    async def behaviour(call):
+        call.ready.set()
+        call.cleanup_error = TimeoutError()
+        raise TimeoutError
+
+    world.behaviour = behaviour
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": False, "error": "The call failed (TimeoutError)"}
+
+
+def test_a_voice_call_that_just_timed_out_still_says_nobody_picked_up(world):
+    async def behaviour(call):
+        raise TimeoutError
+
+    world.behaviour = behaviour
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": False, "error": voice.NO_PICKUP}
+
+
+# ---- one call slot ------------------------------------------------------------------------------------------
+
+def test_video_and_voice_share_one_call_slot(world, monkeypatch):
+    # video against voice
+    async def block(call):
+        call.ready.set()
+        world.entered.set()
+        await asyncio.Event().wait()
+
+    world.behaviour = block
+    results = {}
+    thread = threading.Thread(target=lambda: results.update(
+        voice=json.loads(voice.start(Bridge(), Listener(), "{}"))), daemon=True)
+    thread.start()
+    assert world.entered.wait(2)
+    assert run_video() == {"ok": False, "error": voice.IN_PROGRESS}
+    assert voice.hang_up()
+    thread.join(3)
+    assert results["voice"] == {"ok": True, "reason": "hung_up"}
+
+    # voice against video
+    entered = threading.Event()
+
+    class Blocking(FakeVideoCall):
+        async def run(self, source, output, *, realtime_input=False):
+            entered.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(voice, "VideoCall", lambda session, **kwargs: Blocking(world, session, **kwargs))
+    thread = threading.Thread(target=lambda: results.update(video=run_video()), daemon=True)
+    thread.start()
+    assert entered.wait(2)
+    assert json.loads(voice.start(Bridge(), Listener(), "{}")) == {"ok": False, "error": voice.IN_PROGRESS}
+    assert voice.hang_up()
+    thread.join(3)
+    assert results["video"] == {"ok": True, "reason": "hung_up"}
+
+    # video against a wake flow that listens (it holds the slot; a hang-up reaches only a wake call)
+    hang_ups = []
+    assert voice.claim(lambda: hang_ups.append(1) or True)
+    try:
+        assert run_video() == {"ok": False, "error": voice.IN_PROGRESS}
+        assert json.loads(voice.start(Bridge(), Listener(), "{}")) == {"ok": False, "error": voice.IN_PROGRESS}
+    finally:
+        voice.release()
+    assert hang_ups == []
+    assert not voice.active()
+
+
+# ---- the last count (D58) and the tasks ---------------------------------------------------------------------
+
+def test_the_last_video_count_goes_out_when_the_call_ends(world, monkeypatch):
+    monkeypatch.setattr(voice, "VIDEO_EVENT_S", 60)   # far longer than the call
+
+    class Short(FakeVideoCall):
+        async def run(self, source, output, *, realtime_input=False):
+            self.video_frames = 4
+            return "remote_end"
+
+    monkeypatch.setattr(voice, "VideoCall", lambda session, **kwargs: Short(world, session, **kwargs))
+    listener = Listener()
+    assert run_video(listener=listener)["ok"]
+    assert [e for e in listener.events if e["type"] == "video"] == [{"type": "video", "frames": 4}]
+
+
+def test_no_last_video_event_when_nothing_was_sent_or_nothing_changed(world, monkeypatch):
+    monkeypatch.setattr(voice, "VIDEO_EVENT_S", 0.01)
+
+    class Quiet(FakeVideoCall):
+        async def run(self, source, output, *, realtime_input=False):
+            return "remote_end"
+
+    monkeypatch.setattr(voice, "VideoCall", lambda session, **kwargs: Quiet(world, session, **kwargs))
+    listener = Listener()
+    assert run_video(listener=listener)["ok"]
+    assert [e for e in listener.events if e["type"] == "video"] == []
+
+
+@pytest.mark.parametrize("ending", ["done", "error", "hang_up"])
+def test_no_task_outlives_a_video_call_however_it_ends(world, monkeypatch, ending):
+    monkeypatch.setattr(voice, "VIDEO_EVENT_S", 0.01)
+
+    class Ending(FakeVideoCall):
+        async def run(self, source, output, *, realtime_input=False):
+            self.video_frames = 2
+            await asyncio.sleep(0.05)    # the reporter has run
+            if ending == "error":
+                raise RuntimeError("boom")
+            if ending == "hang_up":
+                await asyncio.Event().wait()
+            return "remote_end"
+
+    monkeypatch.setattr(voice, "VideoCall", lambda session, **kwargs: Ending(world, session, **kwargs))
+    listener = Listener()
+
+    async def scenario():
+        before = asyncio.all_tasks()
+        task = asyncio.ensure_future(voice._invoke(
+            voice.AndroidAudio(Bridge()), True, listener, voice._options("{}"), video=voice.AndroidVideo(Video())))
+        if ending == "hang_up":
+            while not any(e["type"] == "video" for e in listener.events):
+                await asyncio.sleep(0.005)
+            task.cancel()
+        outcome = (await asyncio.gather(task, return_exceptions=True))[0]
+        return outcome, asyncio.all_tasks() - before - {asyncio.current_task()}
+
+    outcome, left = asyncio.run(scenario())
+    assert left == set()
+    if ending == "done":
+        assert outcome == "remote_end"
+    elif ending == "error":
+        assert isinstance(outcome, RuntimeError)
+    else:
+        assert isinstance(outcome, asyncio.CancelledError)
+    assert any(e["type"] == "video" for e in listener.events)
+
+
+def test_voice_and_wake_do_not_load_the_video_call(monkeypatch):
+    import subprocess
+    code = ("import sys; sys.path[:0] = ['vendor/muse-gadget-sdk/linux/src', 'app/src/main/python'];"
+            "from androidtv import voice, wake; print('musegadget.video_call' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "False"
+
+
+def test_a_video_call_whose_upstream_module_does_not_load_is_refused(world, monkeypatch):
+    def broken():
+        raise ImportError("no rtc")
+
+    monkeypatch.setattr(voice, "VideoCall", None)
+    monkeypatch.setattr(voice, "_load_video_call", broken)
+    assert run_video() == {"ok": False, "error": UNAVAILABLE}
+    assert not voice.active()

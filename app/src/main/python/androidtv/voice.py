@@ -23,7 +23,6 @@ from musegadget import __version__, config, identity, server_hosts
 from musegadget.link_client import DeviceDescription, LinkSession
 from musegadget.muse_api import FETCH_TIMEOUT_S, api_root, fetch_vms_with_status, vm_session_id
 from musegadget.service import select_vm
-from musegadget.video_call import VideoCall
 from musegadget.voice_audio import WavAudio
 from musegadget.voice_call import (FRAME_BYTES, TRANSPORT_READY_TIMEOUT_S, PlaybackFlushed, ResponseStarted,
                                    TranscriptDelta, TranscriptDone, VoiceCall, Working, positive_seconds)
@@ -32,6 +31,8 @@ from musegadget.wakeword_input import WakeWordBacklogError
 from androidtv import service
 
 log = logging.getLogger(__name__)
+
+VideoCall = None   # upstream's video call, loaded by the first video call (voice and wake calls never need it)
 
 APP_ID = "hatch-web"          # upstream voice-call's default connection identity
 DEVICE_NAME = "Muse voice"    # as upstream voice-call describes its connection
@@ -66,6 +67,14 @@ class _NotConnected(Exception):
 
 class _NoVm(Exception):
     pass
+
+
+class _EndNotConfirmed(Exception):
+    """The call's end-call was not confirmed: Muse may still hold it open (D57). Carries the cleanup failure."""
+
+    def __init__(self, cause: BaseException) -> None:
+        super().__init__(type(cause).__name__)
+        self.cause = cause
 
 
 class AndroidAudio:
@@ -164,12 +173,14 @@ class _ReadyOnRead:
 
     def __init__(self, source, on_read) -> None:
         self._source, self._on_read = source, on_read
+        self.started = False
 
     @property
     def backlog_bytes(self) -> int:
         return self._source.backlog_bytes
 
     def __aiter__(self):
+        self.started = True
         self._on_read()
         return self._source.__aiter__()
 
@@ -177,6 +188,25 @@ class _ReadyOnRead:
 def video_available() -> bool:
     """Whether libopus loads on this device (video calls carry Opus audio)."""
     return bool(natives.opus_status()["ok"])
+
+
+def _load_video_call():
+    global VideoCall
+    if VideoCall is None:
+        from musegadget.video_call import VideoCall as upstream   # imports upstream's rtc; natives came first
+        VideoCall = upstream
+    return VideoCall
+
+
+def _video_ready() -> bool:
+    if not video_available():
+        return False
+    try:
+        _load_video_call()
+    except Exception as exc:
+        log.warning("video call unavailable (%s)", type(exc).__name__)
+        return False
+    return True
 
 
 def start_video(audio, video, listener, options_json: str) -> str:
@@ -260,7 +290,7 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
         options = _options(options_json)
     except (TypeError, ValueError):   # ValueError includes bad JSON
         return _failed(BAD_OPTIONS)
-    if video is not None and not video_available():
+    if video is not None and not _video_ready():
         return _failed(NO_VIDEO)   # before any request: a missing libopus admits no call
     with _lock:
         if _busy:
@@ -300,6 +330,8 @@ def error_text(exc: BaseException) -> str:
         return NOT_CONNECTED
     if isinstance(exc, _NoVm):
         return NO_VM
+    if isinstance(exc, _EndNotConfirmed):
+        return f"The call failed ({type(exc.cause).__name__})"
     if isinstance(exc, asyncio.TimeoutError):
         return NO_PICKUP
     # Exception text from network and device libraries may carry credentials or call content.
@@ -384,7 +416,7 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
     )
     stop = asyncio.Event()
     connection = asyncio.create_task(session.run(stop))
-    ready = None
+    ready = report = None
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
         if video is None:
@@ -393,7 +425,7 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
                              idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
                              on_event=lambda event: _forward(listener, event), **(call_extra or {}))
         else:
-            call = VideoCall(session, device_id=node_id, video_output=video,
+            call = _load_video_call()(session, device_id=node_id, video_output=video,
                              half_duplex=not options["full_duplex"],
                              idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"])
         if on_call is not None:
@@ -406,10 +438,13 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
             ready = asyncio.create_task(_announce_ready(call, listener))
         else:
             # Upstream starts reading its source only once the call is set up: that is "ready".
-            ready = asyncio.create_task(_report_video(call, listener))
+            report = _VideoReport(call, listener)
+            ready = asyncio.create_task(report.run())
             source = _ReadyOnRead(source, lambda: _emit(listener, {"type": "state", "state": "ready"}))
         try:
-            return await call.run(source, audio, realtime_input=realtime)
+            if video is None:
+                return await call.run(source, audio, realtime_input=realtime)
+            return await _run_video(call, source, audio, realtime)
         except WakeWordBacklogError:
             # As upstream's live wake loop: the call failed closed; listen again only if it really ended.
             if own_source:
@@ -419,32 +454,76 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
             if call.cleanup_error is not None:
                 raise
             return "capture_backlog"
+        except Exception as exc:
+            # D57: a call whose end could not be confirmed failed, whatever else went wrong with it.
+            unconfirmed = getattr(call, "cleanup_error", None)
+            if unconfirmed is not None and not isinstance(exc, _EndNotConfirmed):
+                raise _EndNotConfirmed(unconfirmed) from None
+            raise
     finally:
         if ready is not None:
             ready.cancel()
-            if video is not None:
-                await asyncio.gather(ready, return_exceptions=True)   # it ends with the call
-        stop.set()
         try:
-            await asyncio.wait_for(connection, 3)
+            stop.set()
+            try:
+                await asyncio.wait_for(connection, 3)
+            except asyncio.CancelledError:
+                connection.cancel()
+                await asyncio.gather(connection, return_exceptions=True)
+                raise
+            except Exception:
+                connection.cancel()
+                await asyncio.gather(connection, return_exceptions=True)
+        finally:
+            if ready is not None and video is not None:
+                await asyncio.gather(ready, return_exceptions=True)   # it ends with the call
+                report.flush()
+
+
+async def _run_video(call, source, audio, realtime: bool):
+    """Upstream's VideoCall.run in a task of its own, so that a hang-up cannot skip its clean-up.
+
+    VideoCall.run shields its end-call only once its own body has ended; a cancel that lands in the unshielded waits
+    before that skips it, and Muse keeps the call open. Kotlin closes the audio first and sends the hang-up a moment
+    later, so that is the usual order. Therefore: until the call reads its source (it is still setting up, and a cancel
+    ends that with the shielded clean-up), a hang-up cancels the task, once; after that the audio ends the call
+    (``AndroidAudio.frames`` raises) and this waits for the clean-up, which upstream bounds by its cleanup_timeout.
+    """
+    if _hang_up_requested():   # a hang-up that wait_for swallowed before the call: send no JOIN at all
+        raise asyncio.CancelledError
+    task = asyncio.ensure_future(call.run(source, audio, realtime_input=realtime))
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
         except asyncio.CancelledError:
-            connection.cancel()
-            await asyncio.gather(connection, return_exceptions=True)
-            raise
-        except Exception:
-            connection.cancel()
-            await asyncio.gather(connection, return_exceptions=True)
+            if not source.started and not cancelled:
+                task.cancel()
+            cancelled = True
+    if cancelled:
+        if not task.cancelled():
+            task.exception()   # observed: it is not reported, the hang-up is
+        raise asyncio.CancelledError
+    return task.result()
 
 
-async def _report_video(call, listener) -> None:
-    """Tell the screen how many access units Muse has sent: at most once per VIDEO_EVENT_S, when it changed."""
-    last = 0
-    while True:
-        await asyncio.sleep(VIDEO_EVENT_S)
-        frames = call.video_frames
-        if frames != last:
-            last = frames
-            _emit(listener, {"type": "video", "frames": frames})
+class _VideoReport:
+    """Tells the screen how many access units Muse has sent: at most once per VIDEO_EVENT_S, when it changed, and
+    once more when the call ends if it changed since (D58), so that a short call is not taken for "no video"."""
+
+    def __init__(self, call, listener) -> None:
+        self._call, self._listener, self._last = call, listener, 0
+
+    async def run(self) -> None:
+        while True:
+            await asyncio.sleep(VIDEO_EVENT_S)
+            self.flush()
+
+    def flush(self) -> None:
+        frames = self._call.video_frames
+        if frames != self._last:
+            self._last = frames
+            _emit(self._listener, {"type": "video", "frames": frames})
 
 
 async def _announce_ready(call, listener) -> None:
