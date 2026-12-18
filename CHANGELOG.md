@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0-beta.3 — unreleased
+## 0.5.0-beta.3 — 2026-12-19
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
 
