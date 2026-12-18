@@ -258,13 +258,13 @@ async def _wake_call(source, wake_input, listener, options, stop_event):
         await _until_stop(task, stop_event)
         with _lock:
             hung = _hung
-        return _outcome(task, state.get("call"), hung, stop_event, listener)
+        return _outcome(task, state.get("call"), hung, stop_event, listener, source._bridge)
     finally:
         with _lock:
             _in_call, _call_task = False, None
 
 
-def _outcome(task, call, hung: bool, stop_event, listener):
+def _outcome(task, call, hung: bool, stop_event, listener, bridge):
     if stop_event.is_set():
         voice._emit(listener, {"type": "call_ended", "reason": "stopped"})
         return STOPPED, False
@@ -287,7 +287,9 @@ def _outcome(task, call, hung: bool, stop_event, listener):
         if hung:   # Kotlin hangs up and then closes the audio at once
             return _call_ended(listener, "hung_up"), False
         _call_failed(listener, exc)
-        return _failure(exc), False
+        if bridge.isActive():   # only the call phase ended (the speaker lost its focus): capture goes on
+            return None, True
+        return _failure(exc), False   # the capture is gone
     _call_failed(listener, exc)
     return None, True
 

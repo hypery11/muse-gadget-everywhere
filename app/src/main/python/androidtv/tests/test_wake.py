@@ -581,6 +581,21 @@ def test_a_stopped_microphone_during_a_call_reports_and_ends_the_run(rig):
     assert rig.bridge.end_calls == 1
 
 
+def test_a_lost_speaker_fails_the_call_and_listens_again(rig):
+    async def behaviour(call):
+        call.ready.set()
+        raise voice.AudioStopped("audio device playback queue full")   # write() returned -1; capture is fine
+
+    rig.world.behaviour = behaviour
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    rig.wait_for(rig.saw("listening", 2))
+    assert {"type": "call_failed", "error": "Microphone stopped"} in rig.listener.events
+    assert rig.order[-3:] == ["endCall", "call_failed", "listening"]
+    assert rig.thread.is_alive()
+    assert rig.stop_and_join() == STOPPED
+
+
 def test_research_warning_is_not_logged(rig, monkeypatch):
     def noisy(model_path=None, sensitivity="default"):
         warnings.warn("Hey Muse is an experimental model", wakeword.ResearchWakeWordWarning, stacklevel=2)
