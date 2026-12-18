@@ -1,13 +1,60 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 plugins {
     id("com.android.application")
     id("com.chaquo.python")
 }
 
 val modernRuntime = providers.gradleProperty("modernRuntime").orNull == "true"
+// One set of ABIs per build flavour; the native libraries are built for exactly these.
+val packagedAbis = if (modernRuntime) listOf("arm64-v8a", "x86_64") else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+val nativeNdkVersion = "28.2.13676358"
+
+// libmuse_wakeword.so and libopus.so, built from pinned sources by scripts/build_native.py.
+abstract class BuildNativeLibs : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val script: RegularFileProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val wakewordSources: DirectoryProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val resampler: RegularFileProperty
+    @get:Input abstract val ndkPath: Property<String>
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Internal abstract val offline: Property<Boolean>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun build() {
+        execOperations.exec {
+            commandLine(
+                listOf(
+                    "python3", script.get().asFile.path,
+                    "--abis", abis.get().joinToString(","),
+                    "--out", outputDir.get().asFile.path,
+                    "--ndk", ndkPath.get(),
+                ) + if (offline.get()) listOf("--offline") else emptyList()
+            )
+        }
+    }
+}
+
+// The repository's NOTICE is the single copy; the app ships it as an asset for its licenses screen.
+abstract class CopyNotice : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val notice: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.get().dir("licenses").asFile
+        target.mkdirs()
+        notice.get().asFile.copyTo(target.resolve("NOTICE"), overwrite = true)
+    }
+}
 
 android {
     namespace = "ai.muse.gadgeteverywhere"
     compileSdk = 35
+    // Pinned: the same NDK builds the wake word and Opus libraries (scripts/build_native.py).
+    ndkVersion = nativeNdkVersion
 
     defaultConfig {
         applicationId = "ai.muse.gadgeteverywhere"
@@ -25,7 +72,7 @@ android {
             // covers all four: ARM phones/TV (arm64 + 32-bit userspace
             // like Sabrina), Intel Chromebooks and emulators (x86_64),
             // and legacy 32-bit emulators (x86).
-            abiFilters += if (modernRuntime) listOf("arm64-v8a", "x86_64") else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            abiFilters += packagedAbis
         }
     }
     // Device tests reuse upstream's pairing vectors instead of copying them.
@@ -40,6 +87,11 @@ android {
             keyAlias = providers.environmentVariable("MUSE_RELEASE_KEY_ALIAS").get()
             keyPassword = providers.environmentVariable("MUSE_RELEASE_KEY_PASSWORD").get()
         }
+    }
+    packaging {
+        // Upstream loads libmuse_wakeword.so only from a real file in nativeLibraryDir, so the
+        // libraries are extracted at install time. This applies to every native library in the app.
+        jniLibs.useLegacyPackaging = true
     }
     splits {
         abi {
@@ -64,6 +116,27 @@ android {
         // images exist, but their behavior changes have not been validated here.
         // New issues still fail the build; only baselined ones are silent.
         baseline = file("lint-baseline.xml")
+    }
+}
+
+val buildNativeLibs = tasks.register<BuildNativeLibs>("buildNativeLibs") {
+    script.set(rootProject.file("scripts/build_native.py"))
+    wakewordSources.set(rootProject.file("vendor/muse-gadget-sdk/esp32/components/muse_wakeword"))
+    resampler.set(rootProject.file("vendor/muse-gadget-sdk/linux/wakeword/ww_resample.c"))
+    ndkPath.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
+    abis.set(packagedAbis)
+    offline.set(gradle.startParameter.isOffline)
+    outputDir.set(layout.buildDirectory.dir("native/${if (modernRuntime) "modern" else "universal"}/jniLibs"))
+}
+val copyNotice = tasks.register<CopyNotice>("copyNoticeAsset") {
+    notice.set(rootProject.file("NOTICE"))
+    outputDir.set(layout.buildDirectory.dir("generated/notice"))
+}
+androidComponents {
+    onVariants { variant ->
+        // Generated source directories carry the task dependency into merge*JniLibFolders and merge*Assets.
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildNativeLibs, BuildNativeLibs::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(copyNotice, CopyNotice::outputDir)
     }
 }
 

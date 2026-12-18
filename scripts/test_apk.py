@@ -80,5 +80,41 @@ class TrustStoreTest(unittest.TestCase):
         self.assertEqual(self.check({}).returncode, 1)
 
 
+class RequiredLibrariesTest(unittest.TestCase):
+    REQUIRED = 'libmuse_wakeword.so,libopus.so'
+
+    def check(self, files, require=REQUIRED):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = pathlib.Path(directory, 'app.apk')
+            apk.write_bytes(archive({'assets/chaquopy/cacert.pem': OTHER_ROOT, **files}))
+            return subprocess.run(
+                [sys.executable, pathlib.Path(__file__).with_name('check_apk.py'), apk, '--require-libs', require],
+                capture_output=True, text=True)
+
+    def both(self, abi):
+        return {'lib/%s/libmuse_wakeword.so' % abi: elf64(), 'lib/%s/libopus.so' % abi: elf64()}
+
+    def test_every_abi_with_both_libraries_is_accepted(self):
+        result = self.check({**self.both('arm64-v8a'), **self.both('x86_64')})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_abi_without_one_of_them_is_rejected_by_name(self):
+        files = {**self.both('arm64-v8a'), 'lib/x86_64/libopus.so': elf64()}
+        result = self.check(files)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('lib/x86_64/libmuse_wakeword.so', result.stdout)
+
+    def test_a_package_without_native_libraries_is_rejected(self):
+        self.assertEqual(self.check({}).returncode, 1)
+
+    def test_libraries_are_not_required_unless_asked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = pathlib.Path(directory, 'app.apk')
+            apk.write_bytes(archive({'assets/chaquopy/cacert.pem': OTHER_ROOT, 'lib/arm64-v8a/libfixture.so': elf64()}))
+            result = subprocess.run([sys.executable, pathlib.Path(__file__).with_name('check_apk.py'), apk],
+                                    capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

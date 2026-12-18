@@ -20,7 +20,7 @@ The interesting engineering boundary is small: **Kotlin owns Android hardware an
 ```sh
 git clone --recurse-submodules https://github.com/hypery11/muse-gadget-everywhere.git
 cd muse-gadget-everywhere
-./gradlew :app:assembleDebug   # JDK 17, Android SDK 35, Python 3.11
+./gradlew :app:assembleDebug   # JDK 17, Android SDK 35, NDK 28.2.13676358, CMake, Python 3.11
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 

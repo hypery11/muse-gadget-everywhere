@@ -105,6 +105,11 @@ class SettingsActivity : Activity() {
         toggles.getValue("automation_api").setOnCheckedChangeListener { _, on ->
             if (on && automationKey.isEmpty()) newKey()
         }
+        content.addView(Ui.secondaryButton(this, getString(R.string.licenses_row)).apply {
+            tag = "open_licenses"
+            // A separate screen on top: this form, with anything typed and not yet saved, stays as it is underneath.
+            setOnClickListener { startActivity(android.content.Intent(this@SettingsActivity, LicensesActivity::class.java)) }
+        })
         content.addView(Ui.primaryButton(this, getString(R.string.save_settings)).apply {
             setOnClickListener {
                 val save = {

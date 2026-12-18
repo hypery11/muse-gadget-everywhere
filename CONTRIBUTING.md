@@ -17,7 +17,7 @@ For a large feature, open a discussion before investing in implementation. Small
 ## Set up development
 
 1. Fork and clone with `git clone --recurse-submodules YOUR_FORK_URL`.
-2. Follow [BUILD.md](docs/BUILD.md) for JDK 17, Android SDK and Python.
+2. Follow [BUILD.md](docs/BUILD.md) for JDK 17, Android SDK (with the NDK and CMake) and Python.
 3. Create a branch and keep the change focused.
 4. Run the relevant checks; include results and any gaps in the PR.
 

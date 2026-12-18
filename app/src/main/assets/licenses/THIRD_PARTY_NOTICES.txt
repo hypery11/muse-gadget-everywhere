@@ -1,0 +1,1517 @@
+Third-party notices for the native libraries
+
+Muse Gadget Everywhere ships two native libraries per ABI, built from pinned
+sources by scripts/build_native.py: libmuse_wakeword.so (the Hey Muse wake
+word runner) and libopus.so (the Opus audio codec). Every archive below is
+checked against the SHA-256 shown before it is unpacked. The licence texts in
+this file are copied unchanged from those archives, or from Android NDK
+r28c (28.2.13676358) where noted. The project's own notice is in NOTICE.
+
+Summary
+-------
+
+ExecuTorch runtime 1.6.0-dev.20261112
+    archive: pytorch__executorch-v1.6.0-dev.20261112.zip
+    SHA-256: 7885747a7a47fe81b72f52b52884c122439a3304b117d0774dc05af3e03ba312
+    licence: BSD (ExecuTorch LICENSE)
+
+
+esp-nn 1.5.0
+    archive: espressif__esp-nn-v1.5.0.zip
+    SHA-256: 50bdc2b89b54c1fae5d308a5961bb7a261453bbcc4e384ff1c696dea7514e1ce
+    licence: Apache-2.0
+
+
+esp-micro-speech-features 1.2.3
+    archive: esphome__esp-micro-speech-features-v1.2.3.zip
+    SHA-256: 052a8f32e7a82f49593bfdc067638a8cee6542443726d1a7e5b01b3bd9d67eac
+    licence: Apache-2.0
+
+
+Opus 1.5.2
+    archive: opus-1.5.2.tar.gz
+    SHA-256: 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+    licence: BSD-3-Clause (Xiph.Org, Skype, Broadcom and others; see COPYING)
+
+
+What those archives bring along, as compiled into libmuse_wakeword.so:
+  FlatBuffers 24.3.25 headers (Google; Apache-2.0), in the ExecuTorch archive.
+  PyTorch c10 and torch/headeronly headers (Copyright (c) Meta Platforms, Inc.
+    and affiliates; BSD-3-Clause, the same terms as the ExecuTorch licence
+    below, per the sbom files in the ExecuTorch archive).
+  A nextafter implementation inspired by musl (Copyright 2005-2020 Rich
+    Felker, et al.; MIT), inside torch/headeronly/util/BFloat16-math.h.
+  LLVM's ArrayRef.h (University of Illinois/NCSA, under the LLVM licence).
+  The TensorFlow Lite Micro microfrontend (Apache-2.0), reworked in
+    esp-micro-speech-features, and KissFFT (BSD-3-Clause) inside it.
+  The Hey Muse runner (ww_*.c, ww_runner_espnn.cpp, host/et_pal.cpp) and the
+    hey_muse model from muse-gadget-sdk (Apache-2.0; see NOTICE).
+  LLVM libc++, libc++abi and libunwind from the NDK, linked statically
+    (-static-libstdc++) into libmuse_wakeword.so.
+
+Licence texts follow.
+
+
+==============================================================================
+ExecuTorch (pytorch/executorch 1.6.0-dev.20261112): BSD licence
+(text copied unchanged from pytorch__executorch-v1.6.0-dev.20261112.zip: LICENSE)
+==============================================================================
+
+BSD License
+
+For "ExecuTorch" software
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Copyright 2023 Arm Limited and/or its affiliates.
+Copyright (c) Qualcomm Innovation Center, Inc.
+Copyright (c) 2023 Apple Inc.
+Copyright (c) 2024 MediaTek Inc.
+Copyright 2023 NXP
+Copyright (c) 2025 Samsung Electronics Co. LTD
+Copyright (c) Intel Corporation
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Meta nor the names of its contributors may be used to
+   endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+FlatBuffers (Google): Apache License 2.0
+(text copied unchanged from pytorch__executorch-v1.6.0-dev.20261112.zip: THIRD_PARTY_LICENSES/flatbuffers-LICENSE.txt)
+==============================================================================
+
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+==============================================================================
+LLVM (ArrayRef.h and the LLVM libraries): Apache License 2.0 with LLVM Exceptions, and the legacy University of Illinois/NCSA licence
+(text copied unchanged from pytorch__executorch-v1.6.0-dev.20261112.zip: THIRD_PARTY_LICENSES/llvm-LICENSE.TXT)
+==============================================================================
+
+==============================================================================
+The LLVM Project is under the Apache License v2.0 with LLVM Exceptions:
+==============================================================================
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+    1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+    2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+    3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+    4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+    5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+    6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+    7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+    8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+    9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+    END OF TERMS AND CONDITIONS
+
+    APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+    Copyright [yyyy] [name of copyright owner]
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+
+==============================================================================
+Software from third parties included in the LLVM Project:
+==============================================================================
+The LLVM Project contains third party software which is under different license
+terms. All such code will be identified clearly using at least one of two
+mechanisms:
+1) It will be in a separate directory tree with its own `LICENSE.txt` or
+   `LICENSE` file at the top containing the specific license and restrictions
+   which apply to that software, or
+2) It will contain specific license and restriction terms at the top of every
+   file.
+
+==============================================================================
+Legacy LLVM License (https://llvm.org/docs/DeveloperPolicy.html#legacy):
+==============================================================================
+University of Illinois/NCSA
+Open Source License
+
+Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign.
+All rights reserved.
+
+Developed by:
+
+    LLVM Team
+
+    University of Illinois at Urbana-Champaign
+
+    http://llvm.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal with
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimers.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimers in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the names of the LLVM Team, University of Illinois at
+      Urbana-Champaign, nor the names of its contributors may be used to
+      endorse or promote products derived from this Software without specific
+      prior written permission.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
+
+==============================================================================
+musl (nextafter): MIT licence
+(text copied unchanged from pytorch__executorch-v1.6.0-dev.20261112.zip: include/torch/headeronly/util/BFloat16-math.h)
+==============================================================================
+
+Copyright © 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+esp-nn 1.5.0: Apache License 2.0
+(text copied unchanged from espressif__esp-nn-v1.5.0.zip: LICENSE)
+==============================================================================
+
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+==============================================================================
+esp-micro-speech-features 1.2.3: Apache License 2.0 (derived from the TensorFlow microfrontend, Copyright 2018 The TensorFlow Authors; modifications Copyright 2024 Kevin Ahrendt)
+(text copied unchanged from esphome__esp-micro-speech-features-v1.2.3.zip: LICENSE)
+==============================================================================
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+==============================================================================
+KissFFT (inside esp-micro-speech-features): BSD-3-Clause
+(text copied unchanged from esphome__esp-micro-speech-features-v1.2.3.zip: src/_kiss_fft_guts.h)
+==============================================================================
+
+Copyright (c) 2003-2010, Mark Borgerding
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+disclaimer.
+    * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+following disclaimer in the documentation and/or other materials provided with the distribution.
+    * Neither the author nor the names of any contributors may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+Opus 1.5.2: BSD-3-Clause
+(text copied unchanged from opus-1.5.2.tar.gz: opus-1.5.2/COPYING)
+==============================================================================
+
+Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
+                    Jean-Marc Valin, Timothy B. Terriberry,
+                    CSIRO, Gregory Maxwell, Mark Borgerding,
+                    Erik de Castro Lopo, Mozilla, Amazon
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+- Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+- Neither the name of Internet Society, IETF or IETF Trust, nor the
+names of specific contributors, may be used to endorse or promote
+products derived from this software without specific prior written
+permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Opus is subject to the royalty-free patent licenses which are
+specified at:
+
+Xiph.Org Foundation:
+https://datatracker.ietf.org/ipr/1524/
+
+Microsoft Corporation:
+https://datatracker.ietf.org/ipr/1914/
+
+Broadcom Corporation:
+https://datatracker.ietf.org/ipr/1526/
+
+==============================================================================
+LLVM libc++, libc++abi and libunwind (linked statically): Apache License 2.0 with LLVM Exceptions (the text under LLVM above), plus the legacy dual licence below for libc++ and libc++abi
+(text copied unchanged from Android NDK r28c (28.2.13676358): toolchains/llvm/prebuilt/<host>/NOTICE, libc++ entry (the libc++abi entry has the same text and names libc++abi; libunwind has no entry of its own and is under the LLVM licence above))
+==============================================================================
+
+The libc++ library is dual licensed under both the University of Illinois
+"BSD-Like" license and the MIT license.  As a user of this code you may choose
+to use it under either license.  As a contributor, you agree to allow your code
+to be used under both.
+
+Full text of the relevant licenses is included below.
+
+==============================================================================
+
+University of Illinois/NCSA
+Open Source License
+
+Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT
+
+All rights reserved.
+
+Developed by:
+
+    LLVM Team
+
+    University of Illinois at Urbana-Champaign
+
+    http://llvm.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal with
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimers.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimers in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the names of the LLVM Team, University of Illinois at
+      Urbana-Champaign, nor the names of its contributors may be used to
+      endorse or promote products derived from this Software without specific
+      prior written permission.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
+
+==============================================================================
+
+Copyright (c) 2009-2014 by the contributors listed in CREDITS.TXT
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==============================================================================
+Hey Muse model (hey_muse.pte): training data attribution
+(text copied unchanged from muse-gadget-sdk: esp32/components/muse_wakeword/models/ATTRIBUTION.md)
+==============================================================================
+
+<!--
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+# Hey Muse model: training data attribution
+
+`hey_muse.pte` was trained only on public-domain, CC0 and CC BY material.
+It contains no recordings: these datasets were used to train it.
+
+> Trained on synthetic speech generated with Piper (GPL-3.0-or-later; used
+> only as a tool, nothing of it ships) using
+> [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (MIT)
+> at revision `6b9cfaacb4fb2e02a9621227e3c1a48bec9710c3`, including new
+> voices made by blending speakers of `en_US-libritts-high`. Voice training
+> data: [LibriTTS](https://www.openslr.org/60/) (CC BY 4.0);
+> [Hi-Fi Multi-Speaker English TTS](https://www.openslr.org/109/) (CC BY 4.0);
+> the CSTR Alba corpus (University of Edinburgh, CC BY 4.0);
+> [LibriVox](https://librivox.org) recordings and
+> [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) (public domain);
+> OHF-Voice voice datasets (CC0). Accent variants were phonemized with
+> espeak-ng (GPL-3.0; tool only).
+>
+> Non-wake speech, backgrounds and reverberation:
+> [LibriSpeech](https://www.openslr.org/12/) (CC BY 4.0);
+> [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0);
+> [VoxPopuli](https://github.com/facebookresearch/voxpopuli) (CC0; source:
+> European Parliament); [Multilingual LibriSpeech](https://www.openslr.org/94/)
+> (CC BY 4.0); [The People's Speech](https://mlcommons.org/datasets/peoples-speech/)
+> (MLCommons, CC-BY subset only);
+> [BUT Speech@FIT Reverb Database](https://speech.fit.vutbr.cz/software/but-speech-fit-reverb-database)
+> (Szöke et al., IEEE JSTSP 2019, CC BY 4.0); [MUSAN](https://www.openslr.org/17/)
+> (Snyder, Chen and Povey, 2015; only its public-domain and CC BY files, credited
+> below); synthetic room impulse responses made with pyroomacoustics (MIT).
+
+Piper voices used: `en_US-libritts-high`, `en_US-hifi_tts_92-medium`,
+`en_GB-cori-high`, `en_GB-cori-medium`, `en_GB-alba-medium`,
+`en_US-kathleen-medium`, `en_US-kristin-medium`, `en_US-john-medium`,
+`en_US-ljspeech-medium`, `en_US-ljspeech-high`, `en_US-joe-medium` and
+`en_US-mike-medium`. None of them is derived from the lessac voice.
+
+## MUSAN files under CC BY
+
+Credits as MUSAN's per-directory `LICENSE` files give them. Public-domain
+MUSAN files were used too and need no credit.
+
+### music/rfm: Kevin MacLeod ([incompetech.com](https://incompetech.com)), CC BY 3.0
+
+| File | Work |
+|---|---|
+| music-rfm-0000 | "8bit Dungeon Boss" (by Kevin MacLeod) |
+| music-rfm-0001 | "Airport Lounge" (by Kevin MacLeod) |
+| music-rfm-0003 | "Ambler" (by Kevin MacLeod) |
+| music-rfm-0004 | "As I Figure" (by Kevin MacLeod) |
+| music-rfm-0005 | "Babylon" (by Kevin MacLeod) |
+| music-rfm-0006 | "Backed Vibes" (by Kevin MacLeod) |
+| music-rfm-0008 | "Bass Vibes" (by Kevin MacLeod) |
+| music-rfm-0009 | "Bass Walker" (by Kevin MacLeod) |
+| music-rfm-0010 | "Beach Bum" (by Kevin MacLeod) |
+| music-rfm-0011 | "Bet You Can ver 2" (by Kevin MacLeod) |
+| music-rfm-0013 | "Blipotron" (by Kevin MacLeod) |
+| music-rfm-0014 | "Blue Scorpion" (by Kevin MacLeod) |
+| music-rfm-0015 | "Breakdown" (by Kevin MacLeod) |
+| music-rfm-0016 | "Broken Reality" (by Kevin MacLeod) |
+| music-rfm-0018 | "Chipper Doodle" (by Kevin MacLeod) |
+| music-rfm-0019 | "Cipher2" (by Kevin MacLeod) |
+| music-rfm-0020 | "Club Diver" (by Kevin MacLeod) |
+| music-rfm-0021 | "Cold Funk" (by Kevin MacLeod) |
+| music-rfm-0023 | "Cool Hard Facts" (by Kevin MacLeod) |
+| music-rfm-0024 | "Cool Vibes" (by Kevin MacLeod) |
+| music-rfm-0025 | "Corncob" (by Kevin MacLeod) |
+| music-rfm-0026 | "Covert Affair" (by Kevin MacLeod) |
+| music-rfm-0028 | "Cut and Run" (by Kevin MacLeod) |
+| music-rfm-0029 | "Cut Trance" (by Kevin MacLeod) |
+| music-rfm-0030 | "Dance Monster" (by Kevin MacLeod) |
+| music-rfm-0031 | "Dances and Dames" (by Kevin MacLeod) |
+| music-rfm-0033 | "Dead Drop" (by Kevin MacLeod) |
+| music-rfm-0034 | "Deliberate Thought" (by Kevin MacLeod) |
+| music-rfm-0035 | "Dirt Rhodes" (by Kevin MacLeod) |
+| music-rfm-0036 | "Dispersion Relation" (by Kevin MacLeod) |
+| music-rfm-0038 | "EDM Detection Mode" (by Kevin MacLeod) |
+| music-rfm-0039 | "Eighties Action" (by Kevin MacLeod) |
+| music-rfm-0040 | "Electrodoodle" (by Kevin MacLeod) |
+| music-rfm-0041 | "Electro Sketch" (by Kevin MacLeod) |
+| music-rfm-0043 | "Exhilarate" (by Kevin MacLeod) |
+| music-rfm-0044 | "Exit the Premises" (by Kevin MacLeod) |
+| music-rfm-0045 | "Faster Does It" (by Kevin MacLeod) |
+| music-rfm-0046 | "Feelin Good" (by Kevin MacLeod) |
+| music-rfm-0048 | "Gearhead" (by Kevin MacLeod) |
+| music-rfm-0049 | "George Street Shuffle" (by Kevin MacLeod) |
+| music-rfm-0050 | "Go Cart" (by Kevin MacLeod) |
+| music-rfm-0051 | "Groove Grove" (by Kevin MacLeod) |
+| music-rfm-0053 | "Happy Bee" (by Kevin MacLeod) |
+| music-rfm-0054 | "Hep Cats" (by Kevin MacLeod) |
+| music-rfm-0055 | "Highlight Reel" (by Kevin MacLeod) |
+| music-rfm-0056 | "Hot Swing" (by Kevin MacLeod) |
+| music-rfm-0058 | "Hustle" (by Kevin MacLeod) |
+| music-rfm-0059 | "Hypnothis" (by Kevin MacLeod) |
+| music-rfm-0060 | "Ice Flow" (by Kevin MacLeod) |
+| music-rfm-0061 | "I Feel You" (by Kevin MacLeod) |
+| music-rfm-0063 | "Iron Bacon" (by Kevin MacLeod) |
+| music-rfm-0064 | "Itty Bitty 8 Bit" (by Kevin MacLeod) |
+| music-rfm-0065 | "Jaunty Gumption" (by Kevin MacLeod) |
+| music-rfm-0066 | "Kick Shock" (by Kevin MacLeod) |
+| music-rfm-0068 | "Klockworx" (by Kevin MacLeod) |
+| music-rfm-0069 | "Kool Kats" (by Kevin MacLeod) |
+| music-rfm-0070 | "Last Kiss Goodnight" (by Kevin MacLeod) |
+| music-rfm-0071 | "Latin Industries" (by Kevin MacLeod) |
+| music-rfm-0073 | "Lightless Dawn" (by Kevin MacLeod) |
+| music-rfm-0074 | "Local Forecast" (by Kevin MacLeod) |
+| music-rfm-0075 | "Long Stroll" (by Kevin MacLeod) |
+| music-rfm-0076 | "Long Time Coming" (by Kevin MacLeod) |
+| music-rfm-0078 | "Matt's Blues" (by Kevin MacLeod) |
+| music-rfm-0079 | "Mellowtron" (by Kevin MacLeod) |
+| music-rfm-0080 | "Mining by Moonlight" (by Kevin MacLeod) |
+| music-rfm-0081 | "Misuse" (by Kevin MacLeod) |
+| music-rfm-0083 | "Motivator" (by Kevin MacLeod) |
+| music-rfm-0084 | "Move Forward" (by Kevin MacLeod) |
+| music-rfm-0085 | "MTA" (by Kevin MacLeod) |
+| music-rfm-0086 | "Neolith" (by Kevin MacLeod) |
+| music-rfm-0088 | "New Friendly" (by Kevin MacLeod) |
+| music-rfm-0089 | "Nile's Blues" (by Kevin MacLeod) |
+| music-rfm-0090 | "No Good Layabout" (by Kevin MacLeod) |
+| music-rfm-0091 | "One Sly Move" (by Kevin MacLeod) |
+| music-rfm-0093 | "Opportunity Walks" (by Kevin MacLeod) |
+| music-rfm-0094 | "Ouroboros" (by Kevin MacLeod) |
+| music-rfm-0095 | "Pamgaea" (by Kevin MacLeod) |
+| music-rfm-0096 | "Phat Sketch" (by Kevin MacLeod) |
+| music-rfm-0098 | "Pinball Spring" (by Kevin MacLeod) |
+| music-rfm-0099 | "Porch Blues" (by Kevin MacLeod) |
+| music-rfm-0100 | "Presenterator" (by Kevin MacLeod) |
+| music-rfm-0101 | "Pump Sting" (by Kevin MacLeod) |
+| music-rfm-0103 | "Raw" (by Kevin MacLeod) |
+| music-rfm-0104 | "Ready Aim Fire" (by Kevin MacLeod) |
+| music-rfm-0105 | "Reformat" (by Kevin MacLeod) |
+| music-rfm-0106 | "RetroFuture Clean" (by Kevin MacLeod) |
+| music-rfm-0108 | "Riptide" (by Kevin MacLeod) |
+| music-rfm-0109 | "Rocket" (by Kevin MacLeod) |
+| music-rfm-0110 | "Rock on Chicago" (by Kevin MacLeod) |
+| music-rfm-0111 | "Rock Over London" (by Kevin MacLeod) |
+| music-rfm-0113 | "Sax Rock and Roll" (by Kevin MacLeod) |
+| music-rfm-0114 | "Secrets of the Schoolyard" (by Kevin MacLeod) |
+| music-rfm-0115 | "Severe Tire Damage" (by Kevin MacLeod) |
+| music-rfm-0116 | "Shiny Tech2" (by Kevin MacLeod) |
+| music-rfm-0118 | "Sidewalk Shade" (by Kevin MacLeod) |
+| music-rfm-0119 | "Silly Fun" (by Kevin MacLeod) |
+| music-rfm-0120 | "Slow Burn" (by Kevin MacLeod) |
+| music-rfm-0121 | "Sock Hop" (by Kevin MacLeod) |
+| music-rfm-0123 | "Spacial Harvest" (by Kevin MacLeod) |
+| music-rfm-0124 | "Summon the Rawk" (by Kevin MacLeod) |
+| music-rfm-0125 | "Sunflower Dance Party" (by Kevin MacLeod) |
+| music-rfm-0126 | "Super Friendly" (by Kevin MacLeod) |
+| music-rfm-0128 | "Sweeter Vermouth" (by Kevin MacLeod) |
+| music-rfm-0129 | "Take the Lead" (by Kevin MacLeod) |
+| music-rfm-0130 | "Tech Talk" (by Kevin MacLeod) |
+| music-rfm-0131 | "Theme for Harold var 3" (by Kevin MacLeod) |
+| music-rfm-0133 | "Thinking Out Loud" (by Kevin MacLeod) |
+| music-rfm-0134 | "Tranquility" (by Kevin MacLeod) |
+| music-rfm-0135 | "Trips It" (by Kevin MacLeod) |
+| music-rfm-0136 | "Twisted" (by Kevin MacLeod) |
+| music-rfm-0138 | "Unwritten Return" (by Kevin MacLeod) |
+| music-rfm-0139 | "Vegas Glitz" (by Kevin MacLeod) |
+| music-rfm-0140 | "Vibe Ace" (by Kevin MacLeod) |
+| music-rfm-0141 | "Video Dungeon Crawl" (by Kevin MacLeod) |
+| music-rfm-0143 | "Welcome to the Show" (by Kevin MacLeod) |
+| music-rfm-0144 | "Whiskey on the Mississippi" (by Kevin MacLeod) |
+| music-rfm-0145 | "Winter Reflections" (by Kevin MacLeod) |
+| music-rfm-0146 | "Zap Beat" (by Kevin MacLeod) |
+
+### music/jamendo, CC BY 3.0
+
+| File | Work |
+|---|---|
+| music-jamendo-0042 | "infradrums". by Bod; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a85814/male-magnetics |
+| music-jamendo-0043 | "komodovegan". by Bod; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a85814/male-magnetics |
+| music-jamendo-0045 | "morphium drill". by Bod; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a85814/male-magnetics |
+| music-jamendo-0046 | "optical spasm". by Bod; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a85814/male-magnetics |
+| music-jamendo-0101 | "DIRECTO AL SOL". album by José Carrillo; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a137608/directo-al-sol |
+| music-jamendo-0102 | "EL HOMBRE FELIZ". album by José Carrillo; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a137608/directo-al-sol |
+| music-jamendo-0103 | "EN SILENCO". album by José Carrillo; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a137608/directo-al-sol |
+| music-jamendo-0105 | "MACANUDO". album by José Carrillo; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a137608/directo-al-sol |
+| music-jamendo-0106 | "COMO UN ARBOL VIEJO". album by José Carrillo; Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a137608/directo-al-sol |
+| music-jamendo-0136 | "Deeper For You". Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a144705/what-is-love |
+| music-jamendo-0137 | "Lets Start Again". Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a144705/what-is-love |
+| music-jamendo-0138 | "Madly, Deeply". Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a144705/what-is-love |
+| music-jamendo-0140 | "Open". Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a144705/what-is-love |
+| music-jamendo-0141 | "What Is Love". Attribution 3.0 Unported (CC BY 3.0); https://www.jamendo.com/en/list/a144705/what-is-love |
+
+### noise/sound-bible, CC BY 3.0
+
+| File | Work |
+|---|---|
+| noise-sound-bible-0001 | Title: Answering Machine Beep; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/5-Answering-Machine-Beep.html |
+| noise-sound-bible-0003 | Title: Audience Applause; License: Attribution 3.0; Recorded by Matthiew11; License: Attribution 3.0; http://soundbible.com/2087-Audience-Applause.html |
+| noise-sound-bible-0005 | Title: Background Noise; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/531-Background-Noise.html |
+| noise-sound-bible-0008 | Title: Busy Signal; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1072-Busy-Signal.html |
+| noise-sound-bible-0009 | Title: Buzz Fade Out; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1198-Buzz-Fade-Out.html |
+| noise-sound-bible-0010 | Title: Buzz; License: Attribution 3.0; Recorded by KP; http://soundbible.com/1581-Buzz.html |
+| noise-sound-bible-0011 | Title: Canadian Geese Migration; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1861-Canadian-Geese-Migration.html |
+| noise-sound-bible-0013 | Title: Cat Meow 2; License: Attribution 3.0; Recorded by Cat Stevens; http://soundbible.com/1954-Cat-Meow-2.html |
+| noise-sound-bible-0014 | Title: Cicada; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/920-Cicada.html |
+| noise-sound-bible-0016 | Title: City Centre; License: Attribution 3.0; Recorded by Hopeinawe; http://soundbible.com/2000-City-Centre.html |
+| noise-sound-bible-0018 | Title: UFO Landing; License: Attribution 3.0; Recorded by Sonidor; http://soundbible.com/2063-UFO-Landing.html |
+| noise-sound-bible-0019 | Title: Dialing Phone Number; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/418-Dialing-Phone-Number.html |
+| noise-sound-bible-0020 | Title: Dial Tone; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1070-Dial-Tone.html |
+| noise-sound-bible-0023 | Title: Eat Chips; License: Attribution 3.0; Recorded by Caroline Ford; http://soundbible.com/912-Eat-Chips.html |
+| noise-sound-bible-0024 | Title: Eating; License: Attribution 3.0; Recorded by Caroline Ford; http://soundbible.com/976-Eating.html |
+| noise-sound-bible-0026 | Title: Eye Poke; License: Attribution 3.0; Recorded by Klocko; http://soundbible.com/2048-Eye-Poke.html |
+| noise-sound-bible-0028 | Title: Fax Machine; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/851-Fax-Machine.html |
+| noise-sound-bible-0030 | Title: Fire Truck Siren; License: Attribution 3.0; Recorded by FiremanSam; http://soundbible.com/1511-Fire-Truck-Siren.html |
+| noise-sound-bible-0031 | Title: Football Crowd; License: Attribution 3.0; Recorded by GoGo; http://soundbible.com/1882-Football-Crowd.html |
+| noise-sound-bible-0033 | Title: Frying Chicken; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1482-Frying-Chicken.html |
+| noise-sound-bible-0034 | Title: Gun Battle Sound; About: Guns bullet flybysricochets distant artillery explosions; License: Attribution 3.0; Recorded by ReamProductions; http://soundbible.com/2078-Gun-Battle-Sound.html |
+| noise-sound-bible-0036 | Title: Helicopter Approach; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/2074-Helicopter-Approach.html |
+| noise-sound-bible-0038 | Title: Home Phone Ringing; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/315-Home-Phone-Ringing.html |
+| noise-sound-bible-0040 | Title: Large Chains; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1101-Large-Chains.html |
+| noise-sound-bible-0041 | Title: Mallard Duck Quacking; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1862-Mallard-Duck-Quacking.html |
+| noise-sound-bible-0046 | Title: MP5 SMG 9mm; License: Attribution 3.0; Recorded by gunguru; http://soundbible.com/2091-MP5-SMG-9mm.html |
+| noise-sound-bible-0048 | Title: Night Rain In Russian City; License: Attribution 3.0; Recorded by Alexander Tram; http://soundbible.com/2059-Night-Rain-In-Russian-City.html |
+| noise-sound-bible-0050 | Title: Page Turn; License: Attribution 3.0; Recorded by Mark DiAngelo; http://soundbible.com/2066-Page-Turn.html |
+| noise-sound-bible-0051 | Title: Pen Clicking; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/835-Pen-Clicking.html |
+| noise-sound-bible-0053 | Title: Phone Off Hook; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1091-Phone-Off-Hook.html |
+| noise-sound-bible-0054 | Title: Phone Ringing 8x; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1869-Phone-Ringing-8x.html |
+| noise-sound-bible-0055 | Title: Phone Ringing; License: Attribution 3.0; Recorded by acclivity; http://soundbible.com/1518-Phone-Ringing.html |
+| noise-sound-bible-0056 | Title: Phone Vibrating; License: Attribution 3.0; Recorded by Sound Explorer; http://soundbible.com/1994-Phone-Vibrating.html |
+| noise-sound-bible-0058 | Title: Pin Dropping; License: Attribution 3.0; Recorded by Brian Rocca; http://soundbible.com/1992-Pin-Dropping.html |
+| noise-sound-bible-0060 | Title: Railroad Crossing Bell; License: Attribution 3.0; Recorded by Brylon Terry; http://soundbible.com/2070-Railroad-Crossing-Bell.html |
+| noise-sound-bible-0061 | Title: Rain Inside House; License: Attribution 3.0; Recorded by Mark DiAngelo; http://soundbible.com/2065-Rain-Inside-House.html |
+| noise-sound-bible-0063 | Title: Record Player Static; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1674-Record-Player-Static.html |
+| noise-sound-bible-0064 | Title: Rockslide Small; License: Attribution 3.0; Recorded by Sound Explorer; http://soundbible.com/1987-Rockslide-Small.html |
+| noise-sound-bible-0065 | Title: RPG Plus Shrapnel; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/2075-RPG-Plus-Shrapnel.html |
+| noise-sound-bible-0066 | Title: Rustle; License: Attribution 3.0; Recorded by Caroline Ford; http://soundbible.com/895-Rustle.html |
+| noise-sound-bible-0068 | Title: Sharpen Knife; License: Attribution 3.0; Recorded by J Bravo; http://soundbible.com/2025-Sharpen-Knife.html |
+| noise-sound-bible-0069 | Title: Shooting Star; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1744-Shooting-Star.html |
+| noise-sound-bible-0070 | Title: Short Dial Tone; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1118-Short-Dial-Tone.html |
+| noise-sound-bible-0071 | Title: Silly Farts; Recorded by Joe; License: Attribution 3.0; http://soundbible.com/2088-Silly-Farts.html |
+| noise-sound-bible-0073 | Title: Sqeaking Door; License: Attribution 3.0; Recorded by Sarasprella; http://soundbible.com/1870-Sqeaking-Door.html |
+| noise-sound-bible-0076 | Title: Telephone Ring; License: Attribution 3.0; Recorded by transitking; http://soundbible.com/1411-Telephone-Ring.html |
+| noise-sound-bible-0078 | Title: Thunder Sound FX; License: Attribution 3.0; Recorded by Grant Evans; http://soundbible.com/2053-Thunder-Sound-FX.html |
+| noise-sound-bible-0079 | Title: Thunder Strike 1; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/2015-Thunder-Strike-1.html |
+| noise-sound-bible-0080 | Title: Triangle Dinner Bell; License: Attribution 3.0; Recorded by CowBoyTyrone; http://soundbible.com/1525-Triangle-Dinner-Bell.html |
+| noise-sound-bible-0081 | Title: Truck Idle And Pull Off; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1116-Truck-Idle-And-Pull-Off.html |
+| noise-sound-bible-0083 | Title: Winchester 1873 Single Shots; License: Attribution 3.0; Recorded by Grant Evans; http://soundbible.com/2071-Winchester-1873-Single-Shots.html |
+| noise-sound-bible-0085 | Title: Woop Woop; License: Attribution 3.0; Recorded by Mike Koenig; http://soundbible.com/1377-Woop-Woop.html |
+| noise-sound-bible-0086 | Title: Woosh; License: Attribution 3.0; Recorded by Mark DiAngelo; http://soundbible.com/2068-Woosh.html |
+
+### music/fma and music/fma-western-art
+
+| File | Statement |
+|---|---|
+| music-fma-wa-0044 | wcfsymphony In Concert by Jason Weinberger & wcfsymphony is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0046 | wcfsymphony In Concert by Jason Weinberger & wcfsymphony is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0056 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0058 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0059 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0061 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0062 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0064 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0066 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0067 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0068 | Classical Sampler by Kevin MacLeod is licensed under a Creative Commons Attribution License. |
+| music-fma-wa-0084 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-wa-0086 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-wa-0087 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-wa-0088 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-wa-0091 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-wa-0092 | Stabat Mater - Domenico Scarlatti by The Tudor Consort is licensed under a Attribution 3.0 International License. |
+| music-fma-0000 | Memory Bank by Airglow is licensed under a Attribution License. |
+| music-fma-0001 | Memory Bank by Airglow is licensed under a Attribution License. |
+| music-fma-0004 | Memory Bank by Airglow is licensed under a Attribution License. |
+| music-fma-0005 | Memory Bank by Airglow is licensed under a Attribution License. |
+| music-fma-0006 | Alec's band by Alec's Band is licensed under a Attribution License. |
+| music-fma-0008 | Alec's band by Alec's Band is licensed under a Attribution License. |
+| music-fma-0010 | Stormy Blues by Arne Huseby is licensed under a Attribution 3.0 International License. / Warm Duck Shuffle by Arne Huseby is licensed under a Attribution 3.0 International License. |
+| music-fma-0011 | Stormy Blues by Arne Huseby is licensed under a Attribution 3.0 International License. / Warm Duck Shuffle by Arne Huseby is licensed under a Attribution 3.0 International License. |
+| music-fma-0013 | Seeing Things by BrokeMC is licensed under a Attribution 3.0 United States License. |
+| music-fma-0014 | Seeing Things by BrokeMC is licensed under a Attribution 3.0 United States License. |
+| music-fma-0016 | Seeing Things by BrokeMC is licensed under a Attribution 3.0 United States License. |
+| music-fma-0018 | Wild Heart by Bryan Mathys is licensed under a Attribution License. |
+| music-fma-0019 | Wild Heart by Bryan Mathys is licensed under a Attribution License. |
+| music-fma-0020 | Wild Heart by Bryan Mathys is licensed under a Attribution License. |
+| music-fma-0030 | Emotion Music by Fabian Measures is licensed under a Attribution License. |
+| music-fma-0031 | Emotion Music by Fabian Measures is licensed under a Attribution License. |
+| music-fma-0033 | Emotion Music by Fabian Measures is licensed under a Attribution License. |
+| music-fma-0034 | baby boys' summer by Factory Sounds is licensed under a Attribution License. |
+| music-fma-0036 | baby boys' summer by Factory Sounds is licensed under a Attribution License. |
+| music-fma-0038 | baby boys' summer by Factory Sounds is licensed under a Attribution License. |
+| music-fma-0039 | baby boys' summer by Factory Sounds is licensed under a Attribution License. |
+| music-fma-0040 | baby boys' summer by Factory Sounds is licensed under a Attribution License. |
+| music-fma-0043 | Lost Time by Hi-Rez is licensed under a Attribution License. |
+| music-fma-0044 | Lost Time by Hi-Rez is licensed under a Attribution License. |
+| music-fma-0045 | Lost Time by Hi-Rez is licensed under a Attribution License. |
+| music-fma-0046 | Lost Time by Hi-Rez is licensed under a Attribution License. |
+| music-fma-0059 | Audionautix: Acoustic by Jason Shaw is licensed under a Attribution 3.0 United States License. / Permissions beyond the scope of this license may be available at http://audionautix.com/index. |
+| music-fma-0060 | Audionautix: Acoustic by Jason Shaw is licensed under a Attribution 3.0 United States License. / Permissions beyond the scope of this license may be available at http://audionautix.com/index. |
+| music-fma-0061 | Audionautix: Acoustic by Jason Shaw is licensed under a Attribution 3.0 United States License. / Permissions beyond the scope of this license may be available at http://audionautix.com/index. |
+| music-fma-0068 | Crawford Street by Josh Woodward is licensed under a Attribution License. / Permissions beyond the scope of this license may be available at http://www.joshwoodward.com/sharing/ or contact artist via email. |
+| music-fma-0070 | Crawford Street by Josh Woodward is licensed under a Attribution License. / Permissions beyond the scope of this license may be available at http://www.joshwoodward.com/sharing/ or contact artist via email. |
+| music-fma-0071 | Crawford Street by Josh Woodward is licensed under a Attribution License. / Permissions beyond the scope of this license may be available at http://www.joshwoodward.com/sharing/ or contact artist via email. |
+| music-fma-0073 | Crawford Street by Josh Woodward is licensed under a Attribution License. / Permissions beyond the scope of this license may be available at http://www.joshwoodward.com/sharing/ or contact artist via email. |
+| music-fma-0074 | The Remixes by Kellee Maize is licensed under a Attribution License. |
+| music-fma-0076 | The Remixes by Kellee Maize is licensed under a Attribution License. |
+| music-fma-0078 | The Remixes by Kellee Maize is licensed under a Attribution License. |
+| music-fma-0079 | The Remixes by Kellee Maize is licensed under a Attribution License. |
+| music-fma-0080 | The Remixes by Kellee Maize is licensed under a Attribution License. |
+| music-fma-0083 | Prelude by Kelly Latimore is licensed under a Attribution License. |
+| music-fma-0084 | Prelude by Kelly Latimore is licensed under a Attribution License. |
+| music-fma-0085 | Prelude by Kelly Latimore is licensed under a Attribution License. |
+| music-fma-0086 | Prelude by Kelly Latimore is licensed under a Attribution License. |
+| music-fma-0099 | CC BY 4.0 |
+| music-fma-0100 | CC BY 4.0 |
+| music-fma-0101 | Pop Singles Compilation 2014 by Rolemusic is licensed under a Attribution License. |
+| music-fma-0103 | Pop Singles Compilation 2014 by Rolemusic is licensed under a Attribution License. |
+| music-fma-0114 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |
+| music-fma-0115 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |
+| music-fma-0116 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |

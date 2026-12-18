@@ -68,17 +68,30 @@ jobs:
           echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
 
+      # The native libraries are built from pinned sources by scripts/build_native.py:
+      # NDK r28c and CMake from the SDK, source archives from the cache below.
+      - name: Native build tools
+        run: /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358" "cmake;3.22.1" >/dev/null
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/muse-gadget-native
+          key: native-sources-${{ hashFiles('scripts/build_native.py') }}
+
+      - name: Script tests (this job has the submodule)
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
       - uses: gradle/actions/setup-gradle@v3
 
       - name: Compile and lint Android runtime
         run: ./gradlew -PmodernRuntime=${{ matrix.modern }} :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug --no-daemon
 
       - name: Verify packaged trust store
-        run: python scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk
+        run: python scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk --require-libs libmuse_wakeword.so,libopus.so
 
       - name: Verify modern native alignment
         if: matrix.modern == 'true'
-        run: python scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk --require-16k
+        run: python scripts/check_apk.py app/build/outputs/apk/debug/app-debug.apk --require-16k --require-libs libmuse_wakeword.so,libopus.so
 
       - name: Package development APK and checksum
         run: |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inspect shipped ELF files and CA bundles, including Chaquopy's nested archives.
 
-Usage: python3 scripts/check_apk.py app.apk [--require-16k]
+Usage: python3 scripts/check_apk.py app.apk [--require-16k] [--require-libs libA.so,libB.so]
 A passing static check is necessary, but does not replace a 16 KiB device test.
 """
 import argparse
@@ -74,16 +74,28 @@ def scan_roots(archive, prefix=''):
     return bundles
 
 
+def missing_libraries(archive, required):
+    """lib/<abi>/<name> entries that an ABI of the package lacks; no ABI at all counts as missing."""
+    with zipfile.ZipFile(archive) as package:
+        names=set(package.namelist())
+    abis=sorted({parts[1] for parts in (name.split('/') for name in names) if len(parts)==3 and parts[0]=='lib'})
+    if not abis:return ['lib/<abi>/'+name for name in required]
+    return ['lib/%s/%s'%(abi,name) for abi in abis for name in required if 'lib/%s/%s'%(abi,name) not in names]
+
+
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('apk'); parser.add_argument('--require-16k',action='store_true')
+    parser.add_argument('--require-libs',default='',help='comma separated library names every ABI must carry')
     args=parser.parse_args()
+    required=[name for name in args.require_libs.split(',') if name]
+    missing=missing_libraries(args.apk,required) if required else []
     libraries=scan(args.apk)
     blocked=[v for v in libraries if v['bits']==64 and v['load_alignment']<16384]
     bundles=scan_roots(args.apk)
     compromised={name:roots for name,roots in bundles.items() if roots}
     print(json.dumps({'native_libraries':len(libraries),'alignment_16k':not blocked,'incompatible_64bit':blocked,
-                      'ca_bundles':len(bundles),'compromised_roots':compromised},indent=2))
+                      'ca_bundles':len(bundles),'compromised_roots':compromised,'missing_libraries':missing},indent=2))
     # No bundle at all means the layout changed and nothing was checked.
-    if not libraries or not bundles or compromised or args.require_16k and blocked:raise SystemExit(1)
+    if not libraries or not bundles or compromised or missing or args.require_16k and blocked:raise SystemExit(1)
 
 if __name__=='__main__':main()

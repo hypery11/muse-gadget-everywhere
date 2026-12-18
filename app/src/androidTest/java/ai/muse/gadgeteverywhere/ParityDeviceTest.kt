@@ -142,6 +142,71 @@ class ParityDeviceTest {
         }
     }
 
+    private fun blocksOf(list: android.widget.ListView): List<String> {
+        val rows = (list.adapter as android.widget.HeaderViewListAdapter).wrappedAdapter
+        return (0 until rows.count).map { rows.getItem(it) as String }
+    }
+
+    private fun licensesList(activity: android.app.Activity): android.widget.ListView? = tagged(activity, "licenses_list") as? android.widget.ListView
+
+    @Test fun licensesScreenListsTheNativeComponents() {
+        keepingSettings {
+            androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java)).use { scenario ->
+                var settings: android.app.Activity? = null
+                scenario.onActivity { settings = it }
+                // Something typed and not saved must still be there after the licenses screen was open.
+                var field: android.widget.EditText? = null
+                instrumentation.runOnMainSync {
+                    field = findEdit(settings!!.window.decorView)!!.apply { setText("typed, not saved") }
+                    settings!!.window.decorView.findViewWithTag<View>("open_licenses").performClick()
+                }
+                eventually { GadgetApplication.visibleActivity.get() is LicensesActivity }
+                val licenses = GadgetApplication.visibleActivity.get()!!
+                eventually { licensesList(licenses) != null }
+                val list = licensesList(licenses)!!
+                // Every name is in the text, and each one is really on the screen once scrolled to.
+                for (name in listOf("ExecuTorch", "esp-nn", "Opus")) {
+                    var index = -1
+                    instrumentation.runOnMainSync {
+                        index = blocksOf(list).indexOfFirst { it.contains(name) }
+                        assertTrue("$name is not in the text", index >= 0)
+                        list.setSelectionFromTop(index + list.headerViewsCount, 0)
+                    }
+                    eventually {
+                        var rows = emptyList<String>()
+                        instrumentation.runOnMainSync { rows = texts(list) }
+                        rows.any { it.contains(name) }
+                    }
+                }
+                // The project's notice comes first, then the native components'.
+                instrumentation.runOnMainSync {
+                    val all = blocksOf(list)
+                    assertTrue(all.indexOfFirst { it.contains("Muse Gadget Everywhere") } < all.indexOfFirst { it.contains("Third-party notices") })
+                }
+                instrumentation.runOnMainSync { licenses.finish() }
+                eventually { GadgetApplication.visibleActivity.get() is SettingsActivity }
+                instrumentation.runOnMainSync { assertEquals("typed, not saved", field!!.text.toString()) }
+            }
+        }
+    }
+
+    @Test fun licensesScreenScrollsWithTheDpad() {
+        androidx.test.core.app.ActivityScenario.launch<LicensesActivity>(Intent(context, LicensesActivity::class.java)).use { scenario ->
+            var activity: android.app.Activity? = null
+            scenario.onActivity { activity = it }
+            eventually { licensesList(activity!!) != null }
+            val list = licensesList(activity!!)!!
+            fun position(): Int { var at = 0; instrumentation.runOnMainSync { at = list.firstVisiblePosition * 100000 - (list.getChildAt(0)?.top ?: 0) }; return at }
+            val start = position()
+            // The first press may only move the focus out of touch mode; later ones scroll.
+            repeat(8) { instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            eventually { position() > start }
+            val down = position()
+            repeat(8) { instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP) }
+            eventually { position() < down }
+        }
+    }
+
     @Test fun shareShowsTheExistingFileError() {
         val stub = ShareStub(org.json.JSONObject().put("ok", false).put("status", 409)
             .put("error", "A file with this name is already in Muse's files"))

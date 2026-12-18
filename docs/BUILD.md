@@ -5,11 +5,21 @@
 ## Universal build
 
 Prerequisites: JDK 17, Android SDK (platform 35, build-tools 35),
-`python3.11` on PATH (Chaquopy build requirement; 3.11 is the newest
-Python with 32-bit Chaquopy support — and the newest that still covers
-all four ABIs).
+NDK 28.2.13676358, CMake with Ninja, `python3.11` on PATH (Chaquopy build
+requirement; 3.11 is the newest Python with 32-bit Chaquopy support — and
+the newest that still covers all four ABIs).
 
-Verify with: `python3.11 --version && java -version && adb --version`.
+Install the NDK and CMake with
+`sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`. Verify with:
+`python3.11 --version && java -version && adb --version`.
+
+The Gradle build also compiles the two native libraries the app ships,
+`libmuse_wakeword.so` (Hey Muse) and `libopus.so`, with
+`scripts/build_native.py`. It downloads the pinned source archives once,
+checks each against its SHA-256 and caches them in
+`~/.cache/muse-gadget-native` (`--deps DIR` and `--offline` work as in
+upstream's `linux/wakeword/build.sh`). `scripts/check_apk.py --require-libs
+libmuse_wakeword.so,libopus.so` confirms every ABI carries both.
 
 ```sh
 git submodule update --init

@@ -69,6 +69,11 @@
     <string name="developer_mode">Trusted developer shell</string>
     <string name="developer_warning">Shell commands run as this app and can access pairing tokens, integration credentials and all app files. Enable only if you trust every command sent by Muse. File workspace restrictions do not isolate an enabled shell.</string>
     <string name="enable_developer">Enable trusted shell</string>
+    <string name="licenses_row">Open-source licenses</string>
+    <string name="licenses_title_a">Open-source</string>
+    <string name="licenses_title_b">licenses</string>
+    <string name="licenses_help">What this app is built on, and the licenses that come with it.</string>
+    <string name="licenses_missing">The license text could not be loaded.</string>
     <string name="save_settings">Save settings</string>
     <string name="invalid_port">Port must be 1–65535.</string>
     <string name="settings_saved">Saved. Start the service again to apply settings.</string>
