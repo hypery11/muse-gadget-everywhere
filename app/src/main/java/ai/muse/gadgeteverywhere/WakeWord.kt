@@ -52,11 +52,7 @@ object PythonWakeEngine : WakeEngine {
 
     override fun stop(): Boolean = loaded?.callAttr("stop")?.toBoolean() ?: false
 
-    override fun status(): JSONObject {
-        Startup.ensurePython(GadgetApplication.app)
-        val status = Python.getInstance().getModule("androidtv.natives").callAttr("wake_status")
-        return JSONObject().put("ok", status.callAttr("get", "ok").toBoolean()).put("error", status.callAttr("get", "error").toString())
-    }
+    override fun status(): JSONObject = EngineStatus.fromPython("wake_status")
 }
 
 /**
@@ -97,7 +93,7 @@ object WakeWord {
     private const val RELEASE_MS = 2000L
 
     @Volatile var engine: WakeEngine = PythonWakeEngine
-        set(value) { field = value; status = null }
+        set(value) { field = value; status = statusOf(value) }
     @Volatile var audioFactory: (Context) -> CallAudio = { CallAudio(it, MicCapture(it, shared = true)) }
 
     /** Between a run that lost the microphone and the next try; a run that listened for [steadyMs] starts the count again. */
@@ -137,7 +133,9 @@ object WakeWord {
     private var retry: Any? = null
     private var gaveUp = false
 
-    @Volatile private var status: JSONObject? = null
+    /** Each engine has its own, so what an engine says after it was replaced does not count for the next one. */
+    @Volatile private var status = statusOf(engine)
+    private fun statusOf(engine: WakeEngine) = EngineStatus(engine::status) { changed() }
     // Main thread only.
     private var watching = false
     private var restarted = false
@@ -150,7 +148,7 @@ object WakeWord {
     // ---- The switch ----
 
     /** The microphone rule, and the engine loads on this device. False until [loadStatus] has the answer. */
-    fun available(context: Context): Boolean = Hardware.micAvailable(context) && status?.optBoolean("ok") == true
+    fun available(context: Context): Boolean = Hardware.micAvailable(context) && status.ok
 
     fun enabled(context: Context): Boolean = try { AppSettings.read(context).optBoolean(SWITCH, false) } catch (_: Exception) { false }
 
@@ -160,7 +158,7 @@ object WakeWord {
     /** Null when it can be turned on, or the line that says what is missing. */
     fun canEnable(context: Context): String? {
         if (!Hardware.micAvailable(context)) return context.getString(R.string.chat_call_needs_mic)
-        if (!available(context)) return context.getString(R.string.doctor_wake_no, status?.optString("error").orEmpty())
+        if (!available(context)) return context.getString(R.string.doctor_wake_no, status.error)
         if (!signAllowed(context)) return context.getString(if (Hardware.isTv(context)) R.string.wake_needs_overlay else R.string.wake_needs_notifications)
         return null
     }
@@ -187,21 +185,10 @@ object WakeWord {
     }
 
     /** The engine's answer, asked for once; loads it the first time, so worker threads only. */
-    fun checkStatus(): JSONObject {
-        status?.let { return it }
-        val asked = engine
-        val answer = try { asked.status() } catch (e: Throwable) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName) }
-        if (engine === asked) status = answer
-        changed()
-        return answer
-    }
+    fun checkStatus(): JSONObject = status.check()
 
     /** True once the engine has said whether it works here; until then this asks it, off the main thread, and then calls [then] on the main thread. */
-    fun loadStatus(then: () -> Unit = {}): Boolean {
-        if (status != null) return true
-        worker("muse-wake-status") { checkStatus(); main.post(then) }
-        return false
-    }
+    fun loadStatus(then: () -> Unit = {}): Boolean = status.load(then)
 
     /** True when it stopped by a failure and nothing has started it since. */
     fun stoppedByItself(): Boolean = synchronized(lock) { gaveUp && !armed }

@@ -176,6 +176,7 @@ class WakeDeviceTest {
     private val savedCheck = CallSession.permissionCheck
     private val savedCallEngine = CallSession.engine
     private val savedCallAudio = CallSession.audioFactory
+    private val savedVideoCheck = CallSession.videoCheck
     private val savedNotifications = GadgetService.notificationCheck
     private val savedTyped = GadgetService.startForegroundTyped
     private val savedRequest = SettingsActivity.requestMic
@@ -247,6 +248,7 @@ class WakeDeviceTest {
         WakeWord.engine = savedEngine; WakeWord.audioFactory = savedFactory
         WakeWord.retryDelayMs = savedRetry; WakeWord.steadyMs = savedSteady; WakeWord.watchMs = savedWatch
         CallSession.permissionCheck = savedCheck; CallSession.engine = savedCallEngine; CallSession.audioFactory = savedCallAudio
+        CallSession.videoCheck = savedVideoCheck
         GadgetService.notificationCheck = savedNotifications; GadgetService.startForegroundTyped = savedTyped
         SettingsActivity.requestMic = savedRequest
         ChatPage.recorderFactory = savedRecorder; ChatClient.sender = savedSender; onMain { ChatModel.reset() }
@@ -374,6 +376,53 @@ class WakeDeviceTest {
     private fun callNotification(): Notification? = notifications.activeNotifications.map { it.notification }.firstOrNull { body(it) == IN_CALL }
     private fun hasMicType() = Build.VERSION.SDK_INT < 30 || GadgetService.foregroundTypeForTest() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
     private fun noMicType() = Build.VERSION.SDK_INT < 30 || GadgetService.foregroundTypeForTest() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0
+
+    // ---- Whether the engine works here ----
+
+    /** Says what [answer] says once [gate] is open, and counts how often it is asked. */
+    private inner class Asked(val gate: CountDownLatch = CountDownLatch(0), val answer: () -> JSONObject) : WakeEngine by wake {
+        val times = AtomicInteger()
+        override fun status(): JSONObject { times.incrementAndGet(); gate.await(20, TimeUnit.SECONDS); return answer() }
+    }
+
+    @Test fun theEngineIsAskedOnceHoweverManyWantToKnow() {
+        val engine = Asked(CountDownLatch(1)) { throw IllegalStateException("secret") }
+        WakeWord.engine = engine
+        val told = AtomicInteger()
+        val answers = CopyOnWriteArrayList<String>()
+        val callers = List(4) { Thread { answers += WakeWord.checkStatus().toString() }.apply { start() } }
+        assertFalse("not known yet", onMain { WakeWord.loadStatus { if (Looper.myLooper() == Looper.getMainLooper()) told.incrementAndGet() } })
+        eventually { engine.times.get() > 0 }
+        stays(300, "not known yet") { !onMain { WakeWord.available(context) } && told.get() == 0 && answers.isEmpty() }
+        engine.gate.countDown()
+        callers.forEach { it.join(5000) }
+        assertEquals("the class name only", List(4) { failure("IllegalStateException").toString() }, answers.toList())
+        eventually { told.get() == 1 }
+        assertTrue("known", onMain { WakeWord.loadStatus() })
+        assertFalse(onMain { WakeWord.available(context) })
+        assertEquals("not available on this device (IllegalStateException)", onMain { WakeWord.canEnable(context) })
+        assertEquals("asked once", 1, engine.times.get())
+    }
+
+    @Test fun anotherEngineIsAskedAnew() {
+        val old = Asked(CountDownLatch(1)) { failure("LateError") }
+        WakeWord.engine = old
+        val late = CopyOnWriteArrayList<String>()
+        val caller = Thread { late += WakeWord.checkStatus().optString("error") }.apply { start() }
+        eventually { old.times.get() == 1 }
+        val new = Asked { JSONObject().put("ok", true).put("error", "") }
+        WakeWord.engine = new
+        assertFalse("not known yet", onMain { WakeWord.available(context) })
+        assertTrue("it does not wait for the old one", WakeWord.checkStatus().getBoolean("ok"))
+        old.gate.countDown()
+        caller.join(5000)
+        assertEquals("who asked the old one hears what it says", listOf("LateError"), late.toList())
+        stays(300, "its late answer is not the new one's") { onMain { WakeWord.available(context) } && WakeWord.checkStatus().getBoolean("ok") }
+        assertEquals(1, new.times.get())
+        WakeWord.engine = old
+        assertFalse("forgotten", onMain { WakeWord.available(context) })
+        assertEquals("LateError", WakeWord.checkStatus().getString("error")); assertEquals(2, old.times.get())
+    }
 
     // ---- The switch in Settings ----
 
@@ -762,7 +811,11 @@ class WakeDeviceTest {
             runs.incrementAndGet(); release.await(20, TimeUnit.SECONDS)
             return JSONObject().put("ok", true).put("reason", "hung_up")
         }
-        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject = run(audio, listener, optionsJson)
+        @Volatile var video: CallVideo? = null
+        override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String): JSONObject {
+            this.video = video
+            return run(audio, listener, optionsJson)
+        }
         override fun hangUp(): Boolean { release.countDown(); return true }
     }
 
@@ -2009,6 +2062,71 @@ class WakeDeviceTest {
             stays(300, "the old run is still there") { wake.runs.get() == 1 }
             wake.late!!.countDown()
             eventually { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    private fun pictureThreads() = Thread.getAllStackTraces().keys.count { it.name == "call-video" && it.isAlive }
+
+    /** As a voice call does. The picture is there from the start of the wait, for the screen to put its surface on. */
+    @Test fun aVideoCallPausesHeyMuse() {
+        wake.late = CountDownLatch(1)
+        val call = manualCalls()
+        whileListening { _, _ ->
+            assertTrue(CallSession.start(context, video = true))
+            eventually(what = "the picture") { CallSession.picture != null }
+            val picture = CallSession.picture
+            stays(1000, "it waits for Hey Muse") { CallSession.state == "connecting" && call.runs.get() == 0 && extra.isEmpty() && CallSession.picture === picture }
+            assertTrue(CallSession.isVideo); assertEquals("manual", CallSession.origin); assertFalse(WakeWord.isListening())
+            wake.late!!.countDown()
+            eventually { call.runs.get() == 1 && extra.single().isActive() }
+            assertSame("the same one", picture, call.video)
+            stays(300, "one microphone") { captures.none { it.isActive() } && wake.runs.get() == 1 }
+            CallSession.hangUp()
+            eventually { !CallSession.isActive() && wake.runs.get() == 2 && WakeWord.isListening() }
+            assertNull(CallSession.picture); assertEquals(0, pictureThreads())
+
+            // Hey Muse does not let go in time, then the user does not wait: the engine never runs, and nothing is left.
+            for ((how, message) in listOf("gives up" to "Couldn't start the microphone or speaker", "hang-up" to "Call ended")) {
+                val runs = wake.runs.get()
+                CallSession.releaseMs = if (how == "gives up") 700 else 60_000
+                wake.late = CountDownLatch(1)
+                assertTrue(CallSession.start(context, video = true))
+                eventually(what = "$how: the picture") { CallSession.picture != null }
+                if (how == "hang-up") CallSession.hangUp()
+                eventually(3000, how) { !CallSession.isActive() }
+                assertEquals(how, message, CallSession.endMessage)
+                assertEquals("$how: never ran", 1, call.runs.get())
+                assertNull(how, CallSession.picture); assertEquals("$how: closed", 0, pictureThreads())
+                wake.late!!.countDown()
+                eventually(what = "$how: it listens again") { wake.runs.get() == runs + 1 && WakeWord.isListening() }
+            }
+        }
+    }
+
+    /** A call dialled on the screen that a wake opened makes the screen the user's, also when no key or touch reached it, as with a screen reader. */
+    @Test fun aCallDialledOnTheWakesScreenKeepsItOpen() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 1500
+        context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(CallActivity.NOTICE_KEY, true).commit()
+        CallSession.videoCheck = { JSONObject().put("ok", true).put("error", "") }
+        for (tag in listOf("call_video", "call_dial")) {
+            val call = manualCalls()
+            CallSession.engine = object : CallEngine by call { override fun hangUp(): Boolean { wake.hangUp(); return call.hangUp() } }
+            whileListening { _, _ ->
+                home(); wakeUp()
+                val screen = screen()!!
+                say(over("remote_end"))
+                eventually(what = "the $tag button") { onMain { screen.window.decorView.findViewWithTag<View>(tag)?.let { it.isShown && it.isEnabled } ?: false } }
+                click(screen, tag)
+                eventually(what = "the user's call") { call.runs.get() == 1 && CallSession.origin == "manual" }
+                stays(2000, "it stays under the call") { screen() === screen && CallSession.isLive() }
+                CallSession.hangUp()
+                eventually { !CallSession.isActive() }
+                stays(2000, "and after it") { screen() === screen }
+                onMain { screen.finish() }
+            }
+            onMain { GadgetService.stop(context); WakeWord.setEnabled(context, false) }
+            eventually(10000) { GadgetService.foregroundTypeForTest() < 0 && wake.going.get() == 0 }
         }
     }
 

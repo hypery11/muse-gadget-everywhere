@@ -397,39 +397,3 @@ object CallSession {
         } catch (_: InterruptedException) { }
     }
 }
-
-/**
- * Whether something native works on this device: {"ok":bool,"error":class name or ""}. [ask] loads it, and may have to start
- * Python first, so it is asked once and never on the main thread. [changed] is called when the answer is there.
- */
-internal class EngineStatus(private val ask: () -> JSONObject, private val changed: () -> Unit) {
-    @Volatile private var answer: JSONObject? = null
-
-    /** False until the answer is there, too. */
-    val ok: Boolean get() = answer?.optBoolean("ok") == true
-
-    /** The answer, asked for if nobody has yet; whoever comes meanwhile waits for the same one. Worker threads only. */
-    fun check(): JSONObject {
-        answer?.let { return it }
-        synchronized(this) {
-            answer?.let { return it }
-            answer = try { ask() } catch (e: Throwable) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName) }
-        }
-        changed()
-        return answer!!
-    }
-
-    /** Asks off the main thread, unless the answer is there. */
-    fun load() {
-        if (answer == null) Thread({ check() }, "muse-status").start()
-    }
-
-    companion object {
-        /** [function] of androidtv.natives. */
-        fun fromPython(function: String): JSONObject {
-            Startup.ensurePython(GadgetApplication.app)
-            val status = Python.getInstance().getModule("androidtv.natives").callAttr(function)
-            return JSONObject().put("ok", status.callAttr("get", "ok").toBoolean()).put("error", status.callAttr("get", "error").toString())
-        }
-    }
-}
