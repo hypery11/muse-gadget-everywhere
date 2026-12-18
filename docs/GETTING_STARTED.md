@@ -54,9 +54,9 @@ For ADB-only setup, the legacy `muse_token.txt` import in the app’s external `
 
 ## Optional Android permissions
 
-**Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches. Battery exemption can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
+**Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches and, on a TV, Hey Muse. Battery exemption can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
 
-Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving settings stops the service; return Home and start it again.
+Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Test version 0.5.0-beta.3 adds [Hey Muse](FEATURES.md#hey-muse), which listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving settings stops the service; return Home and start it again.
 
 ## Troubleshooting
 
@@ -70,6 +70,7 @@ Camera and microphone permission are requested in their visible flows. Capture r
 | Media URL fails | Use a direct playable media URL or workspace file, not a webpage URL; inspect Check playback |
 | Background app launch blocked | Grant overlay access under Diagnostics & setup |
 | Cast video is black in screenshots | Some receivers use a hardware overlay; film the physical TV for video evidence |
+| Hey Muse stopped after a restart or an update | Open the app and touch the screen or press a key. [More about Hey Muse](FEATURES.md#when-it-pauses-or-stops) |
 | Camera/voice unavailable | This hardware may not have a camera, microphone or speech recognizer. Check Device capabilities |
 
 To intentionally remove the Muse binding: **Device → Diagnostics & setup → Reset pairing**, then confirm. The SDK token and device identity remain saved. Clearing app data erases more, so prefer the in-app reset when re-pairing is the intended action.

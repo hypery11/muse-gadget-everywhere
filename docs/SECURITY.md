@@ -1,6 +1,6 @@
 # Runtime boundaries and permissions
 
-Normal remote commands are schema-checked, capped at 128 KiB of parameters and 220 KiB of serialized result. Files live in a workspace separate from account tokens, private settings and event databases. Only the local settings UI can enable shell access, home actions, MQTT publishing and event forwarding. Camera and microphone flows require a visible screen and runtime permission, except a voice call, which you start and which shows a notification with a Hang up button while it runs in the background. Backup is disabled in the manifest.
+Normal remote commands are schema-checked, capped at 128 KiB of parameters and 220 KiB of serialized result. Files live in a workspace separate from account tokens, private settings and event databases. Only the local settings UI can enable shell access, home actions, MQTT publishing, event forwarding and Hey Muse. Camera and microphone need Android's permission. The camera works only on a visible screen; for the microphone, see [below](#when-the-microphone-is-on). Backup is disabled in the manifest.
 
 The Android UID is the credential boundary. Enabling trusted developer mode intentionally gives `system.run` that UID's full access, including tokens; a separate `:gadget` process would not provide a different UID. The service now shares the app process for the native media/voice/display bridge and stops cooperatively instead of killing the UI process.
 
@@ -8,14 +8,34 @@ The upstream SDK owns authentication, encryption, token rotation and cloud proto
 
 Regression instrumentation disables the cloud run loop by default and uses local generated fixtures. It must not rotate real credentials as a side effect of a test runner exiting. Explicit cloud tests must be separate, with the account owner available to re-pair. Do not copy account tokens between test devices.
 
+## When the microphone is on
+
+The app uses the microphone only:
+
+- on the push-to-talk screen, for a voice note and for dictation, after you press the button for it;
+- during a voice or video call. If a call goes on after you leave its screen, a notification shows it and has a **Hang up** button. On a TV, and where that notification can't be seen, the call ends instead;
+- while [Hey Muse](FEATURES.md#hey-muse) listens.
+
+Hey Muse is the only one that keeps the microphone on while nobody uses the device. So it has rules of its own:
+
+- **It is off until you turn it on** in Settings, where a notice first says what it does.
+- **You can always see it.** A phone or tablet shows a notification while it listens, a TV a small sign above everything else. If that can't be shown, the microphone stays off. If you take the permission for it away, listening stops within a few seconds.
+- **Nothing is sent before the words are heard.** The sound is checked on the device, and it is not saved or logged. Once the words are heard, a call starts. It begins with the last second before that moment, which holds the words themselves.
+- **Only a person at the device can start it.** Muse can open this app's screens with a command, so an open screen does not prove that anybody is there. That is why, after a restart, an update or a failure, opening the app is not enough: it waits until you touch the screen, press a key or tap its own notice. No command from Muse can do that, and none can turn the switch on. Trusted developer mode is the exception to every such rule, because its shell has the app's own rights.
+
+Two things these rules don't prevent:
+
+- While it listens, any sound with the words in it can start a call with nobody there: a film, another device, or a media file that a command plays. What the app itself says with `speech.say` can't.
+- A TV stick that stays awake while the TV is off goes on listening, and nobody sees the sign. [How to avoid that](FEATURES.md#good-to-know).
+
 ## Why each permission is present
 
 - Internet and network/Wi-Fi state support the Muse link, media URLs, selected LAN integrations and network diagnostics. `CHANGE_WIFI_MULTICAST_STATE` permits a short multicast lock during Cast mDNS discovery. It also satisfies the legitimate connected-device foreground-service prerequisite.
 - Bluetooth advertise/connect permissions are used only for the setup peripheral. GATT startup waits for service and advertising callbacks, binds writes/notifications/MTU to one setup peer, limits queued packets, rejects prepared writes and cleans partial startup. BLE cryptography and framing remain upstream.
-- Foreground-service, connected-device and media-playback permissions describe the long-running Muse connection and actual media/speech playback. The notification reports observed connection state. Android's notification permission controls ordinary notification visibility.
-- Camera and record-audio permissions are optional hardware capabilities, requested by the visible capture/listen flow. Neither runs silently in the background, except a voice call, which you start and which shows a notification with a Hang up button while it runs in the background. Camera, autofocus and microphone features are declared optional so TVs remain installable.
-- Overlay access is a user-granted exemption allowing remotely requested screens/app launches when the app is in the background. It is not used to read another app's screen or inject input. Foreground use does not require it.
-- Boot-completed permits restarting an already paired connection. Native media playback is not automatically started by the boot receiver.
+- Foreground-service permissions describe what the running service does: the long-running Muse connection, actual media/speech playback, and the microphone during a call or while Hey Muse is on. The notification reports observed connection state. Android's notification permission controls whether you see it; on a phone or tablet, Hey Muse and calls in the background need that.
+- Camera and record-audio permissions are optional hardware capabilities, requested when you first use them. The camera never runs in the background. The microphone does so only for a call or for Hey Muse, and [always with a visible sign](#when-the-microphone-is-on). Camera, autofocus and microphone features are declared optional so TVs remain installable.
+- Overlay access is a user-granted exemption allowing remotely requested screens/app launches when the app is in the background. On a TV, it also shows the Hey Muse sign and opens the call screen after the words. It is not used to read another app's screen or inject input. Apart from Hey Muse on a TV, foreground use does not require it.
+- Boot-completed permits restarting an already paired connection. The boot receiver starts neither native media playback nor the microphone.
 
 Cleartext HTTP is enabled for explicitly chosen LAN media/Home Assistant endpoints. This is a functional tradeoff, not certificate bypass: HTTPS continues to validate certificates, media redirects cannot downgrade HTTPS, and HA redirects are refused. Prefer HTTPS and MQTT TLS on networks you do not control.
 
@@ -60,3 +80,5 @@ wheel uses the upstream build option and contains no modified runtime source;
 provenance, hash and reproduction instructions are in [app/wheels](../app/wheels/README.md).
 The repeat audit reported no zeroconf findings. This audit covers pinned Python
 requirements, not a complete Android/OS SBOM or every bundled native dependency.
+It does not cover the two native libraries added in 0.5.0-beta.3, the Hey Muse
+engine and Opus 1.5.2, which are [built from pinned sources](BUILD.md).

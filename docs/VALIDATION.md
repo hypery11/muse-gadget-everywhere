@@ -61,7 +61,7 @@ Optional instrument arguments:
 | `-e castHost RECEIVER_IP` | Discovery must find that receiver; play a short public W3Schools sample; verify pause/resume/current volume/stop; speak a short Chinese test phrase | Your selected real Cast test receiver |
 | `-e cameraFixture true` | Capture the emulator's synthetic scene; grant CAMERA before the run and revoke it afterward | Emulator fixture only, not a real camera |
 | `-e tlsHost api.muse.ai` | Open one verified TLS connection with the packaged CA list; sends no credentials | Network reachability and trust only |
-| `-e cloud true` | Enable actual account traffic and verify connected state | Separate supervised run, never unattended credential-sensitive regression |
+| `-e cloud true` | Enable actual account traffic: verify connected state, and run the voice call, Hey Muse and video call checks against Muse | Separate supervised run, never unattended credential-sensitive regression |
 
 For camera tests, run `adb shell pm grant ai.muse.gadgeteverywhere android.permission.CAMERA`
 before instrumentation and `adb shell pm revoke ai.muse.gadgeteverywhere android.permission.CAMERA`
@@ -69,6 +69,15 @@ after it finishes. Revocation kills the app process, so it must not occur inside
 
 The `cloud=true` path runs a separate registration test and skips the restart stress
 case. It waits for cooperative shutdown before returning.
+
+The call checks in `VoiceCloudTest`, `WakeCloudTest` and `VideoCloudTest` speak to
+Muse from a generated recording, so they need no microphone. They open the app's
+screen and can play Muse's voice, and their calls end one that is going on in the
+Muse app. Run them one class at a time with `-e class`.
+
+`CallDeviceTest`, `VideoDeviceTest` and `WakeDeviceTest` grant the app the
+microphone and notification permissions and leave them granted. Use a test device,
+or take the permissions back afterward.
 
 A test process can terminate while OAuth refresh is in flight. Keep cloud tests
 separate from stress loops; server and local token storage cannot be made atomic

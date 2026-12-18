@@ -30,6 +30,8 @@ Pairing and cloud transport run through the unchanged SDK. `GadgetService` owns 
 | Shared local command entry | [LocalClient.kt](../app/src/main/java/ai/muse/gadgeteverywhere/LocalClient.kt), [service.py](../app/src/main/python/androidtv/service.py) |
 | Catalog and validation | [commands.py](../app/src/main/python/androidtv/commands.py), [runtime.py](../app/src/main/python/androidtv/runtime.py) |
 | Native hardware bridge | [DeviceBridge.kt](../app/src/main/java/ai/muse/gadgeteverywhere/DeviceBridge.kt) |
+| Voice and video calls | [CallSession.kt](../app/src/main/java/ai/muse/gadgeteverywhere/CallSession.kt), [voice.py](../app/src/main/python/androidtv/voice.py) |
+| Hey Muse: when it may listen, and the call it starts | [WakeWord.kt](../app/src/main/java/ai/muse/gadgeteverywhere/WakeWord.kt), [wake.py](../app/src/main/python/androidtv/wake.py) |
 | Scenes, delivery queue and audit | [events.py](../app/src/main/python/androidtv/events.py) |
 | App-owned files and limits | [workspace.py](../app/src/main/python/androidtv/workspace.py) |
 | Home Assistant / MQTT | [integrations.py](../app/src/main/python/androidtv/integrations.py) |

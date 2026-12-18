@@ -57,6 +57,9 @@ internal, so look at them first when a bump fails:
 | `Service._stop`, `Service._current` | `service.py` | Connection state and event delivery |
 | `config._SDK_TOKEN` | `pairing.py` | Validates a pasted token |
 | `config.owner_lock` | `env.py` | Converts a pairing from 0.1 to 0.3 |
+| `VideoCall`, `VoiceCall`'s clean-up fields and `speech_timeout` | `voice.py`, `wake.py` | Video calls, confirmed call ends, and calls nobody speaks in |
+| `wakeword`, `wakeword_input`, `rtc.opus` | `wake.py`, `natives.py` | Hey Muse, and whether both features work here |
+| `linux/wakeword/build.sh` | `scripts/build_native.py` | Same sources and flags for the Android library; a test compares them |
 | `executor.COMMAND_SPECS` and helpers | `commands.py`, `compat.py` | Base command descriptions and limits |
 
 The app creates the SDK's state directory itself. The SDK empties a directory it

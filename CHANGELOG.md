@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.5.0-beta.3 — unreleased
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Say "Hey Muse" to start a voice call without touching the device. It is off
+  until you turn it on in Settings, and it is experimental: the Muse SDK's own
+  accuracy figures come from synthetic voices, and real voices have not been
+  measured. See [Hey Muse](docs/FEATURES.md#hey-muse).
+- See when it listens. The microphone stays on all that time, so a phone or
+  tablet shows a notification with a Stop listening button, and a TV shows a
+  small sign. For that, allow notifications on a phone or tablet, and "Display
+  over other apps" on a TV. Listening pauses while a TV sleeps.
+- After a restart, an update or a failure, start it again yourself: open the app
+  and touch the screen or press a key, or tap the notice on a phone or tablet.
+  Opening the app is not enough, because Muse can open it too; see
+  [When the microphone is on](docs/SECURITY.md#when-the-microphone-is-on).
+- Expect a call now and then that nobody asked for. It sends sound to Muse, and it
+  ends a call that's going on in the Muse app. A film or another device that says
+  the words can start one, too.
+- Make a video call: Video call is next to Call on the call screen. You see Muse;
+  no camera is used. There is no transcript. On phones and tablets the call can
+  continue in the background without the picture; on a TV it ends when you leave
+  the call screen.
+- Hey Muse and video calls need a microphone, as voice calls do. Where one of them
+  doesn't work, it isn't shown, and the health check says why.
+- Hear very short sounds from Muse in a call at once; before, they could wait until
+  more sound came. When Muse did not confirm the end of a call, the app now says
+  that the call failed, not that Muse didn't pick up in time.
+- Read the open-source licenses in the app, under Settings.
+
+Hey Muse and video calls have run on Android emulators, with a stand-in for Muse.
+Bluetooth headsets aren't supported yet. Whether the remote's microphone can be
+used is still being evaluated.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0-beta.2 — 2026-12-16
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

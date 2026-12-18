@@ -35,7 +35,7 @@ CI builds both universal and modern development APKs with checksums. Download ar
 | Give your device a voice and a display | Message cards, images and buttons; spoken reminders with Android TTS |
 | Play something | Native audio/video, queues, subtitles and playback controls; choose another Cast receiver |
 | Run a small routine | Local scenes triggered manually, on a schedule or by an event while the service runs |
-| Give Muse eyes and ears | Opt-in camera capture, push-to-talk, voice notes and voice calls; on-device Chinese OCR and barcode reading |
+| Give Muse eyes and ears | Opt-in camera capture, push-to-talk, voice notes, voice and video calls, and calls started by saying “Hey Muse”; on-device Chinese OCR and barcode reading |
 | Connect your home | Optional Home Assistant states/events and MQTT; outgoing actions are opt-in |
 
 The app uses the **unmodified upstream Muse Gadget SDK** for pairing and cloud communication. The Android layer adds local controls and native hardware features. This is an independent community project, not an official Muse app.
@@ -63,7 +63,7 @@ The TV uses a focusable side rail; phones use bottom navigation. Display, Media,
 
 ## Feature parity with the Linux SDK
 
-How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. Items marked `new in 0.5.0-beta.2` have run on emulators but not yet against the real Muse; the rest is planned for the next test versions.
+How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. Items marked `new in 0.5.0-beta.2` or `new in 0.5.0-beta.3` have run on emulators but not yet against the real Muse.
 
 | Feature | Status | Needs |
 | --- | --- | --- |
@@ -77,8 +77,10 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Voice calls and voice notes | new in 0.5.0-beta.2 | A microphone; on a TV without one, a USB or wired headset. Bluetooth headsets aren't supported yet |
 | Muse's replies shown as it writes them | new in 0.5.0-beta.2 | A paired Muse |
 | Remote control microphone | being evaluated | A remote with a working microphone; if the remote's microphone can't be used, a USB or wired headset works, with no promise yet |
-| Wake word | coming in 0.5.0-beta.3 | A microphone |
-| Video calls | coming in 0.5.0-beta.3 | A microphone and camera |
+| Wake word: say “Hey Muse” to start a voice call | new in 0.5.0-beta.3, experimental | A microphone. Also a permission, so that you can see when it listens: notifications on a phone or tablet, “Display over other apps” on a TV |
+| Video calls: see Muse while you talk | new in 0.5.0-beta.3 | A microphone; no camera |
+
+The wake word is off until you turn it on. The SDK's own accuracy figures for it come from synthetic voices; real voices have not been measured. [How to use Hey Muse and video calls](docs/FEATURES.md#voice-and-video-calls).
 
 Voice features are offered when the device declares a microphone or a USB or wired headset is attached; otherwise the app shows a line saying a microphone is needed. Linux-only parts (system services, installer, account isolation) are not part of this app.
 
