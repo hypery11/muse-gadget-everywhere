@@ -28,6 +28,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -943,6 +944,10 @@ class VideoDeviceTest {
         /** As upstream: a video that has stopped does not end the call. */
         @Volatile var videoStopped = false
         private val over = CountDownLatch(1)
+        @Volatile private var reason = "hung_up"
+
+        /** Ends the call from Muse's side. */
+        fun end(why: String) { reason = why; over.countDown() }
 
         override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw AssertionError("a voice call")
 
@@ -961,7 +966,7 @@ class VideoDeviceTest {
                 } catch (_: IllegalStateException) { videoStopped = true }
                 next += TestVideo.FRAME_MS
             } while (!over.await(maxOf(0, next - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS))
-            return JSONObject().put("ok", true).put("reason", "hung_up")
+            return JSONObject().put("ok", true).put("reason", reason)
         }
 
         override fun hangUp(): Boolean { over.countDown(); return true }
@@ -1128,6 +1133,27 @@ class VideoDeviceTest {
         }
     }
 
+    /** It hears a live region only while that is in the window. Muse ends the call here, so the text is set once and not again by a hang-up's second step. */
+    @Test fun aScreenReaderHearsThatTheVideoCallHasEnded() {
+        val muse = muse()
+        val said = CopyOnWriteArrayList<String>()
+        val text = AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+        instrumentation.uiAutomation.setOnAccessibilityEventListener { event ->
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && event.contentChangeTypes and text != 0 && event.packageName == context.packageName)
+                event.source?.let { if (it.liveRegion != View.ACCESSIBILITY_LIVE_REGION_NONE) said += it.text?.toString().orEmpty() }
+        }
+        try {
+            withScreen { screen ->
+                dialVideo(screen, muse)
+                waitFor("the call is announced", 3_000) { "On a video call" in said }
+                muse.end("media_lost")
+                waitFor("ended") { text(screen, "call_status") == "Call ended" }
+                waitFor("the end is announced; heard $said", 3_000) { "Call ended" in said }
+                assertEquals("The connection was lost", text(screen, "call_message"))
+            }
+        } finally { instrumentation.uiAutomation.setOnAccessibilityEventListener(null) }
+    }
+
     /** The session makes the picture on its worker, the window system the surface: the order is not fixed. */
     @Test fun thePictureShowsWhicheverIsThereFirst() {
         val made = gate()
@@ -1208,6 +1234,12 @@ class VideoDeviceTest {
         withScreen { screen ->
             waitFor("focus on Call") { onScreenNow { screen.hasWindowFocus() } && focus(screen) == "call_dial" }
             waitFor("the Video call button") { usable(screen, "call_video") }
+            // The transcript is above all three, and down leads back to the first, not to the one in the middle.
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            waitFor("focus on the transcript", 2_000) { onScreenNow { screen.currentFocus is ScrollView } }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            waitFor("focus on a button", 2_000) { onScreenNow { screen.currentFocus !is ScrollView } }
+            assertEquals("down from the transcript", "call_dial", focus(screen))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             waitFor("focus on Video call", 2_000) { focus(screen) == "call_video" }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)

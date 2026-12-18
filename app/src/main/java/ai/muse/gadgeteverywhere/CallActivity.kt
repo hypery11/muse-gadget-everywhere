@@ -52,8 +52,9 @@ class CallActivity : Activity() {
     private lateinit var videoDial: Button
     private lateinit var hangUp: Button
     private lateinit var buttons: LinearLayout
-    /** All of the screen except during a video call. */
-    private lateinit var main: View
+    /** All of the screen except during a video call, and the column in it. */
+    private lateinit var main: ScrollView
+    private lateinit var column: LinearLayout
     private val video by lazy { VideoPanel(this) }
     private var videoShown = false
     /** The video panel's surface while there is one, and the call picture that got it last. */
@@ -131,7 +132,7 @@ class CallActivity : Activity() {
             contentDescription = getString(R.string.call_transcript_label)
             setBackgroundResource(R.drawable.card)
             addView(transcriptView)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(TRANSCRIPT_DP))
         }
         content.addView(transcriptScroll)
         dial = Ui.primaryButton(this, getString(R.string.call_dial)).apply { tag = "call_dial"; setOnClickListener { onDial(false) } }
@@ -155,7 +156,11 @@ class CallActivity : Activity() {
         dial.id = View.generateViewId(); hangUp.id = View.generateViewId(); transcriptScroll.id = View.generateViewId()
         // Natural D-pad directions: the buttons sit side by side under the transcript.
         dial.nextFocusUpId = transcriptScroll.id; hangUp.nextFocusUpId = transcriptScroll.id
-        main = scroll
+        main = scroll; column = content
+        // Centred at every layout, because the buttons can change after the first one.
+        main.isFillViewport = true
+        (column.parent as LinearLayout).gravity = Gravity.CENTER
+        window.decorView.viewTreeObserver.addOnPreDrawListener { fitTranscript() }
         setContentView(main)
         mic = Hardware.micAvailable(this)
         refresh()
@@ -247,8 +252,8 @@ class CallActivity : Activity() {
             "ended" -> R.string.call_state_ended
             else -> R.string.call_state_idle
         })
-        status.text = statusText
         showVideo(active && CallSession.isVideo, statusText)
+        status.text = statusText   // after that: a screen reader hears it only when its view is in the window
         val end = if (state == "ended" && !refused) CallSession.endMessage else null
         val text = when {
             permissionNote && !active -> getString(R.string.call_needs_permission)
@@ -286,6 +291,8 @@ class CallActivity : Activity() {
         val canDial = mic && !active && !asking && !CallSession.isActive()
         dial.isEnabled = canDial; videoDial.isEnabled = canDial
         hangUp.isEnabled = active
+        // Straight down is the button in the middle, and that can be Video call.
+        transcriptScroll.nextFocusDownId = if (active) hangUp.id else dial.id
         if (active) permissionNote = false
         val focused = currentFocus
         if (active) {
@@ -295,6 +302,22 @@ class CallActivity : Activity() {
             dial.requestFocus()
         }
         closeAfterTheCall()
+    }
+
+    /**
+     * Keeps the buttons in view: where not everything fits, the transcript gives up height, down to about two lines. Asked
+     * before each draw, because buttons, messages, text size and system bars all matter. False when it has to be laid out again.
+     */
+    private fun fitTranscript(): Boolean {
+        if (videoShown) return true
+        val around = column.parent as View
+        val rest = column.height - transcriptScroll.height + around.paddingTop + around.paddingBottom
+        val height = (main.height - rest).coerceIn(dp(TRANSCRIPT_MIN_DP), dp(TRANSCRIPT_DP))
+        if (height == transcriptScroll.layoutParams.height) return true
+        transcriptScroll.layoutParams.height = height
+        transcriptScroll.requestLayout()
+        transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }   // the latest words stay in sight
+        return false
     }
 
     /** Puts the video panel on the screen or takes it off, and brings it up to date. */
@@ -385,6 +408,8 @@ class CallActivity : Activity() {
         private const val KEPT = "kept"
         private const val SHOWN_AT = "shown_at"
         private const val WANTS_VIDEO = "wants_video"
+        private const val TRANSCRIPT_DP = 220
+        private const val TRANSCRIPT_MIN_DP = 64
 
         /** How long a screen that a wake opened stays after its call, and when it shows an error. */
         @Volatile internal var closeMs = 3000L

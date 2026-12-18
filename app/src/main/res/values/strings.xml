@@ -369,6 +369,7 @@
     <string name="call_end_remote">Muse ended the call</string>
     <string name="call_end_idle">Call ended after a quiet stretch</string>
     <string name="call_end_limit">Call reached its time limit</string>
+    <string name="call_end_lost">The connection was lost</string>
     <string name="call_end_no_speech">No speech heard</string>
     <string name="call_end_mic_lost">Microphone disconnected</string>
     <string name="call_end_service_stopped">Call ended because the service stopped</string>

@@ -1156,6 +1156,7 @@ class CallDeviceTest {
             JSONObject().put("ok", true).put("reason", "remote_end") to ("remote_end" to "Muse ended the call"),
             JSONObject().put("ok", true).put("reason", "idle_timeout") to ("idle_timeout" to "Call ended after a quiet stretch"),
             JSONObject().put("ok", true).put("reason", "overall_timeout") to ("overall_timeout" to "Call reached its time limit"),
+            JSONObject().put("ok", true).put("reason", "media_lost") to ("media_lost" to "The connection was lost"),
             JSONObject().put("ok", true).put("reason", "hung_up") to ("hung_up" to "Call ended"),
             JSONObject().put("ok", false).put("error", "Muse didn't pick up in time") to ("error" to "Muse didn't pick up in time"),
             JSONObject().put("ok", false).put("error", "Not connected to Muse") to ("error" to "Not connected to Muse. Start the service first."),
@@ -1772,6 +1773,77 @@ class CallDeviceTest {
         withoutWakeScreen {
             assertTrue(CallSession.beginWakeCall(context))
             assertFalse("Hey Muse starts voice calls", CallSession.isVideo); assertNull(CallSession.picture)
+        }
+    }
+
+    /** All of Hang up, above the system's bars, with nothing scrolled. */
+    @Suppress("DEPRECATION")
+    private fun hangUpInView(activity: android.app.Activity): Boolean = onMain {
+        val window = activity.window.decorView
+        val button = window.findViewWithTag<View>("call_hangup")
+        val seen = android.graphics.Rect()
+        button.isShown && button.height > 0 && button.getGlobalVisibleRect(seen) && seen.height() == button.height && seen.width() == button.width &&
+            seen.bottom <= window.height - (window.rootWindowInsets?.systemWindowInsetBottom ?: 0) &&
+            generateSequence(button.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().all { it.scrollY == 0 }
+    }
+
+    /**
+     * Three buttons do not fit side by side there, and the third comes after the screen was laid out. The display changes while
+     * the screen is open: the launcher of Android 7 restarts itself then, and a screen opened from it meanwhile never gets destroyed.
+     */
+    @Test fun hangUpStaysInViewOnASmallPhone() {
+        org.junit.Assume.assumeFalse("needs a phone", isTv)
+        val font = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
+        val usual = context.resources.configuration.screenWidthDp
+        withActivity(CallActivity::class.java) { _, current ->
+            fun display(width: Int, scale: Float) = eventually(15000) { current().resources.configuration.let { it.screenWidthDp == width && it.fontScale == scale } }
+            try {
+                for ((width, height, scale) in listOf(Triple(360, 640, 1f), Triple(320, 568, 1f), Triple(360, 640, 2f))) {
+                    fun inView(state: String) {
+                        val end = SystemClock.elapsedRealtime() + 2000
+                        while (!hangUpInView(current())) { assertTrue("$width x $height dp, text x$scale, $state", SystemClock.elapsedRealtime() < end); Thread.sleep(20) }
+                    }
+                    val known = CountDownLatch(1)
+                    val engine = FakeEngine(); useFake(engine)
+                    CallSession.videoCheck = { known.await(30, java.util.concurrent.TimeUnit.SECONDS); answer(true) }
+                    try {
+                        shell("settings put system font_scale $scale"); shell("wm density 320"); shell("wm size ${width * 2}x${height * 2}")
+                        display(width, scale)
+                        eventually { shown(current(), "call_dial") && !shown(current(), "call_video") }
+                        inView("two buttons")
+                        known.countDown()
+                        eventually { shown(current(), "call_video") }
+                        inView("three buttons")
+                        click(current(), "call_dial")
+                        eventually { engine.runs.get() == 1 }
+                        engine.emit("""{"type":"state","state":"ready"}""")
+                        engine.emit("""{"type":"transcript","response_id":"r","text":"${"A long answer. ".repeat(60)}"}""")
+                        eventually { textOf(current(), "call_transcript").startsWith("A long answer.") }
+                        inView("in a call")
+                        engine.release.countDown()
+                        eventually { !CallSession.isActive() && enabled(current(), "call_video") }
+                        inView("after the call")
+                    } finally { known.countDown() }
+                }
+            } finally {
+                shell("wm size reset"); shell("wm density reset"); shell("settings put system font_scale $font")
+                display(usual, font)
+            }
+        }
+    }
+
+    @Test fun downFromTheTranscriptReachesHangUpInACall() {
+        org.junit.Assume.assumeTrue("needs a remote", isTv)
+        val engine = FakeEngine(); useFakeVideo(engine)
+        leaveTouchMode()
+        withActivity(CallActivity::class.java) { _, current ->
+            eventually { shown(current(), "call_video") && focused(current(), "call_dial") && onMain { current().hasWindowFocus() } }
+            dialAndWaitForRun(current, engine)
+            eventually { focused(current(), "call_hangup") }
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP)
+            eventually { current().let { a -> onMain { a.currentFocus is android.widget.ScrollView } } }
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            eventually { focused(current(), "call_hangup") }
         }
     }
 

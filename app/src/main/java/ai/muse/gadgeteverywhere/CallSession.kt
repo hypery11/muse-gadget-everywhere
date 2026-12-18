@@ -90,7 +90,7 @@ object CallSession {
 
     @Volatile var state: String = "idle"; private set
     @Volatile var endMessage: String? = null; private set
-    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, no_speech, capture_backlog, a local reason from [hangUp], no_mic (start refused), or "error". */
+    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, media_lost, no_speech, capture_backlog, a local reason from [hangUp], no_mic (start refused), or "error". */
     @Volatile var endReason: String? = null; private set
     @Volatile var transcript: String = ""; private set
     /** Who started this call, or the last one: [MANUAL] or [WAKE]. */
@@ -333,6 +333,7 @@ object CallSession {
         "remote_end", "remote_stop" -> R.string.call_end_remote
         "idle_timeout" -> R.string.call_end_idle
         "overall_timeout" -> R.string.call_end_limit
+        "media_lost" -> R.string.call_end_lost
         "no_speech" -> R.string.call_end_no_speech
         "mic_lost" -> R.string.call_end_mic_lost
         "service_stopped" -> R.string.call_end_service_stopped
