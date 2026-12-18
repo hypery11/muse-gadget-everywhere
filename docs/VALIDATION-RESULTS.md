@@ -1,5 +1,69 @@
 # Validation summary
 
+## 0.5.0-beta.3 — 2026-12-19
+
+This update adds "Hey Muse", a wake phrase that starts a voice call, and video calls. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Everything below ran on one commit, the one that sets this version. Both variants were built from a fresh clone of it, and the device tests ran on those APK files. This version was not run on a Chromecast and was not checked against the real Muse.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,263 passed, 27 skipped, none failed |
+| Overlay tests alone | 332 passed |
+| Android unit tests (JVM) | 47 passed |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 43 warnings and 2 baseline warnings per variant |
+| Packaged files | Both CA lists passed; both native libraries are there for every ABI; the modern build's 152 native libraries met 16 KiB alignment; versionCode 9; the same signing certificate as the published 0.5.0-beta.2 |
+| Repository checks | Public-file policy, documentation links, 53 script tests and workflow lint passed; no credentials found in the published tree |
+
+### Device tests
+
+Each cell is passed / skipped. A "Failed" count is given only where tests failed. On each emulator the app was installed fresh, and then each class ran once, one after another.
+
+| Device | Build | Runtime | Parity | Calls | Video calls | Hey Muse | Native libraries | Cloud |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Emulator, API 24 (Android 7.0) | Universal | 6 / 5 | 78 / 18 | 74 / 6, 2 failed | 40 / 3 | 107 / 22 | 4 / 2 | 1 / 7 |
+| Emulator, API 34 TV | Universal | 6 / 5 | 84 / 12 | 78 / 4 | 41 / 2 | 117 / 12 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 | Universal | 6 / 5 | 81 / 15 | 80 / 2 | 41 / 2 | 110 / 19 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 with 16 KiB pages | Modern | 6 / 5 | 81 / 15 | 80 / 2 | 41 / 2 | 110 / 19 | 6 / 0 | 1 / 7 |
+
+The two failed call tests on the API 24 emulator are the two that failed there in 0.5.0-beta.2, with the same numbers: `micCaptureDeliversFrames` ("frames 33", expected 15 to 30 in one second) and `voiceNoteRecordsAWavUnderTheCap` (a 44,844-byte recording, expected about 32,044). All emulators ran with a silent audio backend. On API 24 it delivers audio faster than real time, which these two tests reject; on the other three they passed. So recording at the right speed is still not shown on API 24 for the final code.
+
+The skips are by design:
+
+- Opt-in tests: 9 parity tests and 7 cloud tests against the real Muse (not run in this version), the TLS, Cast receiver and cloud runtime tests, the 2 live-proxy tests, and the camera fixture test.
+- The no-microphone check needs a device without a microphone.
+- Tests for a remote, the sign on a TV or the TV's call screen run only on a TV; tests for the notification, rotation or a call in the background run only on a phone or tablet.
+- On API 24, the tests of the call's audio-focus loss, its microphone service type, refused service types, see-through screens, HEIC photos and automation replies need a newer Android. Two tests need a speech recognizer, which that image lacks. The two tests that let the engine hear "Hey Muse" need another voice than that image's own, which the wake word model does not recognize.
+- The BLE advertising test needs Bluetooth permissions, which a fresh installation does not have. After they were granted it ran by itself and passed on the API 34 TV, API 35 and 16 KiB emulators. The API 24 emulator can't advertise.
+
+No other test was run a second time.
+
+What these tests use in place of the real thing: a stand-in for Muse; speech from each device's text-to-speech engine instead of people; generated video clips, decoded by the emulators' own decoders. On API 24 the clips are written by hand, because that emulator's own H.264 encoder, which only the tests use, crashes.
+
+### What listening and video calls cost
+
+Measured on one emulator at a time, with no other test or build running. These are emulated cores of a desktop computer, so the numbers say nothing about a TV stick or a phone.
+
+| Check | API 34 TV emulator | API 35 emulator |
+| --- | --- | --- |
+| Listening for "Hey Muse", CPU time per second of audio | The engine 10.2 to 12.3 ms, the whole app 13.9 to 17.1 ms | The engine 9.9 to 10.6 ms, the whole app 14.1 to 14.8 ms |
+| Microphone frames lost in a minute of speech and a minute of silence | None | None |
+| Receiving a video call (about 1 Mbit/s, with sound), CPU time per second | 44 to 51 ms, without decoding the picture | 44 to 45 ms, without decoding the picture |
+
+### Updates
+
+| Check | Result and scope |
+| --- | --- |
+| In-place update from the published 0.5.0-beta.2 APK, API 24 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.2, a setting was changed, an automation key made, and a scene and an Android custom command saved. It was then updated while its service was running. Afterwards the settings file with the key, the custom command, the scene, the pairing file and the device's identity were byte-identical. The service was back about 1 second after the installation, Hey Muse was off, there was no new notice and no crash report. The scene and the custom command ran, and the scene's card was on the screen. The pairing was made up and the network was off, so connecting to Muse again after an update was not tested |
+
+### Not tested
+
+- Hey Muse and video calls with the real Muse.
+- Hey Muse with real people, a real microphone, distance, noise or a TV playing.
+- Hardware video decoders, real speakers, and echo between a speaker and a microphone.
+- The 32-bit ARM and the x86 libraries: they were built and packaged, not run.
+- Battery use, and listening for longer than a few minutes.
+
+Bluetooth headsets and the remote's microphone are not in this version.
+
 ## 0.5.0-beta.2 — 2026-12-16
 
 This update adds voice calls, voice notes, dictation on the Chat page, replies shown as Muse writes them, and the `intent` targets for custom commands. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Every run in the device test table used the final code. This version was not run on a Chromecast and was not checked against the real Muse.

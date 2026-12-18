@@ -35,6 +35,8 @@
   stopped", not "Microphone stopped". On the push-to-talk screen, Listen no longer
   takes the microphone away from a call.
 - Read the open-source licenses in the app, under Settings.
+- Update in place over 0.5.0-beta.2: pairing, scenes, settings, the automation key
+  and custom commands are kept.
 
 Hey Muse and video calls have run on Android emulators, with a stand-in for Muse.
 Bluetooth headsets aren't supported yet. Whether the remote's microphone can be

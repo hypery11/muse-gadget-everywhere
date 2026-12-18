@@ -12,7 +12,7 @@ feature on that device.
 
 The default build contains two 64-bit cryptography extensions with 4 KiB ELF
 alignment. It must not be described as 16 KiB compatible. The modern build's
-148 native ELF files pass the 16 KiB load-segment check, and the APK passes
+152 native ELF files (148 before 0.5.0-beta.3) pass the 16 KiB load-segment check, and the APK passes
 `zipalign -c -P 16 4`. Its runtime was also exercised on an actual 16 KiB emulator.
 
 ## 0.3.0 validation matrix
