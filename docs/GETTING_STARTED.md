@@ -56,7 +56,7 @@ For ADB-only setup, the legacy `muse_token.txt` import in the app’s external `
 
 **Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches and, on a TV, Hey Muse. Battery exemption can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
 
-Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Test version 0.5.0-beta.3 adds [Hey Muse](FEATURES.md#hey-muse), which listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving settings stops the service; return Home and start it again.
+Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Test version 0.5.0-beta.3 adds [Hey Muse](FEATURES.md#hey-muse), which listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving a change there stops the service; return Home and start it again.
 
 ## Troubleshooting
 

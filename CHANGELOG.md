@@ -5,9 +5,10 @@
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
 
 - Say "Hey Muse" to start a voice call without touching the device. It is off
-  until you turn it on in Settings, and it is experimental: the Muse SDK's own
-  accuracy figures come from synthetic voices, and real voices have not been
-  measured. See [Hey Muse](docs/FEATURES.md#hey-muse).
+  until you turn it on in Settings, and it is experimental. In the Muse SDK's own
+  figures, the words heard come from synthetic voices and the mistaken starts from
+  recorded sound; real voices have not been measured. See
+  [Hey Muse](docs/FEATURES.md#hey-muse).
 - See when it listens. The microphone stays on all that time, so a phone or
   tablet shows a notification with a Stop listening button, and a TV shows a
   small sign. For that, allow notifications on a phone or tablet, and "Display
@@ -22,12 +23,17 @@
 - Make a video call: Video call is next to Call on the call screen. You see Muse;
   no camera is used. There is no transcript. On phones and tablets the call can
   continue in the background without the picture; on a TV it ends when you leave
-  the call screen.
+  the call screen, or when Muse or another app opens a screen over it.
 - Hey Muse and video calls need a microphone, as voice calls do. Where one of them
   doesn't work, it isn't shown, and the health check says why.
 - Hear very short sounds from Muse in a call at once; before, they could wait until
   more sound came. When Muse did not confirm the end of a call, the app now says
   that the call failed, not that Muse didn't pick up in time.
+- Press Save in Settings without having changed anything, and the service goes on,
+  and Hey Muse with it. Before, Save always stopped the service.
+- When another app takes the sound and the call ends, the app now says "Call audio
+  stopped", not "Microphone stopped". On the push-to-talk screen, Listen no longer
+  takes the microphone away from a call.
 - Read the open-source licenses in the app, under Settings.
 
 Hey Muse and video calls have run on Android emulators, with a stand-in for Muse.

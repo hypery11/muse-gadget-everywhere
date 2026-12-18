@@ -56,6 +56,7 @@ Open **Chat → Call Muse** and choose **Call** or **Video call**. The device ha
 | Camera | Not used | Not used: you see Muse, Muse doesn't see you |
 | You leave the call screen on a phone or tablet | The call goes on, with a notification and **Hang up** | The same; the picture is back when you return |
 | You leave it on a TV | The call ends | The call ends |
+| On a TV, Muse or another app opens a screen over it, for example a card or a film | The call ends | The call ends |
 
 If the app's notifications are off, leaving the screen ends the call on a phone or tablet, too.
 
@@ -82,10 +83,10 @@ It is **off until you turn it on**, and it is experimental. These are the Muse S
 
 1. Pair the device. Hey Muse listens only while the service is connected to Muse.
 2. Open **Device → Settings → Hey Muse**.
-3. Allow the app to show you when it listens. On a TV, choose **Grant overlay** there and allow **Display over other apps**. If your TV has no such page, run `adb shell appops set ai.muse.gadgeteverywhere SYSTEM_ALERT_WINDOW allow` once from a computer. On a phone or tablet, the app's notifications have to be allowed; if you refused them before, change that in Android's settings.
+3. Allow the app to show you when it listens. On a TV, choose **Grant overlay** there and allow **Display over other apps**. If your TV has no such page, run `adb shell appops set ai.muse.gadgeteverywhere SYSTEM_ALERT_WINDOW allow` once from a computer. On a phone or tablet, the app's notifications have to be allowed; if you refused them before, choose **Notification settings** there.
 4. Switch on **Listen for Hey Muse**. Read the notice, choose **Turn on**, and allow the microphone.
 
-The switch and the sensitivity apply at once, without **Save settings**. If Settings has no Hey Muse section, the health check under **Device → Diagnostics & setup** says why, in the line "Hey Muse".
+The switch and the sensitivity apply at once, without **Save settings**. Pressing it as well does no harm: it stops the service only when something else on the page has changed. If Settings has no Hey Muse section, the health check under **Device → Diagnostics & setup** says why, in the line "Hey Muse".
 
 ### What you see
 
@@ -104,19 +105,21 @@ It **pauses** and goes on by itself:
 
 It **stops** until you turn the switch on again when you choose **Stop listening** in the notification. Swiping the notification away (possible on Android 14 and later) does the same.
 
-It **stops, with the switch still on,** after a restart, an app update or a failure, when the service stops, and when you take away a permission it needs. To bring it back:
+It **stops, with the switch still on,** after a restart, an app update or a failure, when the service stops (also because you saved a change in Settings), and when you take away a permission it needs. To bring it back:
 
-- Open the app and touch the screen or press a key. Opening it is not enough; [here is why](SECURITY.md#when-the-microphone-is-on). If the service is stopped, choose **Start service**.
+- Open the app and touch the screen or press a key. Opening it is not enough; [here is why](SECURITY.md#when-the-microphone-is-on). If the service is stopped, choose **Start service** on Home; until then, Settings says that it is missing.
+- If you use TalkBack and touching the screen does not bring it back, turn the switch off and on, or tap the notice.
 - Or, on a phone or tablet, tap the notice **Tap to resume Hey Muse** if it is there. A TV shows no notice.
 
 ### Good to know
 
 - Every start, also one by mistake, opens a call that sends sound to Muse. It also ends a call that's going on in the Muse app.
+- On a TV, the call ends when Muse or another app opens a screen over it. That includes what you ask for in the call, for example a card or a film.
 - A film, a song or another device that says the words can start a call, too.
 - The microphone is on all the time while it listens. That uses battery; how much has not been measured. Android 12 and later also show their own microphone indicator.
 - A TV stick can stay awake while the TV itself is off. It then goes on listening, and nobody sees the sign. To avoid that, let the stick go to sleep with the TV, unplug the headset, or turn the switch off.
 - On Android 9 and earlier, no other app can record while Hey Muse listens.
-- During a call that Hey Muse started, you can't start another call, a voice note or dictation.
+- During a call, also one that Hey Muse started, you can't start another call, a voice note, dictation or **Listen** on the push-to-talk screen.
 - With Hey Muse on, a call you start right after opening the app can show "Connecting…" for up to 10 seconds.
 
 ## Sensors, events and offline rules
@@ -131,7 +134,7 @@ Events are persisted with stable IDs, expiry and delivery state. The store keeps
 
 ## Home Assistant and MQTT
 
-Enter credentials directly under **Device controls → Settings**. Saving settings stops the service; start it again to apply connections. Commands cannot edit these settings or read their secrets.
+Enter credentials directly under **Device controls → Settings**. Saving a change stops the service; start it again to apply it. Commands cannot edit these settings or read their secrets.
 
 | Integration | Setup | Commands and controls |
 |---|---|---|
