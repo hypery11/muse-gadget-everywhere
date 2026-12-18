@@ -64,6 +64,8 @@
     <string name="wake_needs_overlay">On a TV, Hey Muse shows a small sign while it listens. Allow Display over other apps first.</string>
     <string name="wake_needs_notifications">Hey Muse shows a notification while it listens. Allow notifications first.</string>
     <string name="wake_needs_permission">Hey Muse needs microphone permission.</string>
+    <string name="wake_notification_settings">Notification settings</string>
+    <string name="wake_needs_service">Hey Muse listens only while the service runs. Start the service on Home.</string>
     <string name="wake_stopped">Listening stopped. Turn Hey Muse off and on to start it again.</string>
     <string name="wake_listening">Listening for Hey Muse</string>
     <string name="wake_paused">Hey Muse is paused</string>
@@ -73,7 +75,7 @@
     <string name="wake_resume_stopped">Listening stopped. Tap here to start it again.</string>
     <string name="stop_service">Stop service</string>
     <string name="settings_title">Settings</string>
-    <string name="settings_help">Settings stay on this device. Saving stops the runtime; start it again to apply changes. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network. The network proxy comes from Android\'s network settings and is read when the service starts, so a proxy change takes effect after you stop and start the service.</string>
+    <string name="settings_help">Settings stay on this device. Saving a change stops the service; start it again to apply the change. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network. The network proxy comes from Android\'s network settings and is read when the service starts, so a proxy change takes effect after you stop and start the service.</string>
     <string name="ha_url">Home Assistant URL</string>
     <string name="ha_token">Home Assistant access token</string>
     <string name="ha_entities">Watch entity IDs (comma-separated; empty watches all)</string>
@@ -98,6 +100,7 @@
     <string name="save_settings">Save settings</string>
     <string name="invalid_port">Port must be 1–65535.</string>
     <string name="settings_saved">Saved. Start the service again to apply settings.</string>
+    <string name="settings_saved_unchanged">Saved.</string>
     <string name="service_start_failed">Could not start the service. Open the app and check permissions.</string>
     <string name="service_unpaired">Not paired — local controls are available</string>
     <string name="service_reconnecting">Reconnecting to Muse</string>

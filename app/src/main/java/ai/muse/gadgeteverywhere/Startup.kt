@@ -31,6 +31,11 @@ object Startup {
     fun openOverlaySettings(activity: Activity) = openSettings(activity,
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
 
+    /** The system page for this app's notifications; before Android 8 there is none, and the page about the app has them. */
+    fun openNotificationSettings(activity: Activity) = openSettings(activity,
+        if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+
     /**
      * Open a system settings page that may not exist on this build
      * (TVs often lack the battery-exemption list). Never crash: say so.

@@ -30,6 +30,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
 import android.widget.CompoundButton
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -151,6 +152,8 @@ class WakeDeviceTest {
         const val NEEDS_OVERLAY = "On a TV, Hey Muse shows a small sign while it listens. Allow Display over other apps first."
         const val NEEDS_NOTIFICATIONS = "Hey Muse shows a notification while it listens. Allow notifications first."
         const val STOPPED_LINE = "Listening stopped. Turn Hey Muse off and on to start it again."
+        const val NEEDS_PERMISSION = "Hey Muse needs microphone permission."
+        const val NEEDS_SERVICE = "Hey Muse listens only while the service runs. Start the service on Home."
         const val DISCLOSURE = "Hey Muse is experimental. Measured on synthetic voices, it wakes by mistake about 0.3 to 1.4 times an hour " +
             "(low to high sensitivity); real voices haven't been measured. Each wake starts a call that sends audio to Muse, and a call " +
             "that hears no speech in its first 5 seconds ends. It also ends a call that's going on in the Muse app. " +
@@ -566,7 +569,7 @@ class WakeDeviceTest {
         withActivity(SettingsActivity::class.java) { _, current ->
             eventually { shown(current(), "wake_word") }
             click(current(), "wake_word")
-            eventually { text(current(), "wake_line") == "Hey Muse needs microphone permission." }
+            eventually { text(current(), "wake_line") == NEEDS_PERMISSION }
             assertFalse(checked(current()))
             assertFalse(WakeWord.enabled(context))
             // Granted in the system's settings meanwhile, and taken away again with the switch on.
@@ -575,7 +578,7 @@ class WakeDeviceTest {
             CallSession.permissionCheck = { true }; refresh()
             assertFalse(shown(current(), "wake_line"))
             writeSwitch(true); CallSession.permissionCheck = { false }; refresh()
-            assertTrue(shown(current(), "wake_line") && text(current(), "wake_line") == "Hey Muse needs microphone permission.")
+            assertTrue(shown(current(), "wake_line") && text(current(), "wake_line") == NEEDS_PERMISSION)
         }
     }
 
@@ -586,7 +589,7 @@ class WakeDeviceTest {
         withActivity(SettingsActivity::class.java) { scenario, current ->
             eventually { shown(current(), "wake_word") }
             assertEquals(NEEDS_OVERLAY, text(current(), "wake_line"))
-            assertTrue(shown(current(), "wake_overlay"))
+            assertTrue(shown(current(), "wake_overlay")); assertFalse(shown(current(), "wake_notifications"))
             assertEquals("Grant overlay", text(current(), "wake_overlay"))
             click(current(), "wake_word")
             Thread.sleep(300)
@@ -613,6 +616,111 @@ class WakeDeviceTest {
             Thread.sleep(300)
             assertFalse(checked(current())); assertFalse(WakeWord.enabled(context))
         }
+    }
+
+    /** The system's own page for this app's notifications, or before Android 8 the one with everything about the app. */
+    @Test fun theNotificationLineHasAButtonToTheSettings() {
+        assumeFalse("a TV shows a sign instead", isTv)
+        GadgetService.notificationCheck = { false }
+        val page = if (Build.VERSION.SDK_INT >= 26) IntentFilter("android.settings.APP_NOTIFICATION_SETTINGS")
+            else IntentFilter("android.settings.APPLICATION_DETAILS_SETTINGS").apply { addDataScheme("package") }
+        val asked = Instrumentation.ActivityMonitor(page, null, false)
+        instrumentation.addMonitor(asked)
+        try {
+            withActivity(SettingsActivity::class.java) { _, current ->
+                eventually { shown(current(), "wake_notifications") && text(current(), "wake_line") == NEEDS_NOTIFICATIONS }
+                assertEquals("Notification settings", text(current(), "wake_notifications"))
+                val screen = current()
+                click(screen, "wake_notifications")
+                eventually(10000, "this app's page is in front") {
+                    inFront() == null && instrumentation.uiAutomation.rootInActiveWindow.let {
+                        it != null && it.packageName != context.packageName && it.findAccessibilityNodeInfosByText("Muse Gadget Everywhere").isNotEmpty()
+                    }
+                }
+                assertTrue("it asked for that page", asked.hits > 0)
+                GadgetService.notificationCheck = { true }
+                shell("input keyevent KEYCODE_BACK")
+                eventually(10000, "back on the screen") { inFront() === screen }
+                eventually { !shown(screen, "wake_line") && !shown(screen, "wake_notifications") }
+            }
+        } finally { instrumentation.removeMonitor(asked) }
+    }
+
+    /** Hey Muse is on, and nothing else is missing: without the service it does not listen, and the page says so. */
+    @Test fun settingsSayThatHeyMuseWaitsForTheService() {
+        holdConnectionReports()
+        writeSwitch(true)
+        withActivity(SettingsActivity::class.java) { _, current ->
+            eventually { shown(current(), "wake_line") && text(current(), "wake_line") == NEEDS_SERVICE }
+            val screen = current()
+            fun refresh() = instrumentation.runOnMainSync { screen.deviceCallback.onAudioDevicesAdded(emptyArray()) }
+            CallSession.permissionCheck = { false }; refresh()
+            assertEquals("what is missing comes first", NEEDS_PERMISSION, text(screen, "wake_line"))
+            CallSession.permissionCheck = { true }; Hardware.micOverride = false; refresh()
+            assertEquals(NEEDS_MIC, text(screen, "wake_line"))
+            Hardware.micOverride = true; refresh()
+            assertEquals(NEEDS_SERVICE, text(screen, "wake_line"))
+
+            // It hears of the service while it stays in front, with nobody touching it.
+            onMain { GadgetService.start(context) }
+            eventually(15000, "the line goes") { GadgetService.foregroundTypeForTest() >= 0 && !shown(screen, "wake_line") }
+            assertFalse("nobody is there", WakeWord.isArmed())
+            onMain { GadgetService.stop(context) }
+            eventually(10000, "the line comes back") { shown(screen, "wake_line") && text(screen, "wake_line") == NEEDS_SERVICE }
+
+            // The switch starts the service, which takes a moment: no reason to send the user to Home.
+            writeSwitch(false); refresh()
+            assertFalse("nothing to say while it is off", shown(screen, "wake_line"))
+            val flashed = onMain { screen.window.decorView.let { it.findViewWithTag<View>("wake_word").performClick(); it.findViewWithTag<View>("wake_line").visibility == View.VISIBLE } }
+            assertFalse("not while the service starts", flashed)
+            eventually(15000, "armed, with the service") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+            assertFalse(shown(screen, "wake_line"))
+        }
+    }
+
+    /** What the toast says that [act] brings up. Newer systems add the app's name, and throw away a fourth toast within 20 seconds. */
+    private fun toast(act: () -> Unit): String = instrumentation.uiAutomation.executeAndWaitForEvent(act, {
+        it.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && it.packageName == context.packageName &&
+            it.className?.startsWith("android.widget.Toast") == true
+    }, 10000).text.first().toString()
+
+    private fun save(screen: Activity): String = toast { instrumentation.runOnMainSync { findButton(screen.window.decorView, "Save settings")!!.performClick() } }
+
+    /** Turning the switch on and then pressing Save is what people do, and the first time nothing was ever stored before. */
+    @Test fun saveWithoutAChangeLeavesHeyMuseListening() {
+        AppSettings.write(context, JSONObject())
+        startService()
+        withActivity(SettingsActivity::class.java) { _, current ->
+            eventually { shown(current(), "wake_word") }
+            click(current(), "wake_word")
+            eventually { WakeWord.isListening() }
+            val screen = current()
+            assertEquals("Saved.", save(screen))
+            eventually { screen.isFinishing }
+            stays(1000, "it goes on listening") { WakeWord.isListening() && wake.runs.get() == 1 && GadgetService.foregroundTypeForTest() >= 0 }
+        }
+    }
+
+    @Test fun saveWithAChangeStopsTheService() {
+        AppSettings.write(context, JSONObject())
+        startService()
+        withActivity(SettingsActivity::class.java) { _, current ->
+            val screen = current()
+            onMain { screen.window.decorView.findViewWithTag<CompoundButton>("call_full_duplex").isChecked = true }
+            assertEquals("Saved. Start the service again to apply settings.", save(screen))
+            eventually(10000, "the service stops") { screen.isFinishing && GadgetService.foregroundTypeForTest() < 0 }
+        }
+    }
+
+    @Test fun settingsAreTheSameOnlyIfTheyMeanTheSame() {
+        fun same(a: String, b: String) = AppSettings.same(JSONObject(a), JSONObject(b)).also { assertEquals("both ways", it, AppSettings.same(JSONObject(b), JSONObject(a))) }
+        assertTrue("off is as good as not there", same("""{"wake_word":true,"developer":false,"ha_url":""}""", """{"wake_word":true}"""))
+        assertTrue(same("{}", "{}"))
+        assertFalse("on", same("""{"developer":true}""", "{}"))
+        assertFalse("another address", same("""{"ha_url":"https://a.example"}""", """{"ha_url":"https://b.example"}"""))
+        assertFalse("an address taken out", same("""{"ha_url":"https://a.example"}""", "{}"))
+        assertFalse("a new key", same("""{"automation_api":true,"automation_key":"a"}""", """{"automation_api":true,"automation_key":"b"}"""))
+        assertFalse("something this screen does not know, which Save drops", same("{}", """{"older":"1"}"""))
     }
 
     @Test fun saveKeepsTheWakeSettings() {

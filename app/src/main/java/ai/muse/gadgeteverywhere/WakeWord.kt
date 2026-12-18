@@ -272,6 +272,7 @@ object WakeWord {
 
     /** The service runs again. Without the user here (at boot, or restarted by the system) it does not listen: say how to get that back. */
     internal fun serviceStarted() {
+        changed()   // the settings page says when the service is missing
         if (!enabled(app) || synchronized(lock) { armed }) return
         if (userIsHere()) startIfEnabled() else postResumeNotice()
     }
@@ -280,6 +281,7 @@ object WakeWord {
     internal fun serviceStopped(failed: Boolean) {
         serviceFailed = failed && enabled(app)
         disarm(failed)
+        changed()
     }
 
     internal fun connectionChanged() = update()

@@ -32,6 +32,7 @@ class SettingsActivity : Activity() {
     private lateinit var wakeSwitch: Switch
     private lateinit var wakeLine: TextView
     private lateinit var wakeOverlay: View
+    private lateinit var wakeNotifications: View
     private lateinit var wakeLevels: RadioGroup
     private var wakeRefused = false
     /** The user gave the permission for the switch; it goes on once this screen is in front, because only then may the service get the microphone. */
@@ -177,11 +178,13 @@ class SettingsActivity : Activity() {
                     if (port.isNotEmpty() && (port.toIntOrNull() ?: 0) !in 1..65535) {
                         Toast.makeText(this@SettingsActivity, R.string.invalid_port, Toast.LENGTH_LONG).show()
                     } else {
+                        // Nothing to apply, then: the service goes on, and with it Hey Muse, whose switch above works without Save.
+                        val unchanged = AppSettings.same(result, stored)
                         try {
                             AppSettings.write(this@SettingsActivity, result)
-                            GadgetService.stop(this@SettingsActivity)
+                            if (!unchanged) GadgetService.stop(this@SettingsActivity)
                             keyHint.visibility = android.view.View.GONE
-                            Toast.makeText(this@SettingsActivity, R.string.settings_saved, Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@SettingsActivity, if (unchanged) R.string.settings_saved_unchanged else R.string.settings_saved, Toast.LENGTH_LONG).show()
                             finish()
                         } catch (_: Exception) {
                             Toast.makeText(this@SettingsActivity, R.string.settings_save_failed, Toast.LENGTH_LONG).show()
@@ -217,6 +220,10 @@ class SettingsActivity : Activity() {
             tag = "wake_overlay"
             setOnClickListener { Startup.openOverlaySettings(this@SettingsActivity) }
         }
+        wakeNotifications = Ui.secondaryButton(this, getString(R.string.wake_notification_settings)).apply {
+            tag = "wake_notifications"
+            setOnClickListener { Startup.openNotificationSettings(this@SettingsActivity) }
+        }
         wakeLevels = RadioGroup(this).apply {
             tag = WakeWord.SENSITIVITY
             addView(Ui.bodyText(this@SettingsActivity, 14f).apply { text = getString(R.string.wake_sensitivity); setPadding(0, 12, 0, 0) })
@@ -230,7 +237,7 @@ class SettingsActivity : Activity() {
                 })
             }
         }
-        for (view in listOf(wakeSwitch, wakeLine, wakeOverlay, wakeLevels)) panel.addView(view)
+        for (view in listOf(wakeSwitch, wakeLine, wakeOverlay, wakeNotifications, wakeLevels)) panel.addView(view)
     }
 
     /**
@@ -250,6 +257,8 @@ class SettingsActivity : Activity() {
             missing != null -> missing
             (wakeRefused || WakeWord.enabled(this)) && !CallSession.permissionCheck(this) -> getString(R.string.wake_needs_permission)
             WakeWord.stoppedByItself() -> getString(R.string.wake_stopped)
+            // Not while the switch is starting the service: it is armed by then.
+            WakeWord.enabled(this) && !GadgetService.running && !WakeWord.isArmed() -> getString(R.string.wake_needs_service)
             else -> null
         }
         fun show(view: View, on: Boolean) { view.visibility = if (on) View.VISIBLE else View.GONE }
@@ -257,6 +266,7 @@ class SettingsActivity : Activity() {
         show(wakeLine, ready && line != null)
         if (wakeLine.text.toString() != line.orEmpty()) wakeLine.text = line.orEmpty()
         show(wakeOverlay, usable && Hardware.isTv(this) && !Settings.canDrawOverlays(this))
+        show(wakeNotifications, usable && !Hardware.isTv(this) && !GadgetService.notificationsVisible(this))
         wakeSwitch.isChecked = WakeWord.enabled(this)
         wakeLevels.findViewWithTag<RadioButton>("${WakeWord.SENSITIVITY}_${WakeWord.sensitivity(this)}").isChecked = true
     }
