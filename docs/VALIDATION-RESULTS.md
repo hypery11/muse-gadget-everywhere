@@ -11,7 +11,7 @@ This update adds "Hey Muse", a wake phrase that starts a voice call, and video c
 | Android unit tests (JVM) | 47 passed |
 | Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 43 warnings and 2 baseline warnings per variant |
 | Packaged files | Both CA lists passed; both native libraries are there for every ABI; the modern build's 152 native libraries met 16 KiB alignment; versionCode 9; the same signing certificate as the published 0.5.0-beta.2 |
-| Repository checks | Public-file policy, documentation links, 53 script tests and workflow lint passed; no credentials found in the published tree |
+| Repository checks | Public-file policy, documentation links and 53 script tests passed; the workflow lint had no errors and five style notes on older lines; no credentials found in the published tree |
 
 ### Device tests
 
