@@ -1927,12 +1927,15 @@ class WakeDeviceTest {
         assumeTrue("a phone opens none", isTv)
         CallActivity.closeMs = 1000
         whileListening { _, _ ->
-            home(); wakeUp()
+            home(); wakeUp(); say(READY)
+            val screen = screen()!!
+            eventually { text(screen, "call_status") == "Listening" }
+            key(screen)
+            onMain { screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) }
             say(over("remote_end"))
             eventually { CallSession.state == "ended" }
-            val screen = screen()!!
             onMain { screen.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 1)); screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN)) }
-            eventually(what = "the rest of a press made elsewhere is none") { screen.isDestroyed }
+            eventually(what = "a press during the call does not count, nor does the rest of it after the end") { screen.isDestroyed }
             wakeUp()
             val next = screen()!!
             say(over("remote_end"))
@@ -1944,6 +1947,34 @@ class WakeDeviceTest {
             val recreated = screen()!!
             stays(1500, "also after it was rebuilt") { screen() === recreated }
             onMain { recreated.finish() }
+        }
+    }
+
+    /** Who hangs up wants back what was on. */
+    @Test fun hangingUpAWakeCallOnATvLetsItsScreenClose() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 1000
+        whileListening { _, _ ->
+            home()
+            try {
+                for (how in listOf("remote", "touch")) {
+                    wakeUp(); say(READY)
+                    val screen = screen()!!
+                    eventually { text(screen, "call_status") == "Listening" }
+                    if (how == "remote") {
+                        instrumentation.setInTouchMode(false)
+                        eventually(what = "Hang up has the focus") { onMain { screen.hasWindowFocus() && screen.currentFocus?.tag == "call_hangup" } }
+                        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    } else touch(screen, view(screen, "call_hangup")!!)
+                    eventually(2000, "$how hangs up") { CallSession.state == "ended" }
+                    assertEquals("hung_up", CallSession.endReason)
+                    val ended = CallSession.endedAt
+                    eventually(what = "$how: it closes") { screen.isFinishing }
+                    assertTrue("$how: not before its time", SystemClock.elapsedRealtime() - ended >= 1000)
+                    eventually(what = "$how: what was on is back") { screen.isDestroyed && inFront() == null }
+                    eventually { WakeWord.isListening() && !CallSession.isActive() }
+                }
+            } finally { instrumentation.setInTouchMode(false) }
         }
     }
 

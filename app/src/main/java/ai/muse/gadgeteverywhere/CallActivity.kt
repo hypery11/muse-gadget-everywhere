@@ -28,7 +28,8 @@ import java.lang.ref.WeakReference
  * The call screen. The call itself lives in [CallSession]; this only shows it and sends taps.
  *
  * On a TV a wake opens it by itself ([showForWake]), maybe by mistake and with nobody near. Such a screen closes itself a
- * moment after its call, so that it does not cover what was on, unless the user has pressed a key on it.
+ * moment after its call, so that it does not cover what was on, unless the user presses a key on it after the end. A press
+ * during the call does not count: who hangs up wants back what was on.
  */
 class CallActivity : Activity() {
     private lateinit var status: TextView
@@ -47,7 +48,7 @@ class CallActivity : Activity() {
     private var asking = false
     private var permissionNote = false
     private val byWake get() = intent.getBooleanExtra(BY_WAKE, false)
-    /** The user pressed something here, so the screen is theirs to close. */
+    /** The user pressed something here after a call, so the screen is theirs to close. */
     private var kept = false
     /** When this screen first came up (elapsedRealtime), also after it was recreated. */
     private var shownAt = 0L
@@ -172,14 +173,18 @@ class CallActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) keep()
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pressed()
         return super.dispatchKeyEvent(event)
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) keep()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) pressed()
         return super.dispatchTouchEvent(event)
     }
-    private fun keep() { kept = true; handler.removeCallbacks(close) }
+    private fun pressed() {
+        if (CallSession.state != "ended") return
+        kept = true
+        handler.removeCallbacks(close)
+    }
 
     /** The time counts from the call's end, or from when the screen came up if the call had ended before; a recreated screen goes on with it. */
     private fun closeAfterTheCall() {

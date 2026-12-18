@@ -1957,6 +1957,8 @@ class ParityDeviceTest {
             "Can't use this image" to "Can't use this image",
             "The Muse refused the upload (HTTP 500)" to "The Muse refused the upload (HTTP 500)",
             "A call is already in progress" to "A call is already in progress",
+            "Couldn't start call audio" to "Couldn't start call audio",
+            "Call audio stopped" to "Call audio stopped",
             "Couldn't start the microphone or speaker" to "Couldn't start the microphone or speaker",
             "the reply stream failed (ClientConnectorError)" to "Something went wrong",
             "PyException: boom" to "Something went wrong",

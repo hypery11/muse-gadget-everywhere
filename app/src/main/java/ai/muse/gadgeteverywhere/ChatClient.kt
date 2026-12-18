@@ -146,6 +146,8 @@ object ErrorText {
         "Couldn't find your Muse's computer; pair again if this keeps happening",
         "Muse didn't pick up in time",
         "Microphone stopped",
+        "Couldn't start call audio",
+        "Call audio stopped",
         "Invalid call options",
     )
     private val uploadRefused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)""")
