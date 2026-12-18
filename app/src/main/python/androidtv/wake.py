@@ -32,6 +32,7 @@ CONNECTED_CHECK_S = 2         # per wake; capture keeps queueing inside upstream
 FAILURE_PAUSE_S = 1.0         # after call_failed, so a failure that repeats at once is not a busy loop
 DEFAULT_OPTIONS = {"sensitivity": "default", "full_duplex": False}
 NO_CALL_AUDIO = "Couldn't start call audio"
+CALL_AUDIO_STOPPED = "Call audio stopped"   # the speaker went; the microphone did not
 
 STOPPED = {"ok": True, "reason": "stopped"}
 
@@ -252,7 +253,7 @@ async def _wake_call(source, wake_input, listener, options, stop_event):
         log.info("hey muse: wake")
         voice._emit(listener, {"type": "wake"})
         state = {}
-        task = asyncio.ensure_future(_call(source, wake_input, listener, options, state))
+        task = asyncio.ensure_future(_call(source, wake_input, listener, options, state, stop_event))
         with _lock:
             _call_task = task   # a hang-up since the wake is cancelled by its callback, which runs after this
         await _until_stop(task, stop_event)
@@ -268,12 +269,11 @@ def _outcome(task, call, hung: bool, stop_event, listener, bridge):
     if stop_event.is_set():
         voice._emit(listener, {"type": "call_ended", "reason": "stopped"})
         return STOPPED, False
-    # A call whose end-call was not confirmed may still be open: no second call after it.
+    # A call whose end-call was not confirmed may still be open: no second call after it. (cleanup_cancelled
+    # alone is not that: upstream sets it when a hang-up reaches a clean-up that then completes.)
     unconfirmed = getattr(call, "cleanup_error", None)
-    if unconfirmed is None and getattr(call, "cleanup_cancelled", False):
-        unconfirmed = asyncio.CancelledError()
     if unconfirmed is not None:
-        _call_failed(listener, unconfirmed)
+        _call_failed(listener, unconfirmed, f"The call failed ({type(unconfirmed).__name__})")
         return _failure(unconfirmed), False
     if task.cancelled():
         if hung:
@@ -286,10 +286,11 @@ def _outcome(task, call, hung: bool, stop_event, listener, bridge):
     if isinstance(exc, voice.AudioStopped):
         if hung:   # Kotlin hangs up and then closes the audio at once
             return _call_ended(listener, "hung_up"), False
-        _call_failed(listener, exc)
         if bridge.isActive():   # only the call phase ended (the speaker lost its focus): capture goes on
+            _call_failed(listener, exc, CALL_AUDIO_STOPPED)
             return None, True
-        return _failure(exc), False   # the capture is gone
+        _call_failed(listener, exc)   # the capture is gone
+        return _failure(exc), False
     _call_failed(listener, exc)
     return None, True
 
@@ -300,34 +301,48 @@ def _call_ended(listener, reason: str):
     return None
 
 
-def _call_failed(listener, exc: BaseException) -> None:
+def _call_failed(listener, exc: BaseException, text: str | None = None) -> None:
     log.warning("hey muse: call failed (%s)", type(exc).__name__)
-    text = NO_CALL_AUDIO if isinstance(exc, _NoCallAudio) else voice.error_text(exc)
+    if text is None:
+        text = NO_CALL_AUDIO if isinstance(exc, _NoCallAudio) else voice.error_text(exc)
     voice._emit(listener, {"type": "call_failed", "error": text})
 
 
-async def _call(source, wake_input, listener, options, state) -> str:
-    """One wake call: the CallAudio's call phase, the connection check, then upstream's call."""
+async def _call(source, wake_input, listener, options, state, stop_event) -> str:
+    """One wake call: the connection check, the CallAudio's call phase, then upstream's call."""
     voice._emit(listener, {"type": "state", "state": "connecting"})
+    # Not on the loop: capture keeps queueing meanwhile. Before beginCall, so a wake without a connection never
+    # takes audio focus from the TV's media.
     try:
-        # Not on the loop: capture keeps queueing meanwhile. beginCall is waited for even when cancelled, so
-        # that endCall below never runs before it.
+        await _in_thread(lambda: service.with_session(voice._nothing, CONNECTED_CHECK_S))
+    except Exception:
+        raise voice._NotConnected from None
+    began = False
+    try:
+        began = True   # endCall follows every started beginCall, which is waited for even when cancelled
         if not await _in_thread(source._bridge.beginCall, uninterruptible=True):
             raise _NoCallAudio
-        try:
-            await _in_thread(lambda: service.with_session(voice._nothing, CONNECTED_CHECK_S))
-        except Exception:
-            raise voice._NotConnected from None
         call_options = {**voice.DEFAULT_OPTIONS, "full_duplex": options["full_duplex"]}
         return await voice._invoke(
             source, True, listener, call_options, source=wake_input,
             call_extra={"speech_timeout": WAKE_SPEECH_TIMEOUT_S, "speech_after_bytes": wake_input.preroll_bytes},
-            on_call=lambda call: state.update(call=call))
+            on_call=lambda call: _call_made(call, state, stop_event))
     finally:
-        try:
-            source._bridge.endCall()
-        except Exception as exc:
-            log.warning("could not end the call audio (%s)", type(exc).__name__)
+        if began:
+            try:
+                source._bridge.endCall()
+            except Exception as exc:
+                log.warning("could not end the call audio (%s)", type(exc).__name__)
+
+
+def _call_made(call, state, stop_event) -> None:
+    """Python 3.11's wait_for can swallow a cancel that arrives as its inner await finishes: a hang-up or stop
+    that was asked for must not start the call."""
+    state["call"] = call
+    with _lock:
+        hung = _hung
+    if hung or stop_event.is_set():
+        raise asyncio.CancelledError
 
 
 async def _in_thread(fn, *, uninterruptible: bool = False):

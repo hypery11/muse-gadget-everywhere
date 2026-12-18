@@ -468,7 +468,7 @@ def test_stop_during_the_connection_check_returns_at_once(rig):
     assert time.monotonic() - started < 1
     blocked.set()
     assert rig.world.sessions == []
-    assert rig.bridge.end_calls == rig.bridge.begin_calls == 1
+    assert rig.bridge.end_calls == rig.bridge.begin_calls == 0
 
 
 def test_stop_between_a_call_and_the_next_round(rig):
@@ -510,23 +510,22 @@ def test_a_backlog_error_returns_to_listening(rig):
     assert rig.stop_and_join() == STOPPED
 
 
-@pytest.mark.parametrize("flag,error", [("cleanup_error", "OSError"), ("cleanup_cancelled", "CancelledError")])
-def test_a_call_whose_end_was_not_confirmed_ends_the_run(rig, flag, error):
+def test_a_call_whose_end_was_not_confirmed_ends_the_run(rig):
     async def behaviour(call):
         call.ready.set()
-        setattr(call, flag, OSError("end-call failed") if flag == "cleanup_error" else True)
+        call.cleanup_error = OSError("end-call failed")
         raise WakeWordBacklogError("capture exceeded the buffer")
 
     rig.world.behaviour = behaviour
     rig.start().wait_for(rig.saw("listening"))
     rig.trigger()
-    assert rig.join() == {"ok": False, "error": error}
+    assert rig.join() == {"ok": False, "error": "OSError"}
     assert rig.order.count("listening") == 1
     assert rig.detectors[0].closed == 1 and rig.inputs[0].closed == 1
-    assert rig.listener.events[-1]["type"] == "call_failed"
+    assert rig.listener.events[-1] == {"type": "call_failed", "error": "The call failed (OSError)"}
 
 
-def test_other_cleanup_errors_end_the_run_too(rig):
+def test_an_end_call_timeout_does_not_read_as_no_pickup(rig):
     async def behaviour(call):
         call.ready.set()
         call.cleanup_error = TimeoutError("end-call timed out")
@@ -536,6 +535,50 @@ def test_other_cleanup_errors_end_the_run_too(rig):
     rig.start().wait_for(rig.saw("listening"))
     rig.trigger()
     assert rig.join() == {"ok": False, "error": "TimeoutError"}
+    assert rig.listener.events[-1] == {"type": "call_failed", "error": "The call failed (TimeoutError)"}
+
+
+def test_a_hang_up_during_a_calls_own_end_call_keeps_listening(rig):
+    # As upstream's run(): the call ends by itself, a hang-up arrives in its clean-up, the end-call still completes.
+    async def behaviour(call):
+        call.ready.set()
+        call.world.entered.set()
+        cleanup = asyncio.ensure_future(asyncio.sleep(0.3))   # idle_timeout fired: the end-call is on its way
+        cancelled = False
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                cancelled = True
+        call.cleanup_cancelled = cancelled
+        if cancelled:
+            raise asyncio.CancelledError
+        return "idle_timeout"
+
+    rig.world.behaviour = behaviour
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert rig.world.entered.wait(3)
+    assert voice.hang_up() is True
+    rig.wait_for(rig.saw("listening", 2))
+    assert rig.world.calls[0].cleanup_cancelled is True
+    assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
+    assert not any(e["type"] == "call_failed" for e in rig.listener.events)
+    assert rig.thread.is_alive()
+    assert rig.stop_and_join() == STOPPED
+
+
+def test_a_cancel_nobody_asked_for_fails_the_call_and_listens_again(rig):
+    async def behaviour(call):
+        call.ready.set()
+        raise asyncio.CancelledError
+
+    rig.world.behaviour = behaviour
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    rig.wait_for(rig.saw("listening", 2))
+    assert {"type": "call_failed", "error": "The call failed (CancelledError)"} in rig.listener.events
+    assert rig.stop_and_join() == STOPPED
 
 
 def test_detector_failure_reports_the_class_name_only(rig, monkeypatch, caplog):
@@ -590,7 +633,7 @@ def test_a_lost_speaker_fails_the_call_and_listens_again(rig):
     rig.start().wait_for(rig.saw("listening"))
     rig.trigger()
     rig.wait_for(rig.saw("listening", 2))
-    assert {"type": "call_failed", "error": "Microphone stopped"} in rig.listener.events
+    assert {"type": "call_failed", "error": "Call audio stopped"} in rig.listener.events
     assert rig.order[-3:] == ["endCall", "call_failed", "listening"]
     assert rig.thread.is_alive()
     assert rig.stop_and_join() == STOPPED
@@ -654,7 +697,8 @@ def test_not_connected_fails_the_call_and_listens_again(rig):
     rig.trigger()
     rig.wait_for(rig.saw("listening", 2))
     assert {"type": "call_failed", "error": "Not connected to Muse"} in rig.listener.events
-    assert rig.order[-3:] == ["endCall", "call_failed", "listening"]
+    assert rig.order[-2:] == ["call_failed", "listening"]
+    assert rig.bridge.begin_calls == rig.bridge.end_calls == 0   # the TV's media is never interrupted
     assert rig.world.sessions == []
     assert rig.stop_and_join() == STOPPED
 
@@ -764,3 +808,91 @@ def object_bridge():
             return 0
 
     return Plain()
+
+
+def swallow_the_cancel(rig, monkeypatch):
+    """Python 3.11's wait_for returns the result when the cancel arrives as the inner await finishes."""
+    from test_voice import FakeSession
+    entered = threading.Event()
+
+    async def wait_transport_ready(self, timeout):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return   # swallowed
+
+    monkeypatch.setattr(FakeSession, "wait_transport_ready", wait_transport_ready)
+    return entered
+
+
+def test_a_hang_up_that_a_swallowed_cancel_hides_still_ends_the_call(rig, monkeypatch):
+    entered = swallow_the_cancel(rig, monkeypatch)
+    rig.blocking_call()
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert entered.wait(3)
+    assert voice.hang_up() is True
+    rig.wait_for(rig.saw("listening", 2))
+    assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
+    assert not hasattr(rig.world.calls[0], "source")   # the call never started
+    assert rig.bridge.end_calls == 1
+    assert rig.stop_and_join() == STOPPED
+
+
+def test_a_stop_that_a_swallowed_cancel_hides_still_ends_the_call(rig, monkeypatch):
+    entered = swallow_the_cancel(rig, monkeypatch)
+    rig.blocking_call()
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert entered.wait(3)
+    assert wake.stop() is True
+    assert rig.join() == STOPPED
+    assert not hasattr(rig.world.calls[0], "source")
+
+
+def test_a_hang_up_while_beginCall_runs_ends_the_call_audio_only_after_it(rig):  # noqa: N802
+    release, inside = threading.Event(), threading.Event()
+    returned = []
+
+    def begin():
+        rig.order.append("beginCall")
+        inside.set()
+        release.wait(5)
+        returned.append(len(rig.order))
+        return True
+
+    rig.bridge.beginCall = begin
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert inside.wait(3)
+    assert voice.hang_up() is True
+    time.sleep(0.15)
+    assert rig.bridge.end_calls == 0   # not while beginCall is still opening the speaker
+    release.set()
+    rig.wait_for(rig.saw("listening", 2))
+    assert rig.order.index("endCall") > rig.order.index("beginCall")
+    assert returned and rig.bridge.end_calls == 1
+    assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
+    rig.stop_and_join()
+
+
+def test_beginCall_does_not_block_the_loop(rig):  # noqa: N802
+    release, inside = threading.Event(), threading.Event()
+
+    def begin():
+        inside.set()
+        release.wait(5)
+        return True
+
+    rig.bridge.beginCall = begin
+    rig.blocking_call()
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert inside.wait(3)
+    rig.bridge.push(NOISE, NOISE, NOISE)   # capture is read on the loop
+    try:
+        rig.wait_for(lambda: not rig.bridge.frames, timeout=1)
+    finally:
+        release.set()
+    rig.stop_and_join()
