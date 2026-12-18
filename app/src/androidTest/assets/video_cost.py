@@ -22,6 +22,7 @@ from musegadget.rtc.srtp import SrtpSession
 from musegadget.video_call import VideoCall
 
 AUDIO_PER_S = 50          # Opus packets of 20 ms
+MICROPHONE_PER_S = 25     # frames of 40 ms, as the app hands them over
 FRAMES_PER_S = 30
 UNIT_BYTES = 1_000_000 // 8 // FRAMES_PER_S     # about 1 Mbit/s, as upstream describes Muse's video
 PACKET_BYTES = 1200
@@ -104,7 +105,7 @@ class Media:
                     seq += 1
             self.video.append(packets)
         self.both = [spread(audio, video) for audio, video in zip(self.audio, self.video)]
-        self.microphone = [voice(24000, AUDIO_PER_S)] * seconds
+        self.microphone = [voice(24000, MICROPHONE_PER_S)] * seconds
 
 
 def spread(audio, video):
@@ -157,19 +158,30 @@ async def receive(media, audio, video):
     return spent
 
 
+class Spoken(Exception):
+    """The microphone has nothing more."""
+
+
 async def send(media):
-    """CPU seconds for the microphone's way out, in frames of 20 ms."""
+    """CPU seconds for the microphone's way out: the call's own input loop, which does not wait for a source like this."""
     call, path = new_call(media, Screen())
     sent = []
     path.send = sent.append
-    spent = 0.0
-    try:
+
+    async def microphone():
         for frames in media.microphone:
-            began = time.thread_time()
             for frame in frames:
-                call.media.send_audio(call._upsample(frame))
-            spent += time.thread_time() - began
-        assert len(sent) == total(media.microphone), f"{len(sent)} packets sent and not {total(media.microphone)}"
+                yield frame
+        raise Spoken   # else the loop would go on with silence, in real time
+
+    try:
+        began = time.thread_time()
+        try:
+            await call._input(microphone(), True)
+        except Spoken:
+            pass
+        spent = time.thread_time() - began
+        assert len(sent) == media.seconds * AUDIO_PER_S, f"{len(sent)} packets sent and not {media.seconds * AUDIO_PER_S}"
     finally:
         await call.media.close()
     return spent

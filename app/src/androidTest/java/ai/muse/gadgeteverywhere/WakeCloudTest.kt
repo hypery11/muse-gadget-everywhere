@@ -36,12 +36,12 @@ class WakeCloudTest {
         Cloud.optedIn()
         val speech = Cloud.speech("Hey Muse", "gadget test, please answer with the single word blue").also { cleanup += it }
         assumeFalse("the wake word model does not recognise the voice of $PICO", TestSpeech.lastEngine == PICO)
-        val call = Cloud.whileConnected { wakeCall(speech) }
+        val call = Cloud.whileConnected { EndWatch("voice_call", "VoiceCall").use { wakeCall(speech, it) } }
         Log.i(TAG, call.toString())
         call.problem()?.let { fail("$it; $call") }
     }
 
-    private fun wakeCall(speech: File): WakeCall {
+    private fun wakeCall(speech: File, end: EndWatch): WakeCall {
         val wake = module("androidtv.wake")
         val voice = module("androidtv.voice")
         val microphone = SpeechOnCue(speech)
@@ -66,7 +66,8 @@ class WakeCloudTest {
             run?.end { wake.callAttr("stop").toBoolean() }
             audio.close()
         }
-        return WakeCall(events.steps.toList(), events.failed, events.ended, events.words, measured.played.loudest, audio.playbackBytes, run?.outcome)
+        return WakeCall(events.steps.toList(), events.failed, events.ended, events.words, measured.played.loudest, audio.playbackBytes,
+            run?.outcome, end.unconfirmed)
     }
 
     /** On a paired device a false wake would call Muse: this hangs up at the wake, before anything is sent, and fails. */
@@ -116,12 +117,13 @@ class WakeCloudTest {
 /** What a wake call came to. */
 internal data class WakeCall(
     val steps: List<String>, val failed: String?, val ended: String?, val words: Int,
-    val loudest: Int, val playedBytes: Long, val outcome: String?,
+    val loudest: Int, val playedBytes: Long, val outcome: String?, val unconfirmed: String?,
 ) {
     /** The first thing that went wrong, or null. */
     fun problem(): String? = when {
         "listening" !in steps -> "Hey Muse never listened"
         "wake" !in steps -> "the spoken Hey Muse did not wake it"
+        unconfirmed != null -> EndWatch.UNCONFIRMED
         failed != null -> "the call failed"
         "ready" !in steps -> "the call was never ready"
         steps.filter { it in ORDER }.take(ORDER.size) != ORDER -> "the events came in another order"
@@ -137,8 +139,8 @@ internal data class WakeCall(
 
     companion object {
         val ORDER = listOf("listening", "wake", "ready")
-        /** RMS of 16-bit samples. */
-        const val SILENCE = 100
+        /** RMS of 16-bit samples. Up to here it is noise: that is where upstream's calls draw the line too. */
+        const val SILENCE = 300
         /** A quarter of a second at 24 kHz. */
         const val ENOUGH_BYTES = 12_000L
     }
@@ -188,6 +190,54 @@ internal class CallEvents(private val onStep: (String) -> Unit = {}) : CallListe
     companion object {
         /** The test hung up, or Muse did. */
         val GOOD_ENDS = setOf("hung_up", "remote_stop", "remote_end")
+    }
+}
+
+/**
+ * Tells whether Muse confirmed the end of a call. If it did not, it may still hold the call open; after a hang-up the app says
+ * "hung up" all the same, as it should, and upstream only logs it. This listens to that log, from now until [close]. The call is
+ * upstream's class [name] in musegadget.[module].
+ */
+internal class EndWatch(module: String, name: String) : AutoCloseable {
+    private val watch = Python.getInstance().builtins.let {
+        val scope = it.callAttr("dict")
+        it.callAttr("exec", SOURCE, scope)
+        scope.callAttr("get", "Watch").call(module, name)
+    }
+
+    /** The class name of what went wrong with the end, or null. */
+    val unconfirmed: String? get() = watch["unconfirmed"]?.toString()
+
+    override fun close() { watch.callAttr("stop") }
+
+    companion object {
+        const val UNCONFIRMED = "Muse did not confirm the end of the call and may still hold it open"
+        private const val SOURCE = """
+import importlib
+import logging
+
+from androidtv import natives  # first, so that upstream's rtc finds the app's libopus
+
+TEXT = "cleanup failed"
+
+
+class Watch(logging.Handler):
+    unconfirmed = None
+
+    def __init__(self, module, name):
+        super().__init__()
+        self.module = importlib.import_module("musegadget." + module)
+        texts = getattr(self.module, name).run.__code__.co_consts
+        assert any(TEXT in str(text) for text in texts), "upstream logs a failed end in other words now"
+        self.module.log.addHandler(self)
+
+    def emit(self, record):
+        if TEXT in str(record.msg):
+            self.unconfirmed = str(record.args[0])
+
+    def stop(self):
+        self.module.log.removeHandler(self)
+"""
     }
 }
 

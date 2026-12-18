@@ -33,12 +33,12 @@ class VideoCloudTest {
     @Test fun videoCallDecodesFrames() {
         Cloud.optedIn()
         val speech = Cloud.speech("gadget test, hello").also { cleanup += it }
-        val call = Cloud.whileConnected { videoCall(speech, Cloud.screen()) }
+        val call = Cloud.whileConnected { EndWatch("video_call", "VideoCall").use { videoCall(speech, Cloud.screen(), it) } }
         Log.i(TAG, call.toString())
         call.problem()?.let { fail("$it; $call") }
     }
 
-    private fun videoCall(speech: File, screen: Activity): VideoCallResult {
+    private fun videoCall(speech: File, screen: Activity, end: EndWatch): VideoCallResult {
         val voice = Python.getInstance().getModule("androidtv.voice")
         assertTrue("Opus does not load here, so there are no video calls", voice.callAttr("video_available").toBoolean())
         val microphone = SpeechOnCue(speech)
@@ -51,8 +51,6 @@ class VideoCloudTest {
         var run: PythonRun? = null
         var firstS: Double? = null
         var backS: Double? = null
-        var keyframesBefore = 0
-        var completeBefore = 0
         try {
             picture.show()
             assertTrue("the call audio did not start", audio.start())
@@ -64,12 +62,11 @@ class VideoCloudTest {
                 run.until(3) { false }
                 // As a rotation does it: the surface goes, and a new one comes a moment later.
                 picture.hide()
-                val before = video.renderedFrames
-                keyframesBefore = output.units.keyframes
-                completeBefore = output.units.complete
                 run.until(1) { false }
                 picture = Picture(screen, video)
+                val before = video.renderedFrames
                 val from = run.seconds
+                output.since = UnitCounts()
                 picture.show()
                 if (run.until(15) { video.renderedFrames > before }) backS = run.seconds - from
             }
@@ -80,9 +77,10 @@ class VideoCloudTest {
             picture.hide()
         }
         val units = output.units
+        val since = output.since ?: UnitCounts()
         return VideoCallResult("ready" in events.steps, events.frames, units.all, units.keyframes, units.complete,
-            video.renderedFrames, video.droppedUnits, firstS, backS, units.keyframes - keyframesBefore, units.complete - completeBefore,
-            video.stopped, run?.ok ?: false, run?.outcome)
+            video.renderedFrames, video.droppedUnits, firstS, backS, since.all, since.keyframes, since.complete,
+            video.stopped, run?.ok ?: false, run?.outcome, end.unconfirmed)
     }
 
     /** One surface of the call's picture, on screen as in the app: a SurfaceView that hands its surface to the video and takes it back. */
@@ -128,11 +126,13 @@ internal data class VideoCallResult(
     val rendered: Int, val dropped: Int,
     /** Seconds from the start of the call to the first picture, and from the second surface to its first picture. */
     val firstS: Double?, val backS: Double?,
-    val keyframesSince: Int, val completeSince: Int,
-    val stopped: Boolean, val ok: Boolean, val outcome: String?,
+    /** Units, keyframes and those with SPS and PPS since just before the second surface was shown. */
+    val unitsSince: Int, val keyframesSince: Int, val completeSince: Int,
+    val stopped: Boolean, val ok: Boolean, val outcome: String?, val unconfirmed: String?,
 ) {
     /** The first thing that went wrong, or null. */
     fun problem(): String? = when {
+        unconfirmed != null -> EndWatch.UNCONFIRMED
         outcome != null && !ok -> "the call failed"
         !ready -> "the call was never ready"
         sent == 0 && received == 0 -> "Muse sent no video"
@@ -141,8 +141,10 @@ internal data class VideoCallResult(
         rendered == 0 -> "Muse sent video and the decoder drew nothing"
         firstS == null || firstS > FIRST_S -> "the first picture came too late"
         outcome != null && outcome !in CallEvents.GOOD_ENDS -> "the call ended by itself"
-        backS == null && completeSince == 0 -> "no picture on a new surface: Muse sent no keyframe with SPS and PPS for it"
-        backS == null -> "no picture on a new surface, although Muse sent a keyframe with SPS and PPS for it"
+        backS == null && unitsSince == 0 -> "no picture on a new surface: Muse paused the video"
+        backS == null && keyframesSince == 0 -> "no picture on a new surface: Muse sent no keyframe for it"
+        backS == null && completeSince == 0 -> "no picture on a new surface: no keyframe for it had SPS and PPS"
+        backS == null -> "no picture on a new surface: Muse sent a keyframe with SPS and PPS for it and the decoder drew nothing"
         stopped -> "the decoder failed and the video stopped"
         outcome == null -> "the call did not end after the hang-up"
         else -> null
@@ -169,6 +171,8 @@ internal class UnitCounts {
 /** The call's video output as Python uses it, counting what comes. */
 internal class CountedVideo(private val video: CallVideo) {
     val units = UnitCounts()
-    fun writeUnit(unit: ByteArray) { units.add(unit); video.writeUnit(unit) }
+    /** Counts too, from when it is set. */
+    @Volatile var since: UnitCounts? = null
+    fun writeUnit(unit: ByteArray) { units.add(unit); since?.add(unit); video.writeUnit(unit) }
     fun needsKeyframe(): Boolean = video.needsKeyframe()
 }
