@@ -286,6 +286,8 @@ class ChatPage(private val activity: Activity) {
     private var recorder: VoiceNoteRecorder? = null
     private var recordButton: Button? = null
     private var dictateButton: Button? = null
+    /** This page opened the speech screen, or is about to. */
+    private var dictating = false
     private var timeLabel: TextView? = null
     /** A call going on (in the background on a phone) has the microphone: a voice note or dictation would compete with it. */
     private val callObserver: () -> Unit = { callChanged() }
@@ -390,7 +392,7 @@ class ChatPage(private val activity: Activity) {
         val hadFocus = host.findFocus()?.tag
         shownMic = Hardware.micAvailable(activity)
         timeLabel?.removeCallbacks(ticker)
-        if (shownMic != true) recorder?.let { it.cancel(); recorder = null }   // the microphone left mid-recording
+        if (shownMic != true) recorder?.let { it.cancel(); recorder = null; WakeWord.resume(WakeWord.VOICE_NOTE) }   // the microphone left mid-recording
         host.removeAllViews()
         val buttons = fixedButtons.toMutableList()
         if (model.image != null || model.preparing) {
@@ -448,10 +450,18 @@ class ChatPage(private val activity: Activity) {
         updateImageLabel()
     }
 
-    /** Tap to start; the button row changes to Stop and send / Cancel. Needs the microphone permission. */
+    /** Tap to start; the button row changes to Stop and send / Cancel. Needs the microphone permission, and Hey Muse to let go of the microphone. */
     private fun startRecording() {
         if (recorder != null || model.busy || !callFree()) return
         if (!micGrantedNow()) { requestMic(activity); return }
+        WakeWord.pause(WakeWord.VOICE_NOTE) { free ->
+            if (recorder != null) return@pause   // a second tap
+            if (free && !model.busy && callFree() && record()) return@pause
+            WakeWord.resume(WakeWord.VOICE_NOTE)
+            showImageNote(activity.getString(R.string.chat_voice_mic_failed))
+        }
+    }
+    private fun record(): Boolean {
         val r = recorderFactory(activity)
         r.onLimit = { activity.runOnUiThread { if (recorder === r) finishRecording(send = true) } }
         r.onEnded = { activity.runOnUiThread { if (recorder === r) {
@@ -459,10 +469,11 @@ class ChatPage(private val activity: Activity) {
             finishRecording(send = kept)
             showImageNote(activity.getString(R.string.chat_voice_mic_stopped))
         } } }
-        if (!r.start()) { showImageNote(activity.getString(R.string.chat_voice_mic_failed)); return }
+        if (!r.start()) return false
         recorder = r
         renderActions()
         activity.window.decorView.findViewWithTag<View>("chat_voice_stop")?.requestFocus()
+        return true
     }
     private fun micGrantedNow() = micGranted(activity)
 
@@ -476,6 +487,7 @@ class ChatPage(private val activity: Activity) {
         recorder = null
         val seconds = ((r.elapsedMs + 500) / 1000).toInt().coerceAtLeast(1)
         val wav = if (send) r.stop() else { r.cancel(); null }
+        WakeWord.resume(WakeWord.VOICE_NOTE)
         renderActions()
         recordButton?.requestFocus()
         if (!send) return
@@ -486,11 +498,13 @@ class ChatPage(private val activity: Activity) {
         if (recordButton?.isEnabled != true) container?.requestFocus()   // the record button waits for the reply
     }
 
-    /** Leaving the page or the app ends a recording with nothing sent; the temp file goes. */
+    /** Leaving the page or the app ends a recording with nothing sent; the temp file goes. So does one that still waits for the microphone. */
     fun cancelRecording() {
-        val r = recorder ?: return
+        val r = recorder
         recorder = null
-        r.cancel()
+        r?.cancel()
+        WakeWord.resume(WakeWord.VOICE_NOTE)
+        if (r == null) return
         timeLabel?.removeCallbacks(ticker)
         if (actionHost != null) renderActions()
     }
@@ -533,14 +547,25 @@ class ChatPage(private val activity: Activity) {
     }
 
     private fun dictate() {
-        if (!callFree()) return
-        try {
-            activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), DICTATE)
-        } catch (_: Exception) { showImageNote(activity.getString(R.string.voice_unavailable)) }
+        if (!callFree() || dictating) return
+        dictating = true
+        WakeWord.pause(WakeWord.DICTATION) { free ->
+            if (paused || container == null) { endDictation(); return@pause }   // the page was left meanwhile
+            if (!free) { endDictation(); showImageNote(activity.getString(R.string.chat_voice_mic_failed)); return@pause }
+            try {
+                activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), DICTATE)
+            } catch (_: Exception) { endDictation(); showImageNote(activity.getString(R.string.voice_unavailable)) }
+        }
     }
 
+    private fun endDictation() { dictating = false; WakeWord.resume(WakeWord.DICTATION) }
+
+    /** The activity is gone for good, so no result will come. After a rotation the new one gets it. */
+    fun destroyed() { if (dictating) endDictation() }
+
     fun onResult(request: Int, resultCode: Int, data: Intent?) {
+        if (request == DICTATE) endDictation()   // whatever the result, the speech screen is done with the microphone
         if (resultCode != Activity.RESULT_OK) return
         when (request) {
             PICK_IMAGE -> data?.data?.let { ChatModel.prepare(it) }

@@ -28,15 +28,22 @@ interface CaptureSource {
  * The microphone. Prefers VOICE_COMMUNICATION and falls back to MIC; prefers [rate] and falls back
  * to 48 kHz (decimated here, so [read] always delivers [rate]). The AudioRecord is created in
  * [start], so building one on a device with no microphone is harmless.
+ *
+ * [shared] is for listening all day: VOICE_COMMUNICATION is privacy-sensitive by default, and while such a capture is
+ * open Android 10+ gives every other ordinary app silence. Android 11+ can open it without that (the echo cancelling
+ * stays, for the call that reuses the capture); below, VOICE_RECOGNITION is used instead.
  */
 class MicCapture(
     private val context: Context,
     private val rate: Int = 24000,
     private val source: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+    private val shared: Boolean = false,
 ) : CaptureSource {
     override val sampleRate: Int get() = rate
 
     private var record: AudioRecord? = null
+    /** Tests only: the open AudioRecord, to read how it was opened. */
+    internal val recordForTest: AudioRecord? get() = record
     private var nativeRate = rate
     private var decimator: Downsampler48to24? = null
     private var native = ShortArray(0)
@@ -44,14 +51,15 @@ class MicCapture(
     @Suppress("MissingPermission")
     override fun start(): Boolean {
         if (record != null) return true
-        val sources = listOf(source, MediaRecorder.AudioSource.MIC).distinct()
+        val first = if (shared && Build.VERSION.SDK_INT < 30) MediaRecorder.AudioSource.VOICE_RECOGNITION else source
+        val sources = listOf(first, MediaRecorder.AudioSource.MIC).distinct()
         val rates = if (rate == 24000) listOf(24000, 48000) else listOf(rate)
         for (src in sources) for (r in rates) {
             val min = AudioRecord.getMinBufferSize(r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) continue
             val buffer = maxOf(min, r / 5 * 2)
             val ar = try {
-                AudioRecord(src, r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buffer)
+                open(src, r, buffer)
             } catch (e: Exception) { // SecurityException without the permission, IllegalArgumentException
                 Log.w(TAG, "AudioRecord source=$src rate=$r refused: ${e.javaClass.simpleName}")
                 continue
@@ -69,6 +77,13 @@ class MicCapture(
         }
         return false
     }
+
+    @Suppress("MissingPermission")
+    private fun open(src: Int, r: Int, buffer: Int): AudioRecord =
+        if (!shared || Build.VERSION.SDK_INT < 30) AudioRecord(src, r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buffer)
+        else AudioRecord.Builder().setAudioSource(src)
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(r).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+            .setBufferSizeInBytes(buffer).setPrivacySensitive(false).build()
 
     override fun read(into: ShortArray): Int {
         val ar = record ?: return -1
@@ -98,6 +113,11 @@ class MicCapture(
  * Capture keeps the newest 8 frames (320 ms). Playback queues at most 8 frames (15360 bytes) for the
  * playback thread, on top of the few frames the speaker buffer holds. One thread each; every method is safe to call from any thread and none
  * of them throw after [close].
+ *
+ * A manual call uses [start]: microphone, speaker and audio focus for its whole life. Hey Muse uses [startListening]: the
+ * microphone only, so nothing that plays is disturbed. Each call it starts then borrows the same open microphone:
+ * [beginCall] takes the focus and opens the speaker, [endCall] gives both back. There, losing the focus or the speaker
+ * ends only that call's phase ([write] returns -1 and [isActive] stays true); losing the microphone ends everything.
  */
 class CallAudio(
     private val context: Context,
@@ -125,6 +145,11 @@ class CallAudio(
     private val lock = Object()
     private var state = State.NEW
     private var closed = false
+    /** Set by [startListening]: the speaker comes and goes with the calls. */
+    private var listening = false
+    /** The call phase the speaker is open for, or 0. Each phase has its own number, so what is left of an old one cannot touch a newer one. */
+    private var phase = 0
+    private var phases = 0
 
     // Capture side (guarded by lock).
     private val captured = ArrayDeque<ByteArray>()
@@ -138,55 +163,128 @@ class CallAudio(
     private var epoch = 0
     private var track: AudioTrack? = null
 
-    @Volatile private var audioManager: AudioManager? = null
-    @Volatile private var focusRequest: AudioFocusRequest? = null
+    /** Gives back the audio focus that is held (guarded by lock); taken out before it is called, so it runs once. */
+    private var releaseFocus: (() -> Unit)? = null
     @Volatile private var captureThread: Thread? = null
     @Volatile private var playbackThread: Thread? = null
 
-    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS) stop("focus_lost")
+    /** A manual call: focus, speaker and microphone. */
+    fun start(): Boolean {
+        val mine = synchronized(lock) {
+            if (state != State.NEW || closed) return false
+            state = State.RUNNING
+            phase = ++phases
+            phase
+        }
+        val t = openSpeaker(mine) ?: return abort(null)
+        if (!openCapture()) return false
+        startPlayback(t, mine)
+        return true
     }
 
-    fun start(): Boolean {
+    /** Hey Muse: the microphone only. No audio focus and no speaker until [beginCall]. */
+    fun startListening(): Boolean {
         synchronized(lock) {
             if (state != State.NEW || closed) return false
             state = State.RUNNING
+            listening = true
         }
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioManager = am
+        return openCapture()
+    }
+
+    /** A call starts on the microphone that is already open: takes audio focus and opens the speaker. False when it can't, or after a manual [start]. */
+    fun beginCall(): Boolean {
+        val mine = synchronized(lock) {
+            if (!listening || closed || state != State.RUNNING || phase != 0) return false
+            phase = ++phases
+            phase
+        }
+        val t = openSpeaker(mine)
+        if (t == null) { closeSpeaker(mine); return false }
+        startPlayback(t, mine)
+        return true
+    }
+
+    /** The call is over: gives back the speaker and the focus. Safe at any time, also when [beginCall] failed or never ran. */
+    fun endCall() {
+        val mine = synchronized(lock) { if (listening) phase else 0 }
+        if (mine != 0) closeSpeaker(mine)
+    }
+
+    /**
+     * Takes audio focus and opens the speaker for phase [mine]; null, with nothing kept, when it can't. [close] or a focus
+     * loss can run on another thread at any point in here: after every acquisition, check that the phase is still wanted
+     * and undo the acquisition if not.
+     */
+    private fun openSpeaker(mine: Int): AudioTrack? {
         // Best effort: Android 15 refuses focus to an app that is not in the foreground, and a call
         // that cannot get focus is still better than no call. Without it, focus_lost never fires.
-        if (!requestFocus(am)) Log.i(TAG, "audio focus not granted; continuing without it")
-        // close() or a focus loss can run on another thread at any point in here. After every
-        // acquisition, check that the call is still wanted and undo the acquisition if not.
-        if (!running()) return abort(null)
+        if (!requestFocus(mine)) Log.i(TAG, "audio focus not granted; continuing without it")
+        if (!speaking(mine)) { abandonFocus(); return null }
         val t = try { buildTrack() } catch (e: Exception) {
             Log.w(TAG, "AudioTrack failed: ${e.javaClass.simpleName}")
-            return abort("playback_failed")
+            speakerLost(mine, "playback_failed")
+            return null
         }
         val keep = synchronized(lock) {
-            if (state == State.RUNNING) {
+            if (speaking(mine)) {
                 track = t
                 headBase = t.playbackHeadPosition
             }
-            state == State.RUNNING
+            speaking(mine)
         }
-        if (!keep) {
-            try { t.release() } catch (_: Exception) {}
-            return abort(null)
+        if (keep) {
+            try { t.play(); return t } catch (e: IllegalStateException) { speakerLost(mine, "playback_failed") }
         }
-        try { t.play() } catch (e: IllegalStateException) { return abort("playback_failed") }
-        val captureOk = try { capture.start() } catch (e: Exception) { false }
-        if (!captureOk) return abort("capture_failed")
+        abandonFocus()
+        releaseTrack(t)
+        return null
+    }
+
+    private fun openCapture(): Boolean {
+        val ok = try { capture.start() } catch (e: Exception) { false }
+        if (!ok) return abort("capture_failed")
         if (!running()) return abort(null)
         captureThread = Thread({ captureLoop() }, "call-capture").also { it.start() }
-        playbackThread = Thread({ playbackLoop() }, "call-playback").also { it.start() }
         return true
+    }
+
+    private fun startPlayback(t: AudioTrack, mine: Int) {
+        playbackThread = Thread({ playbackLoop(t, mine) }, "call-playback").also { it.start() }
+    }
+
+    /** The focus or the speaker is gone: that ends a manual call, but only the call phase of Hey Muse. */
+    private fun speakerLost(mine: Int, reason: String) {
+        if (!synchronized(lock) { listening }) { stop(reason); return }
+        Log.i(TAG, "call phase over: $reason")
+        closeSpeaker(mine)
+    }
+
+    /** Ends phase [mine] if it is still the current one. Its playback thread, once started, releases the track. */
+    private fun closeSpeaker(mine: Int) {
+        val t: AudioTrack?
+        val release: (() -> Unit)?
+        synchronized(lock) {
+            if (phase != mine) return
+            phase = 0
+            queue.clear()
+            queuedBytes = 0
+            trackWritten = 0
+            epoch++
+            t = track; track = null
+            release = releaseFocus; releaseFocus = null
+            lock.notifyAll()
+        }
+        if (t != null) try { t.pause(); t.flush() } catch (_: IllegalStateException) {}
+        release?.invoke()
     }
 
     private fun running(): Boolean = synchronized(lock) { state == State.RUNNING && !closed }
 
-    /** start() did not complete: stop with [reason] (if still running) and release whatever it took. */
+    /** Phase [mine] is the one the speaker is open for. */
+    private fun speaking(mine: Int): Boolean = synchronized(lock) { state == State.RUNNING && !closed && phase == mine }
+
+    /** A start did not complete: stop with [reason] (if still running) and release whatever it took. */
     private fun abort(reason: String?): Boolean {
         if (reason != null) stop(reason)
         try { capture.stop() } catch (_: Exception) {}
@@ -214,12 +312,12 @@ class CallAudio(
 
     /**
      * Queue 1 to 1920 bytes (even) for playback. Returns the bytes still waiting to be heard (queued
-     * plus written to the speaker but not yet played), or -1 when the queue would exceed 8 frames or the
-     * call is no longer active.
+     * plus written to the speaker but not yet played), or -1 when the queue would exceed 8 frames, the
+     * call is no longer active or, for Hey Muse, no call is going on.
      */
     fun write(pcm: ByteArray): Int {
         synchronized(lock) {
-            if (closed || state != State.RUNNING) return -1
+            if (closed || state != State.RUNNING || phase == 0) return -1
             if (pcm.isEmpty() || pcm.size > FRAME_BYTES || pcm.size % 2 != 0) {
                 throw IllegalArgumentException("playback needs 1 to 960 PCM16 samples")
             }
@@ -248,7 +346,7 @@ class CallAudio(
         if (t != null && state == State.RUNNING) {
             try {
                 t.pause(); t.flush(); t.play()
-                synchronized(lock) { headBase = t.playbackHeadPosition }
+                synchronized(lock) { if (track === t) headBase = t.playbackHeadPosition }
             } catch (_: IllegalStateException) {}
         }
         return discarded
@@ -311,8 +409,10 @@ class CallAudio(
         return queuedBytes + onTrack.toInt()
     }
 
-    private fun releaseTrack() {
-        val t = synchronized(lock) { track.also { track = null } } ?: return
+    private fun releaseTrack() { synchronized(lock) { track }?.let { releaseTrack(it) } }
+
+    private fun releaseTrack(t: AudioTrack) {
+        synchronized(lock) { if (track === t) track = null }
         try { t.release() } catch (_: Exception) {}
     }
 
@@ -333,7 +433,11 @@ class CallAudio(
     }
 
     @Suppress("DEPRECATION")
-    private fun requestFocus(am: AudioManager): Boolean {
+    private fun requestFocus(mine: Int): Boolean {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS && speaking(mine)) speakerLost(mine, "focus_lost")
+        }
         val result = if (Build.VERSION.SDK_INT >= 26) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
@@ -344,23 +448,16 @@ class CallAudio(
                 )
                 .setOnAudioFocusChangeListener(focusListener)
                 .build()
-            focusRequest = req
+            synchronized(lock) { releaseFocus = { am.abandonAudioFocusRequest(req) } }
             am.requestAudioFocus(req)
         } else {
+            synchronized(lock) { releaseFocus = { am.abandonAudioFocus(focusListener) } }
             am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         }
         return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
-    @Suppress("DEPRECATION")
-    private fun abandonFocus() {
-        val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= 26) {
-            focusRequest?.let { am.abandonAudioFocusRequest(it) }
-        } else {
-            am.abandonAudioFocus(focusListener)
-        }
-    }
+    private fun abandonFocus() { synchronized(lock) { releaseFocus.also { releaseFocus = null } }?.invoke() }
 
     private fun captureLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -411,26 +508,24 @@ class CallAudio(
         }
     }
 
-    private fun playbackLoop() {
+    private fun playbackLoop(t: AudioTrack, mine: Int) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         try {
             while (true) {
                 var frame: ByteArray
                 var myEpoch: Int
-                val t: AudioTrack
                 synchronized(lock) {
-                    while (queue.isEmpty() && state == State.RUNNING) lock.wait(100)
-                    if (state != State.RUNNING) return
+                    while (queue.isEmpty() && speaking(mine)) lock.wait(100)
+                    if (!speaking(mine)) return
                     frame = queue.removeFirst()
                     myEpoch = epoch
-                    t = track ?: return
                 }
                 var off = 0
                 while (off < frame.size) {
                     val len = minOf(SLICE_BYTES, frame.size - off)
                     val n = try { t.write(frame, off, len) } catch (_: IllegalStateException) { -1 }
                     if (n < 0) {
-                        if (isActive()) { Log.w(TAG, "AudioTrack write failed: $n"); stop("playback_failed") }
+                        if (speaking(mine)) { Log.w(TAG, "AudioTrack write failed: $n"); speakerLost(mine, "playback_failed") }
                         return
                     }
                     off += n
@@ -441,11 +536,11 @@ class CallAudio(
                         playbackBytes += n
                     }
                     val stale = synchronized(lock) { myEpoch != epoch }
-                    if (stale || !isActive()) break
+                    if (stale || !speaking(mine)) break
                 }
             }
         } finally {
-            releaseTrack()
+            releaseTrack(t)
         }
     }
 

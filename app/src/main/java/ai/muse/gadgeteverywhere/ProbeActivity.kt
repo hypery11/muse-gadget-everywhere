@@ -5,7 +5,6 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -265,22 +264,15 @@ class ProbeActivity : Activity() {
 
     private fun setupRow(): View {
         val overlayButton = Ui.secondaryButton(this, getString(R.string.probe_grant_overlay)).apply {
-            setOnClickListener {
-                // tv.launch needs SYSTEM_ALERT_WINDOW (background-start
-                // exemption). No permission needed to open our own page.
-                openSettings(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName"),
-                    ),
-                )
-            }
+            // tv.launch needs SYSTEM_ALERT_WINDOW (background-start
+            // exemption). No permission needed to open our own page.
+            setOnClickListener { Startup.openOverlaySettings(this@ProbeActivity) }
         }
         val batteryButton = Ui.secondaryButton(this, getString(R.string.probe_battery)).apply {
             setOnClickListener {
                 // OEM task killers murder background services; the exemption
                 // list is the user's call, we just deep-link to it.
-                openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                Startup.openSettings(this@ProbeActivity, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
         return Ui.actions(this, overlayButton, batteryButton)
@@ -293,21 +285,6 @@ class ProbeActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Ui.run { brand(R.color.ink_faint) })
             layoutParams = cardMargin()
-        }
-    }
-
-    /**
-     * Open a system settings page that may not exist on this build
-     * (TVs often lack the battery-exemption list). Never crash: say so.
-     */
-    private fun openSettings(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (e: android.content.ActivityNotFoundException) {
-            android.widget.Toast.makeText(
-                this, getString(R.string.probe_settings_missing),
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
         }
     }
 

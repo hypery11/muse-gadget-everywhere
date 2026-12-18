@@ -118,6 +118,8 @@ class DeviceBridge(context: Context) {
         val payload = when (command) {
             "cast.discover" -> CastDiscovery.discover(app)
             "vision.analyze" -> vision(params)
+            // On the caller's worker: the Hey Muse row loads a library the first time.
+            "doctor.android" -> JSONObject().put("checks", Doctor.androidChecks(app))
             "sensors.read" -> {
                 onMain { sensors.sample() }
                 Thread.sleep(350)
@@ -146,7 +148,6 @@ class DeviceBridge(context: Context) {
                 .put("camera_permission", app.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                 .put("offline_ocr", true).put("offline_barcodes", true).put("sensors", sensors.available())
         }
-        "doctor.android" -> JSONObject().put("checks", Doctor.androidChecks(app))
         "apps.list" -> {
             val entries = linkedMapOf<String, JSONObject>()
             for (category in listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_LEANBACK_LAUNCHER)) {

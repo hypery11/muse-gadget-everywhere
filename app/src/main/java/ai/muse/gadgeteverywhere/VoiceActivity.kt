@@ -79,6 +79,13 @@ class VoiceActivity : Activity(), RecognitionListener {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText(R.string.voice_unavailable); return }
+        WakeWord.pause(WakeWord.DICTATION) { free ->
+            if (listening) return@pause
+            if (free) recognize() else status.setText(R.string.chat_voice_mic_failed)
+            if (!listening) WakeWord.resume(WakeWord.DICTATION)
+        }
+    }
+    private fun recognize() {
         try {
             recognizer?.destroy()
             recognizer = if (offline.isChecked && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
@@ -97,19 +104,21 @@ class VoiceActivity : Activity(), RecognitionListener {
         if (code == 1 && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
         else status.setText(R.string.voice_permission)
     }
+    /** The recognizer is done with the microphone. Leaving the screen also gives up a start that still waits for it. */
+    private fun ended() { listening = false; WakeWord.resume(WakeWord.DICTATION) }
     override fun onResults(results: Bundle) {
-        listening = false
+        ended()
         transcript.setText(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
         status.setText(R.string.voice_review)
     }
     override fun onPartialResults(results: Bundle) { transcript.setText(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()) }
-    override fun onError(error: Int) { listening = false; status.text = getString(R.string.voice_error, error) }
+    override fun onError(error: Int) { ended(); status.text = getString(R.string.voice_error, error) }
     override fun onReadyForSpeech(params: Bundle?) {}
     override fun onBeginningOfSpeech() {}
     override fun onRmsChanged(rms: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(type: Int, params: Bundle?) {}
-    override fun onStop() { recognizer?.cancel(); listening = false; super.onStop() }
+    override fun onStop() { recognizer?.cancel(); ended(); super.onStop() }
     override fun onDestroy() { recognizer?.destroy(); super.onDestroy() }
 }

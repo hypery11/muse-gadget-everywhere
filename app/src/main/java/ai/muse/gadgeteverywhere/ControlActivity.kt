@@ -363,7 +363,7 @@ class ControlActivity : Activity() {
     }
     override fun onStop() { chat.cancelRecording(); chat.pauseLive(); super.onStop() }
     override fun onStart() { super.onStart(); if (page == 5) chat.resumeLive() }
-    override fun onDestroy() { chat.detach(); super.onDestroy() }
+    override fun onDestroy() { chat.detach(); if (!isChangingConfigurations) chat.destroyed(); super.onDestroy() }
     override fun onResume() { super.onResume(); handler.post(refresh) }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
 }

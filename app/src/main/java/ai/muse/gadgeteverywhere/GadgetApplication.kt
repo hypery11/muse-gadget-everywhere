@@ -18,7 +18,10 @@ class GadgetApplication : Application(), Application.ActivityLifecycleCallbacks 
         registerActivityLifecycleCallbacks(this)
         VoiceNoteRecorder.sweep(this)
     }
-    override fun onActivityResumed(activity: Activity) { visibleActivity = WeakReference(activity) }
+    override fun onActivityResumed(activity: Activity) {
+        visibleActivity = WeakReference(activity)
+        WakeWord.startIfEnabled(activity)
+    }
     override fun onActivityPaused(activity: Activity) {
         if (visibleActivity.get() === activity) visibleActivity.clear()
     }

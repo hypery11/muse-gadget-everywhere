@@ -2,10 +2,15 @@ package ai.muse.gadgeteverywhere
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.system.Os
+import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 
@@ -20,6 +25,22 @@ object Startup {
         // the wake word engine.
         Os.setenv("MUSE_NATIVE_LIB_DIR", context.applicationInfo.nativeLibraryDir, true)
         Python.start(AndroidPlatform(context))
+    }
+
+    /** The system page that allows showing above other apps; some builds have none, and then this says so. */
+    fun openOverlaySettings(activity: Activity) = openSettings(activity,
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
+
+    /**
+     * Open a system settings page that may not exist on this build
+     * (TVs often lack the battery-exemption list). Never crash: say so.
+     */
+    fun openSettings(activity: Activity, intent: Intent) {
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(activity, R.string.probe_settings_missing, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** BLE permissions the pairing window needs (Android 12+ runtime model). */

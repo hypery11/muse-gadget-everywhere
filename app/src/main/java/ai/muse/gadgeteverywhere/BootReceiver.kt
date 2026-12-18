@@ -10,10 +10,16 @@ class BootReceiver : BroadcastReceiver() {
     companion object {
         fun shouldStart(action: String?, paired: Boolean): Boolean =
             paired && (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED)
+
+        /** A service started from here has no microphone, so Hey Muse waits for the app to be opened and a notice says so. */
+        internal fun handle(context: Context, action: String?, paired: Boolean) {
+            if (!shouldStart(action, paired)) return
+            WakeWord.deviceRestarted()
+            GadgetService.start(context)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val paired = File(context.filesDir, "musegadget/pairing.json").exists()
-        if (shouldStart(intent.action, paired)) GadgetService.start(context)
+        handle(context, intent.action, File(context.filesDir, "musegadget/pairing.json").exists())
     }
 }

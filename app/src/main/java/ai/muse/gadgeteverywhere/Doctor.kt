@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** The health-check items only Android can answer. The Python side adds pairing, network and clock. */
+/** The health-check items only Android can answer. The Python side adds pairing, network and clock. Worker threads only. */
 object Doctor {
     private fun item(context: Context, name: Int, status: String, detail: Int, next: Int? = null, vararg args: Any): JSONObject =
         JSONObject().put("name", context.getString(name)).put("status", status)
@@ -16,7 +16,7 @@ object Doctor {
 
     fun androidChecks(context: Context): JSONArray {
         val checks = JSONArray()
-        for (build in listOf(::notifications, ::bluetooth, ::advertising, ::battery, ::autoStart, ::microphone, ::camera, ::proxy)) {
+        for (build in listOf(::notifications, ::bluetooth, ::advertising, ::battery, ::autoStart, ::microphone, ::heyMuse, ::camera, ::proxy)) {
             checks.put(try { build(context) } catch (_: RuntimeException) {
                 item(context, R.string.doctor_check_unknown, "warn", R.string.doctor_unknown_detail)
             })
@@ -66,6 +66,17 @@ object Doctor {
     private fun microphone(context: Context): JSONObject =
         if (Hardware.micAvailable(context)) item(context, R.string.doctor_microphone, "ok", R.string.doctor_microphone_yes)
         else item(context, R.string.doctor_microphone, "warn", R.string.doctor_microphone_no, R.string.doctor_optional_next)
+
+    /** Loads the engine the first time it is asked. A failure is named by its class only. */
+    private fun heyMuse(context: Context): JSONObject {
+        val status = WakeWord.checkStatus()
+        val missing = when {
+            !status.optBoolean("ok") -> status.optString("error")
+            !Hardware.micAvailable(context) -> context.getString(R.string.doctor_wake_no_mic)
+            else -> return item(context, R.string.doctor_wake, "ok", R.string.doctor_wake_yes)
+        }
+        return item(context, R.string.doctor_wake, "warn", R.string.doctor_wake_no, R.string.doctor_optional_next, missing)
+    }
 
     private fun camera(context: Context): JSONObject =
         if (Hardware.cameraAvailable(context)) item(context, R.string.doctor_camera, "ok", R.string.doctor_camera_yes)
