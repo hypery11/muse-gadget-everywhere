@@ -57,6 +57,8 @@ class CallActivity : Activity() {
     private lateinit var column: LinearLayout
     private val video by lazy { VideoPanel(this) }
     private var videoShown = false
+    /** The transcript goes to its end, but is not there yet: new words came, or its height changes. */
+    private var toEnd = false
     /** The video panel's surface while there is one, and the call picture that got it last. */
     private var surface: Surface? = null
     private var attached: CallVideo? = null
@@ -266,6 +268,7 @@ class CallActivity : Activity() {
         val label = shown.ifEmpty { getString(R.string.call_transcript_empty) }
         if (transcriptView.text.toString() != label) {
             transcriptView.text = label
+            toEnd = true
             // scrollTo, not fullScroll: fullScroll also moves keyboard focus into the transcript.
             transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }
         }
@@ -313,10 +316,12 @@ class CallActivity : Activity() {
         val around = column.parent as View
         val rest = column.height - transcriptScroll.height + around.paddingTop + around.paddingBottom
         val height = (main.height - rest).coerceIn(dp(TRANSCRIPT_MIN_DP), dp(TRANSCRIPT_DP))
-        if (height == transcriptScroll.layoutParams.height) return true
+        if (height == transcriptScroll.layoutParams.height) { toEnd = false; return true }
+        // Decided before it changes: who is at the end stays there, and who has scrolled up to read keeps the place.
+        toEnd = toEnd || !transcriptScroll.canScrollVertically(1)
         transcriptScroll.layoutParams.height = height
         transcriptScroll.requestLayout()
-        transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }   // the latest words stay in sight
+        if (toEnd) transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }
         return false
     }
 

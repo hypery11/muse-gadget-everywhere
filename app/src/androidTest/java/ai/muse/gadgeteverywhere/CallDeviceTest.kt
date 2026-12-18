@@ -1852,6 +1852,43 @@ class CallDeviceTest {
         }
     }
 
+    /** On so small a screen the line that says why a call has ended takes its room from the transcript. */
+    @Test fun theTranscriptKeepsTheReadersPlaceWhenItsHeightChanges() {
+        org.junit.Assume.assumeFalse("needs a phone", isTv)
+        withOtherDisplays { current, display ->
+            useFakeVideo(FakeEngine())
+            display(320, 568, 1f)
+            eventually { shown(current(), "call_video") }
+            fun scroll() = current().window.decorView.findViewWithTag<View>("call_transcript").parent as android.widget.ScrollView
+            fun end() = scroll().let { it.getChildAt(0).height - (it.height - it.paddingTop - it.paddingBottom) }
+            for (case in listOf("at the end", "new words with it", "scrolled up", "scrolled up, new words with it")) {
+                val engine = FakeEngine(); useFake(engine)
+                engine.result = JSONObject().put("ok", true).put("reason", "remote_end")
+                eventually { enabled(current(), "call_dial") }
+                click(current(), "call_dial")
+                eventually { engine.runs.get() == 1 }
+                engine.emit("""{"type":"state","state":"ready"}""")
+                engine.emit("""{"type":"transcript","response_id":"r","text":"${"A long answer. ".repeat(60)}"}""")
+                eventually { textOf(current(), "call_transcript").startsWith("A long answer.") && !shown(current(), "call_message") }
+                eventually { onMain { end() > 100 && scroll().scrollY == end() } }
+                instrumentation.waitForIdleSync()
+                val height = onMain { scroll().height }
+                if (case.startsWith("scrolled up")) onMain { scroll().scrollTo(0, 60) }
+                if (case.endsWith("new words with it")) onMain {
+                    // With the main thread held, the screen hears of both at once.
+                    engine.emit("""{"type":"transcript","response_id":"r","text":"${"And some more. ".repeat(20)}"}""")
+                    engine.release.countDown()
+                    val limit = SystemClock.elapsedRealtime() + 3000
+                    while (CallSession.state != "ended" && SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
+                    assertEquals("ended", CallSession.state)
+                } else engine.release.countDown()
+                eventually { textOf(current(), "call_message") == "Muse ended the call" && onMain { scroll().height < height && !scroll().isLayoutRequested } }
+                instrumentation.waitForIdleSync()
+                onMain { assertEquals(case, if (case == "scrolled up") 60 else end(), scroll().scrollY) }
+            }
+        }
+    }
+
     @Test fun downFromTheTranscriptReachesHangUpInACall() {
         org.junit.Assume.assumeTrue("needs a remote", isTv)
         val engine = FakeEngine(); useFakeVideo(engine)
