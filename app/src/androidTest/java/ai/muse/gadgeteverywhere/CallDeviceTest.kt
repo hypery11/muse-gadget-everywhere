@@ -239,12 +239,16 @@ class CallDeviceTest {
     }
 
     @Test fun flushingAShortSoundDropsOnlyThat() = bothKinds { kind, a ->
+        val threshold = startThreshold(a)
         for (wait in listOf(0L, 100L, 230L, 600L)) {
+            a.flush()   // the speaker counts from 0 again, as at the start of a call
             assertTrue(a.write(frame()) > 0)
             Thread.sleep(wait)
             assertTrue("$kind, after $wait ms", a.flush() in 0..1920)
             assertEquals(0, a.pendingPlayback())
             assertEquals("$kind: a new sound after $wait ms", 1920, a.write(frame()))
+            Thread.sleep(50)   // a short sound is helped to start only after 200 ms
+            assertEquals("$kind: the new sound waits for a full buffer again, after $wait ms", threshold, startThreshold(a))
             eventually(1500) { a.pendingPlayback() == 0 }
         }
     }

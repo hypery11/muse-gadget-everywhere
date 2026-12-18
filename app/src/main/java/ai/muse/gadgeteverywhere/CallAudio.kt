@@ -534,6 +534,7 @@ class CallAudio(
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         /** Where the speaker stood when its start threshold was lowered; null while it is the usual one. */
         var loweredAt: Int? = null
+        var loweredIn = 0
         try {
             val usualThreshold = if (Build.VERSION.SDK_INT >= 31) t.startThresholdInFrames else 1
             while (true) {
@@ -550,8 +551,8 @@ class CallAudio(
                     head = t.playbackHeadPosition
                     stuck = frame == null && head == before && pendingLocked() > 0
                 }
-                if (Build.VERSION.SDK_INT >= 31 && loweredAt != null && head != loweredAt) {
-                    t.setStartThresholdInFrames(usualThreshold)   // it plays, so the next answer waits for a full buffer again
+                if (Build.VERSION.SDK_INT >= 31 && loweredAt != null && (head != loweredAt || myEpoch != loweredIn)) {
+                    t.setStartThresholdInFrames(usualThreshold)   // it plays, or was flushed: the next answer waits for a full buffer again
                     loweredAt = null
                 }
                 if (frame != null) {
@@ -560,6 +561,7 @@ class CallAudio(
                     if (Build.VERSION.SDK_INT >= 31 && loweredAt == null) {
                         t.setStartThresholdInFrames(1)
                         loweredAt = head
+                        loweredIn = myEpoch
                     } else if (!put(t, mine, myEpoch, ByteArray(t.bufferSizeInFrames * 2), silent = true)) return   // Android 11 and older, or when that was not enough
                 }
             }

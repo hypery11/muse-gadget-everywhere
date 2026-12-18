@@ -365,6 +365,8 @@ class CallVideo internal constructor(
     /** A unit was left out, so the running decoder can only go on with a keyframe. */
     private var gap = false
     private var lastRetry: Long? = null
+    /** What [renderedFrames] was then. */
+    private var framesAtRetry = 0
     private val silence = SilenceWatch()
     private var checkPosted = false
 
@@ -456,6 +458,8 @@ class CallVideo internal constructor(
 
     /** The one step of the decoder's thread: follow [target], then hand over as many units as there is room for. */
     private fun work() {
+        // One that opened although the video had been stopped meanwhile, because the one before it hung.
+        if (failure != null) releaseDecoder()
         val to = target
         if (to !== showing) {
             if (decoder != null) { releaseDecoder(); queue.needsKeyframe = true }
@@ -526,7 +530,11 @@ class CallVideo internal constructor(
         val old = decoder ?: return
         decoder = null
         silence.reset()
+        // If it hangs here, there will be no picture any more, and this thread cannot say so.
+        val hung = Runnable { stop("TimeoutException") }
+        main.postDelayed(hung, HANG_MS)
         old.release()
+        main.removeCallbacks(hung)
         Log.i(TAG, "decoder released: rendered=$renderedFrames dropped=$droppedUnits")
     }
 
@@ -535,7 +543,7 @@ class CallVideo internal constructor(
         // The surface went away under the decoder; that is no fault of the video.
         if (showing !== target) { releaseDecoder(); return }
         val now = clock()
-        val recent = lastRetry?.let { now - it < RETRY_MS } ?: false
+        val recent = lastRetry?.let { now - it < RETRY_MS || renderedFrames == framesAtRetry } ?: false
         val again = error.retry && !recent
         Log.w(TAG, "video decoder failed: ${error.reason}, ${if (again) "starting a new one" else "video stopped"}")
         if (!again) {
@@ -545,16 +553,18 @@ class CallVideo internal constructor(
             return
         }
         lastRetry = now
-        // If it hangs here, there will be no new decoder, and this thread cannot say so.
-        val hung = Runnable { stop("TimeoutException") }
-        main.postDelayed(hung, SilenceWatch.SILENCE_MS)
+        framesAtRetry = renderedFrames
         releaseDecoder()
-        main.removeCallbacks(hung)
     }
 
+    /** From any thread; the first reason stays. */
     private fun stop(reason: String) {
-        failure = reason
+        synchronized(lock) {
+            if (failure != null) return
+            failure = reason
+        }
         changed()
+        handler.post { work() }
     }
 
     private fun changed() {
@@ -577,7 +587,9 @@ class CallVideo internal constructor(
         const val TAG = "CallVideo"
         /** SurfaceHolder.Callback.surfaceDestroyed runs on the main thread, so no longer than this. */
         const val SURFACE_WAIT_MS = 500L
-        /** A second failure this soon after the first means that a new decoder does not help. */
+        /** A second failure this soon after the first, or before any new picture, means that a new decoder does not help. */
         const val RETRY_MS = 10_000L
+        /** A decoder may take this long to let go. Android's own watchdog for a codec that does not answer needs 3.3 s. */
+        const val HANG_MS = 5_000L
     }
 }

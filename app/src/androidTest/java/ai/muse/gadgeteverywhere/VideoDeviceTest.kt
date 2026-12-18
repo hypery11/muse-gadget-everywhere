@@ -152,6 +152,9 @@ class VideoDeviceTest {
 
         /** Keeps the decoder's thread busy until [gate] opens, so that what the test does next waits in a known order. */
         fun hold(gate: CountDownLatch) { thread!!.post { gate.await() } }
+
+        /** Returns once the decoder's thread has done everything it was asked for before this. */
+        fun settle() = CountDownLatch(1).let { done -> thread!!.post { done.countDown() }; assertTrue(done.await(10, TimeUnit.SECONDS)) }
     }
 
     /** Takes what [answer] lets it take, and shows nothing unless [answer] says so through the events. */
@@ -811,6 +814,94 @@ class VideoDeviceTest {
         waitFor("released after all") { full.released.get() == 1 }
         assertTrue(video.stopped)
         assertEquals(1, full.opened.get())
+    }
+
+    /** Android's own watchdog for a codec that does not answer takes over three seconds, and the codec is gone after that. */
+    @Test fun aDecoderThatTakesFourSecondsToStopIsReplaced() {
+        val clip = TestVideo.clip()
+        val watched = Watched()
+        val video = video(watched)
+        video.attach(screen().surface)
+        playUntilRendered(video, clip, 5)
+        watched.beforeRelease = { watched.beforeRelease = {}; SystemClock.sleep(4_000) }
+        watched.fail(retry = true)
+        waitFor("the slow one is gone") { watched.released.get() == 1 }
+        assertFalse(video.stopped)
+        playUntilRendered(video, clip, 10)
+        assertEquals(2, watched.opened.get())
+    }
+
+    /** Otherwise the next surface would stay black, and nobody would say why. */
+    @Test fun aDecoderThatHangsWhenItsSurfaceGoesStopsVideo() {
+        val clip = TestVideo.clip()
+        val watched = Watched()
+        val hang = gate()
+        val video = video(watched)
+        val told = AtomicBoolean()
+        video.onChange = { if (video.stopped) told.set(true) }
+        video.attach(screen().surface)
+        playUntilRendered(video, clip, 5)
+        watched.beforeRelease = { hang.await() }
+        val start = SystemClock.elapsedRealtime()
+        onMain { video.attach(null) }
+        assertFalse("it may still let go", video.stopped)
+        video.attach(screen().surface)
+        waitFor("told") { told.get() }
+        val took = SystemClock.elapsedRealtime() - start
+        assertTrue("after five seconds: $took ms", took in 4_900..7_000)
+        assertFalse(video.needsKeyframe())
+        assertEquals("TimeoutException", assertThrows(IllegalStateException::class.java) { video.writeUnit(clip.units[0]) }.message)
+        hang.countDown()
+        waitFor("released after all") { watched.released.get() == 1 }
+        watched.settle()
+        assertEquals("no other one", 1, watched.opened.get())
+    }
+
+    /** The decoder for the new size opens when the old one lets go after all; by then the video is declared stopped. */
+    @Test fun aDecoderThatHangsWhenTheSizeChangesStopsVideoAndLeavesNoneOpen() {
+        val small = TestVideo.clip()
+        val (width, height) = if (TestVideo.encoderWorks) 1280 to 720 else 848 to 480
+        val large = TestVideo.clip(width, height, 1)
+        val watched = Watched()
+        val hang = gate()
+        val video = video(watched)
+        val told = AtomicBoolean()
+        video.onChange = { if (video.stopped) told.set(true) }
+        video.attach(screen(width, height).surface)
+        playUntilRendered(video, small, 5)
+        watched.beforeRelease = { hang.await() }
+        video.writeUnit(large.units[0])
+        waitFor("told") { told.get() }
+        assertTrue(video.stopped)
+        hang.countDown()
+        waitFor("released after all") { watched.released.get() >= 1 }
+        repeat(2) { watched.settle() }
+        assertEquals("nothing is left open", 0, watched.live)
+    }
+
+    /** With so few pictures forty units take longer than the ten seconds in which a second failure counts. */
+    @Test fun aSecondDecoderThatShowsNothingStopsVideoHoweverLongThatTakes() {
+        val clip = TestVideo.clip()
+        var now = 1_000L
+        val taken = AtomicInteger()
+        val silent = Fake { _, _ -> taken.incrementAndGet(); VideoDecoder.Offer.TAKEN }
+        val video = video(silent) { now }
+        video.attach(screen().surface)
+        fun sixteenSeconds() {
+            repeat(40) {
+                val before = taken.get()
+                now += 400
+                video.writeUnit(clip.units[0])
+                waitFor("taken") { taken.get() > before }
+            }
+            now += 1_000
+        }
+        sixteenSeconds()
+        waitFor("the first one is given up") { silent.released.get() == 1 && video.needsKeyframe() }
+        assertFalse(video.stopped)
+        sixteenSeconds()
+        waitFor("stopped") { video.stopped }
+        assertEquals(2, silent.opened.get())
     }
 
     /** With the real decoder: nothing but asking for the next one would ever happen. */
