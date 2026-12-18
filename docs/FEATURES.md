@@ -62,6 +62,8 @@ If the app's notifications are off, leaving the screen ends the call on a phone 
 
 A call also ends after about 45 seconds in which nobody speaks, after 5 minutes, when the only microphone is unplugged, and when the service stops.
 
+It ends, too, when something else takes over the sound, as music and video apps do when they start to play, or a video that Muse plays on this device. The app then says "Call audio stopped". A short sound, such as a notification, does not end it.
+
 - Muse can be on one call at a time. Calling from here ends a call that's going on in the Muse app.
 - Muse doesn't hear you while it speaks. **Device → Settings → Voice calls → Full duplex (use headphones)** changes that for all calls. Without headphones, Muse may then hear itself.
 - **Video stopped** means that this device could not show the picture. The call goes on with sound.
@@ -71,7 +73,7 @@ A call also ends after about 45 seconds in which nobody speaks, after 5 minutes,
 
 Say "Hey Muse" and a voice call starts, without touching the device. It starts voice calls only, not video calls.
 
-It is **off until you turn it on**, and it is experimental. These are the Muse SDK's own figures. They come from synthetic voices and 23.5 hours of recorded speech, music and noise; real voices have not been measured.
+It is **off until you turn it on**, and it is experimental. The Muse SDK's own figures say how often it hears the words (measured with synthetic voices) and how often it starts by mistake (measured with 23.5 hours of recorded speech, music and noise). How well it hears real people has not been measured.
 
 | Sensitivity | "Hey Muse" heard | Starts by mistake |
 |---|---|---|
@@ -83,7 +85,7 @@ It is **off until you turn it on**, and it is experimental. These are the Muse S
 
 1. Pair the device. Hey Muse listens only while the service is connected to Muse.
 2. Open **Device → Settings → Hey Muse**.
-3. Allow the app to show you when it listens. On a TV, choose **Grant overlay** there and allow **Display over other apps**. If your TV has no such page, run `adb shell appops set ai.muse.gadgeteverywhere SYSTEM_ALERT_WINDOW allow` once from a computer. On a phone or tablet, the app's notifications have to be allowed; if you refused them before, choose **Notification settings** there.
+3. Allow the app to show you when it listens. On a TV, choose **Grant overlay** there and allow **Display over other apps**. If your TV has no such page, run `adb shell appops set ai.muse.gadgeteverywhere SYSTEM_ALERT_WINDOW allow` once [from a computer](GETTING_STARTED.md#install). On a phone or tablet, the app's notifications have to be allowed; if you refused them before, choose **Notification settings** there.
 4. Switch on **Listen for Hey Muse**. Read the notice, choose **Turn on**, and allow the microphone.
 
 The switch and the sensitivity apply at once, without **Save settings**. Pressing it as well does no harm: it stops the service only when something else on the page has changed. If Settings has no Hey Muse section, the health check under **Device → Diagnostics & setup** says why, in the line "Hey Muse".

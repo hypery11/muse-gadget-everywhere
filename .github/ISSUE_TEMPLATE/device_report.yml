@@ -43,6 +43,9 @@ body:
         - label: Native media or speech
         - label: Cast receiver playback and controls
         - label: Camera / OCR / barcode / microphone
+        - label: Voice call with Muse
+        - label: Video call with Muse
+        - label: Hey Muse wake phrase
         - label: Home Assistant or MQTT on a real local setup
         - label: Service restart / device reboot
   - type: textarea
