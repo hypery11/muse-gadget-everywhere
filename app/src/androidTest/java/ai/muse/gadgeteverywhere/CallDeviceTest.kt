@@ -1787,47 +1787,67 @@ class CallDeviceTest {
             generateSequence(button.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().all { it.scrollY == 0 }
     }
 
+    private val isEmulator get() = android.os.Build.HARDWARE in setOf("ranchu", "goldfish")
+
     /**
-     * Three buttons do not fit side by side there, and the third comes after the screen was laid out. The display changes while
-     * the screen is open: the launcher of Android 7 restarts itself then, and a screen opened from it meanwhile never gets destroyed.
+     * The call screen, and a way to change the display: width and height in dp, and the text size. On emulators only, because
+     * putting things back would drop a display size the owner of a real device had chosen. The display changes while the screen is
+     * open: the launcher of Android 7 restarts itself then, and a screen opened from it meanwhile never gets destroyed.
      */
-    @Test fun hangUpStaysInViewOnASmallPhone() {
-        org.junit.Assume.assumeFalse("needs a phone", isTv)
+    private fun withOtherDisplays(emulator: Boolean = isEmulator, block: (current: () -> android.app.Activity, display: (Int, Int, Float) -> Unit) -> Unit) {
+        org.junit.Assume.assumeTrue("changes the display settings, so it runs on emulators only", emulator)
         val font = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
         val usual = context.resources.configuration.screenWidthDp
         withActivity(CallActivity::class.java) { _, current ->
-            fun display(width: Int, scale: Float) = eventually(15000) { current().resources.configuration.let { it.screenWidthDp == width && it.fontScale == scale } }
+            fun await(width: Int, scale: Float) = eventually(15000) { current().resources.configuration.let { it.screenWidthDp == width && it.fontScale == scale } }
             try {
-                for ((width, height, scale) in listOf(Triple(360, 640, 1f), Triple(320, 568, 1f), Triple(360, 640, 2f))) {
-                    fun inView(state: String) {
-                        val end = SystemClock.elapsedRealtime() + 2000
-                        while (!hangUpInView(current())) { assertTrue("$width x $height dp, text x$scale, $state", SystemClock.elapsedRealtime() < end); Thread.sleep(20) }
-                    }
-                    val known = CountDownLatch(1)
-                    val engine = FakeEngine(); useFake(engine)
-                    CallSession.videoCheck = { known.await(30, java.util.concurrent.TimeUnit.SECONDS); answer(true) }
-                    try {
-                        shell("settings put system font_scale $scale"); shell("wm density 320"); shell("wm size ${width * 2}x${height * 2}")
-                        display(width, scale)
-                        eventually { shown(current(), "call_dial") && !shown(current(), "call_video") }
-                        inView("two buttons")
-                        known.countDown()
-                        eventually { shown(current(), "call_video") }
-                        inView("three buttons")
-                        click(current(), "call_dial")
-                        eventually { engine.runs.get() == 1 }
-                        engine.emit("""{"type":"state","state":"ready"}""")
-                        engine.emit("""{"type":"transcript","response_id":"r","text":"${"A long answer. ".repeat(60)}"}""")
-                        eventually { textOf(current(), "call_transcript").startsWith("A long answer.") }
-                        inView("in a call")
-                        engine.release.countDown()
-                        eventually { !CallSession.isActive() && enabled(current(), "call_video") }
-                        inView("after the call")
-                    } finally { known.countDown() }
+                block(current) { width, height, scale ->
+                    shell("settings put system font_scale $scale"); shell("wm density 320"); shell("wm size ${width * 2}x${height * 2}")
+                    await(width, scale)
                 }
             } finally {
                 shell("wm size reset"); shell("wm density reset"); shell("settings put system font_scale $font")
-                display(usual, font)
+                await(usual, font)
+            }
+        }
+    }
+
+    @Test fun aRealDeviceKeepsItsDisplaySettings() {
+        var ran = false
+        val skipped = try { withOtherDisplays(emulator = false) { _, _ -> ran = true }; null } catch (e: org.junit.AssumptionViolatedException) { e }
+        assertFalse(ran)
+        assertEquals("changes the display settings, so it runs on emulators only", skipped?.message)
+    }
+
+    /** Three buttons do not fit side by side there, and the third comes after the screen was laid out. */
+    @Test fun hangUpStaysInViewOnASmallPhone() {
+        org.junit.Assume.assumeFalse("needs a phone", isTv)
+        withOtherDisplays { current, display ->
+            for ((width, height, scale) in listOf(Triple(360, 640, 1f), Triple(320, 568, 1f), Triple(360, 640, 2f))) {
+                fun inView(state: String) {
+                    val end = SystemClock.elapsedRealtime() + 2000
+                    while (!hangUpInView(current())) { assertTrue("$width x $height dp, text x$scale, $state", SystemClock.elapsedRealtime() < end); Thread.sleep(20) }
+                }
+                val known = CountDownLatch(1)
+                val engine = FakeEngine(); useFake(engine)
+                CallSession.videoCheck = { known.await(30, java.util.concurrent.TimeUnit.SECONDS); answer(true) }
+                try {
+                    display(width, height, scale)
+                    eventually { shown(current(), "call_dial") && !shown(current(), "call_video") }
+                    inView("two buttons")
+                    known.countDown()
+                    eventually { shown(current(), "call_video") }
+                    inView("three buttons")
+                    click(current(), "call_dial")
+                    eventually { engine.runs.get() == 1 }
+                    engine.emit("""{"type":"state","state":"ready"}""")
+                    engine.emit("""{"type":"transcript","response_id":"r","text":"${"A long answer. ".repeat(60)}"}""")
+                    eventually { textOf(current(), "call_transcript").startsWith("A long answer.") }
+                    inView("in a call")
+                    engine.release.countDown()
+                    eventually { !CallSession.isActive() && enabled(current(), "call_video") }
+                    inView("after the call")
+                } finally { known.countDown() }
             }
         }
     }
