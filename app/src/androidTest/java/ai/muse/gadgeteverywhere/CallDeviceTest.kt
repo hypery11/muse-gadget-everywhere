@@ -80,11 +80,17 @@ class CallDeviceTest {
         override val sampleRate = 24000
         @Volatile var paused = false
         @Volatile var running = true
+        /** Frames it still gives while it is paused, and how often it then had nothing to give. */
+        val left = AtomicInteger()
+        val empty = AtomicInteger()
         override fun start() = true
         override fun read(into: ShortArray): Int {
             Thread.sleep(5)
             if (!running) return -1
-            if (paused) return 0
+            if (paused) {
+                if (left.get() == 0) { empty.incrementAndGet(); return 0 }
+                left.decrementAndGet()
+            }
             into.fill(100)
             return into.size
         }
@@ -373,25 +379,32 @@ class CallDeviceTest {
         assertFalse(a.start())
     }
 
+    /**
+     * Pauses [source] after [frames] more. They are in the queue on return: the capture thread asks again only when it has put
+     * the last one there, and of two empty answers the second was asked for after this began.
+     */
+    private fun pauseAfter(source: FastSource, frames: Int) {
+        source.left.set(frames)
+        source.paused = true
+        val before = source.empty.get()
+        eventually { source.empty.get() >= before + 2 }
+    }
+
     @Test fun captureDroppedCountsEvictionsAndClearResets() {
         val src = FastSource()
         val a = call(src)
-        Thread.sleep(500)
-        assertTrue("dropped ${a.captureDropped}", a.captureDropped > 20)
-        src.paused = true
-        Thread.sleep(50)
+        eventually { a.captureDropped > 20 }
+        pauseAfter(src, 0)
         a.clearCapture()
         assertEquals(0, a.captureDropped)
         assertNull(a.readFrame())
-        src.paused = false
-        Thread.sleep(20)
-        assertEquals("fewer than 8 frames fit without eviction", 0, a.captureDropped)
-        Thread.sleep(300)
-        assertTrue(a.captureDropped > 10)
-        // Only the newest 8 frames are kept.
+        pauseAfter(src, 8)
+        assertEquals("8 frames fit without eviction", 0, a.captureDropped)
+        pauseAfter(src, 12)
+        assertEquals(12, a.captureDropped)
         var kept = 0
         while (a.readFrame() != null) kept++
-        assertTrue("kept $kept", kept <= 8)
+        assertEquals("frames kept", 8, kept)
     }
 
     /** What upstream's VoiceCall reads as backlog_bytes through the overlay's AndroidAudio. */
@@ -1879,6 +1892,27 @@ class CallDeviceTest {
         }
     }
 
+    /**
+     * After a change of the display the system moves its bars more than once, seconds later on a slow machine, and the screen gets
+     * or loses room each time. Nothing tells which was the last, so [activity] keeps the bars it has now.
+     */
+    private fun keepSystemBars(activity: android.app.Activity) = onMain {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        var kept: android.view.WindowInsets? = null
+        content.setOnApplyWindowInsetsListener { _, bars -> kept ?: bars.also { kept = it } }
+        content.requestApplyInsets()
+    }
+
+    /** Waits for the next frame. The call screen draws one only when the transcript has the height that fits. */
+    private fun awaitFrame(activity: android.app.Activity) {
+        val drawn = CountDownLatch(1)
+        val listener = android.view.ViewTreeObserver.OnDrawListener { drawn.countDown() }
+        val root = activity.window.decorView
+        onMain { root.viewTreeObserver.addOnDrawListener(listener); root.invalidate() }
+        assertTrue("no frame was drawn", drawn.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        onMain { root.viewTreeObserver.removeOnDrawListener(listener) }
+    }
+
     /** On so small a screen the line that says why a call has ended takes its room from the transcript. */
     @Test fun theTranscriptKeepsTheReadersPlaceWhenItsHeightChanges() {
         org.junit.Assume.assumeFalse("needs a phone", isTv)
@@ -1886,6 +1920,7 @@ class CallDeviceTest {
             useFakeVideo(FakeEngine())
             display(320, 568, 1f)
             eventually { shown(current(), "call_video") }
+            keepSystemBars(current())
             fun scroll() = current().window.decorView.findViewWithTag<View>("call_transcript").parent as android.widget.ScrollView
             fun end() = scroll().let { it.getChildAt(0).height - (it.height - it.paddingTop - it.paddingBottom) }
             for (case in listOf("at the end", "new words with it", "scrolled up", "scrolled up, new words with it")) {
@@ -1897,8 +1932,8 @@ class CallDeviceTest {
                 engine.emit("""{"type":"state","state":"ready"}""")
                 engine.emit("""{"type":"transcript","response_id":"r","text":"${"A long answer. ".repeat(60)}"}""")
                 eventually { textOf(current(), "call_transcript").startsWith("A long answer.") && !shown(current(), "call_message") }
+                awaitFrame(current())
                 eventually { onMain { end() > 100 && scroll().scrollY == end() } }
-                instrumentation.waitForIdleSync()
                 val height = onMain { scroll().height }
                 if (case.startsWith("scrolled up")) onMain { scroll().scrollTo(0, 60) }
                 if (case.endsWith("new words with it")) onMain {

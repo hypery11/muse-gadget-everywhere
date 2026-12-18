@@ -1575,6 +1575,25 @@ class WakeDeviceTest {
         }
     }
 
+    /** The microphone takes a moment to be freed, and a call may begin meanwhile. */
+    @Test fun listenGivesWayToACallThatBeginsWhileTheMicrophoneIsFreed() {
+        assumeTrue("needs a speech recognizer", SpeechRecognizer.isRecognitionAvailable(context))
+        val call = manualCalls()
+        wake.late = CountDownLatch(1)   // the listening run takes its time to end
+        startService()
+        withActivity(VoiceActivity::class.java) { _, current ->
+            onMain { WakeWord.setEnabled(context, true) }
+            eventually { WakeWord.isListening() }
+            listen(current())
+            assertTrue(CallSession.start(context))
+            assertFalse("there was no call yet", CALL_FIRST in onMain { texts(current().window.decorView) })
+            wake.late!!.countDown()
+            eventually { CALL_FIRST in onMain { texts(current().window.decorView) } && call.runs.get() == 1 }
+            CallSession.hangUp()
+            eventually(what = "nobody keeps it paused") { WakeWord.isListening() }
+        }
+    }
+
     @Test fun listenDoesNotStartDuringAWakeCall() {
         assumeFalse("on a TV this screen ends the call", isTv)
         whileListening { _, current ->
