@@ -53,8 +53,11 @@ object PythonCallEngine : CallEngine {
 object CallSession {
     const val MANUAL = "manual"
     const val WAKE = "wake"
-    /** How long a manual call waits for Hey Muse to let go of the microphone and of Python. */
-    private const val RELEASE_MS = 2000L
+    /**
+     * How long a manual call waits, as connecting, for Hey Muse to let go of the microphone and of Python. The press that opens the
+     * app and reaches Call also starts Hey Muse, and on a slow TV Python then loads its module for seconds, which nothing can interrupt.
+     */
+    @Volatile internal var releaseMs = 10_000L
 
     @Volatile var engine: CallEngine = PythonCallEngine
     @Volatile var audioFactory: (Context) -> CallAudio = { CallAudio(it) }
@@ -74,8 +77,8 @@ object CallSession {
     @Volatile var origin: String = MANUAL; private set
     /** When the call ended for the user (elapsedRealtime): with a hang-up, not when the engine was done after it. */
     @Volatile var endedAt = 0L; private set
-    /** How long a TV may take to show the call screen after a wake. */
-    @Volatile internal var screenWaitMs = 5000L
+    /** How long a TV may take to show the call screen after a wake. Up to Android 9 the system can hold it back for about 5 s after Home was pressed. */
+    @Volatile internal var screenWaitMs = 8000L
 
     // All below guarded by lock.
     private var runActive = false
@@ -241,7 +244,7 @@ object CallSession {
         val noAudio = JSONObject().put("ok", false).put("error", app.getString(R.string.call_audio_failed))
         try {
             // Until Hey Muse's run has returned, its microphone may be open and Python refuses another call.
-            if (!WakeWord.awaitReleased(RELEASE_MS)) result = noAudio
+            if (!WakeWord.awaitReleased(releaseMs) { synchronized(lock) { localReason != null } }) result = noAudio
             else {
                 a = audioFactory(app)
                 val skip = synchronized(lock) { audio = a; localReason != null }
@@ -300,6 +303,7 @@ object CallSession {
 
     private fun handle(json: String, token: Int) {
         val e = try { JSONObject(json) } catch (_: Exception) { return }
+        val pending = pendingPlayback()
         synchronized(lock) {
             if (token != generation || !runActive || localReason != null) return
             when (e.optString("type")) {
@@ -311,10 +315,13 @@ object CallSession {
                 else -> return
             }
             transcript = responses.values.map { it.toString().trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
-            state = derive(audio?.pendingPlayback() ?: 0)
+            state = derive(pending)
         }
         changed()
     }
+
+    /** What the speaker still has to play. Never ask with [lock] held: the audio service can hang, and the screens and [WakeWord] take that lock. */
+    private fun pendingPlayback(): Int = synchronized(lock) { if (localReason == null) audio else null }?.pendingPlayback() ?: 0
 
     private fun derive(pending: Int): String = when {
         !ready -> "connecting"
@@ -329,10 +336,11 @@ object CallSession {
         try {
             while (true) {
                 Thread.sleep(100)
+                val pending = pendingPlayback()
                 val update: Boolean
                 synchronized(lock) {
                     if (token != generation || !runActive) return
-                    val next = if (localReason != null) state else derive(audio?.pendingPlayback() ?: 0)
+                    val next = if (localReason != null) state else derive(pending)
                     update = next != state
                     state = next
                 }

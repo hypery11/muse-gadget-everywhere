@@ -145,6 +145,12 @@ class CallActivity : Activity() {
         handler.post(ticker)
     }
 
+    /** A screen that was only covered gets no start, and a wake that asked for another one meanwhile has cleared [showing]. */
+    override fun onResume() {
+        super.onResume()
+        showing = WeakReference(this)
+    }
+
     override fun onStop() {
         // A TV shows no notification, and a phone whose notification is hidden or whose microphone service type was
         // refused has nothing to show either, so the call must not outlive its screen. A rotation is not leaving, and neither
@@ -309,7 +315,7 @@ class CallActivity : Activity() {
         /** Opens the screen for a wake; a device test replaces it, as if the system did not show it. */
         @Volatile internal var openScreen: (Context, Intent) -> Unit = { app, intent -> app.startActivity(intent) }
 
-        /** The screen that came up last and has not stopped: the call is its to show. Main thread only. */
+        /** The screen that came up, or back to the front, last and has not stopped: the call is its to show. Main thread only. */
         private var showing = WeakReference<CallActivity>(null)
         internal fun isShowing(): Boolean = showing.get() != null
 

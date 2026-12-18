@@ -331,13 +331,16 @@ object WakeWord {
         if (synchronized(lock) { paused.remove(owner) } != null) update()
     }
 
-    /** Waits until the listening run has returned and its microphone is closed; false after [timeoutMs]. Worker threads only. */
-    fun awaitReleased(timeoutMs: Long): Boolean {
+    /**
+     * Waits until the listening run has returned and its microphone is closed; false after [timeoutMs], or once [givenUp], which
+     * is asked again after each [callChanged]. Worker threads only.
+     */
+    fun awaitReleased(timeoutMs: Long, givenUp: () -> Boolean = { false }): Boolean {
         val end = SystemClock.elapsedRealtime() + timeoutMs
         synchronized(lock) {
             while (run != null) {
                 val left = end - SystemClock.elapsedRealtime()
-                if (left <= 0) return false
+                if (left <= 0 || givenUp()) return false
                 lock.wait(left)
             }
             return true
@@ -366,9 +369,10 @@ object WakeWord {
     private fun update() {
         var begin: Run? = null
         var end: Run? = null
+        // Before the lock, because it asks the audio service. If it changes just now, the run that starts or ends by the old answer brings another update.
+        val microphone = Hardware.micAvailable(app)
         synchronized(lock) {
             val current = run
-            val microphone = Hardware.micAvailable(app)
             val free = current?.inCall == true || paused.isEmpty() && GadgetService.lastState == "connected"
             val wanted = armed && retry == null && free && microphone && screenAllows()
             if (current == null) {
@@ -449,6 +453,7 @@ object WakeWord {
     /** Every event of a run arrives here, on its worker. The ones of the call itself go on to [CallSession]. */
     private fun event(source: Run, json: String) {
         val event = try { JSONObject(json) } catch (_: Exception) { return }
+        var ofCall = false
         synchronized(lock) {
             if (run !== source || source.stopping) return
             when (event.optString("type")) {
@@ -458,16 +463,18 @@ object WakeWord {
                     if (source.listeningSince == 0L) source.listeningSince = SystemClock.elapsedRealtime()
                 }
                 "wake" -> {
+                    endCallLocked(source, null, null)
                     source.ready = false
                     source.inCall = CallSession.beginWakeCall(app, source.audio)
                     if (!source.inCall) source.outdated = true   // another call came first, so this one has to end: with its run
                 }
                 "call_ended" -> endCallLocked(source, event.optString("reason"), null)
                 "call_failed" -> endCallLocked(source, null, event.optString("error"))
-                else -> { if (source.inCall) CallSession.onEngineEvent(json); return }
+                else -> { if (!source.inCall) return; ofCall = true }
             }
         }
-        update()
+        // Not under the lock, because it asks the speaker. A run's events come one by one, so the call's end cannot overtake it.
+        if (ofCall) CallSession.onEngineEvent(json) else update()
     }
 
     /** With [lock] held. The run's call is over, if it has one. */
@@ -501,8 +508,11 @@ object WakeWord {
         override fun run() { if (signAllowed(app)) main.postDelayed(this, watchMs) else stop() }
     }
 
-    /** A call began or ended, so the TV's sign may come or go. */
-    internal fun callChanged() = changed()
+    /** A call began or ended, so the TV's sign may come or go, and who waits in [awaitReleased] for a call may give up. */
+    internal fun callChanged() {
+        synchronized(lock) { lock.notifyAll() }
+        changed()
+    }
 
     /** A call screen in front that shows a call is the sign itself. Once the call is over it is not, though it may stay a moment. */
     private fun callOnScreen(): Boolean = CallSession.isLive() && GadgetApplication.visibleActivity.get() is CallActivity
