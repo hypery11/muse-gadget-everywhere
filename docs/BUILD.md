@@ -15,7 +15,8 @@ Install the NDK and CMake with
 
 The Gradle build also compiles the two native libraries the app ships,
 `libmuse_wakeword.so` (Hey Muse) and `libopus.so`, with
-`scripts/build_native.py`. It downloads the pinned source archives once,
+`scripts/build_native.py`, run by Gradle with `python3` from PATH (3.9 or
+later). It downloads the pinned source archives once,
 checks each against its SHA-256 and caches them in
 `~/.cache/muse-gadget-native` (`--deps DIR` and `--offline` work as in
 upstream's `linux/wakeword/build.sh`). `scripts/check_apk.py --require-libs

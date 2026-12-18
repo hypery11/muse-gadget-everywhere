@@ -18,7 +18,7 @@ cd muse-gadget-everywhere
 ./gradlew :app:assembleDebug
 ```
 
-需要 JDK 17、Android SDK 35、NDK 28.2.13676358、CMake 與 Python 3.11。請從[架構與擴充入口](docs/ARCHITECTURE.md)、[建置指南](docs/BUILD.md)與[第一個貢獻](CONTRIBUTING.md)開始；成功的 GitHub Actions run 會提供兩種開發版 APK 與 checksum，下載需登入 GitHub。
+需要 JDK 17、Android SDK 35、NDK 28.2.13676358、CMake 與 Python 3.11；原生函式庫由 Gradle 用 PATH 上的 python3（3.9 以上）建置。請從[架構與擴充入口](docs/ARCHITECTURE.md)、[建置指南](docs/BUILD.md)與[第一個貢獻](CONTRIBUTING.md)開始；成功的 GitHub Actions run 會提供兩種開發版 APK 與 checksum，下載需登入 GitHub。
 
 ## 先讓它做一件有用的事
 

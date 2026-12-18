@@ -3,13 +3,19 @@
 Tests that compare the script with upstream's build.sh read the vendor/
 submodule and skip when it is not checked out (the public-content CI job).
 """
+import contextlib
+import glob
 import hashlib
+import io
+import json
+import os
 import pathlib
 import re
 import shlex
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import build_native
 
@@ -102,6 +108,150 @@ class PinTests(unittest.TestCase):
         body = re.search(r"cat > \"\$OBJ/exports.map\" <<'EOF'\n(.*?)\nEOF", text, re.S).group(1)
         symbols = re.search(r'global:(.*?)local:', body, re.S).group(1)
         self.assertEqual([s.strip() for s in symbols.split(';') if s.strip()], build_native.EXPORTS)
+
+
+FAKE_CMAKE = 'set(ET_CORE_SRCS\n' + ''.join('    "src/executorch/core/f%d.cpp"\n' % n for n in range(12)) + \
+    ')\nset(ET_ESPNN_SRCS\n    "src/espnn/a.cpp"\n    "src/espnn/b.cpp"\n    "src/espnn/c.cpp"\n)\n'
+
+
+def fake_sources(root):
+    """The three unpacked archives, as empty files in the shapes build.sh globs."""
+    for relative in ('executorch/et_generated.cmake', 'esp-nn/src/conv/k_ansi.c', 'esp-nn/src/pool/p_ansi.c',
+                     'esp-micro-speech-features/src/one.c', 'esp-micro-speech-features/src/two.c'):
+        path = root / 'src' / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(FAKE_CMAKE if relative.endswith('.cmake') else '')
+    return {name: str(root / 'src' / name) for name in ('executorch', 'esp-nn', 'esp-micro-speech-features')}
+
+
+def shell_array(text, name):
+    match = re.search(r'^%s=\((.*?)\)$' % name, text, re.S | re.M)
+    return shlex.split(match.group(1).replace('\\\n', ' '))
+
+
+def expand(tokens, env, arrays):
+    """The little bash build.sh uses: ${ARR[@]}, $VAR and globs."""
+    out = []
+    for token in tokens:
+        whole = re.fullmatch(r'\$\{(\w+)\[@\]\}', token)
+        if whole:
+            out.extend(arrays[whole.group(1)])
+            continue
+        token = re.sub(r'\$\{?(\w+)\}?', lambda m: env[m.group(1)], token)
+        out.extend(sorted(glob.glob(token)) if '*' in token else [token])
+    return out
+
+
+def upstream_jobs_and_link(text, sources):
+    """(compile jobs, link flags, compile command shapes) as build.sh's own text says them."""
+    text = text.replace('\\\n', ' ')
+    env = {'ET': sources['executorch'], 'NN': sources['esp-nn'], 'MF': sources['esp-micro-speech-features'],
+           'WW': str(build_native.WAKEWORD_DIR), 'HERE': str(build_native.LINUX_WAKEWORD_DIR), 'OBJ': '<obj>'}
+    assert 'WW="$HERE/../../esp32/components/muse_wakeword"' in text
+    arrays = {name: shell_array(text, name) for name in ('COMMON', 'ETDEF', 'CXXONLY', 'INC_ET', 'INC_NN', 'INC_MF')}
+    for name in ('INC_ET', 'INC_NN', 'INC_MF'):
+        arrays[name] = expand(arrays[name], env, arrays)
+    cmake = (pathlib.Path(sources['executorch']) / 'et_generated.cmake').read_text()
+    arrays['et_core'] = build_native.parse_source_list(cmake, 'ET_CORE_SRCS')
+    arrays['et_espnn'] = build_native.parse_source_list(cmake, 'ET_ESPNN_SRCS')
+    lines = [line.strip() for line in text.splitlines()]
+    start = next(i for i, line in enumerate(lines) if line.startswith('for f in "${et_core[@]}"'))
+    stop = next(i for i, line in enumerate(lines) if line.startswith('for pid in'))
+    jobs, loop, i = [], None, start
+    while i < stop:
+        line = lines[i]
+        header = re.fullmatch(r'for f in (.*); do', line)
+        if header:
+            loop = expand(shlex.split(header.group(1)), env, arrays)
+        elif line == 'done':
+            loop = None
+        elif line.startswith('add '):
+            words = shlex.split(line)[1:]
+            for f in (loop if loop is not None else [None]):
+                local = dict(env, f=f) if f is not None else env
+                lang, source, *flags = expand(words, local, arrays)
+                if source.endswith('hey_muse_pte.S'):
+                    source = 'hey_muse_pte.S'
+                jobs.append(('c++' if lang == 'c++' else 'c', source, tuple(flags)))
+        i += 1
+    link_line = next(line for line in lines if line.startswith('"$CXX" -shared'))
+    link = []
+    for token in shlex.split(link_line)[1:]:
+        if token in ('-o', '${objs[@]}') or token.endswith('.so.part'):
+            continue
+        link.append(re.sub(r'(--version-script=).*', r'\1<map>', token))
+    body = text[text.index('compile() {'):text.index('add() {')]
+    shapes = {'c++': [t for t in re.search(r'"\$CXX" (.*?) -c', body).group(1).split()],
+              'c': [t for t in re.search(r'"\$CC" (.*?) -c', body).group(1).split()]}
+    return jobs, link, shapes
+
+
+def upstream_differences(text):
+    """What differs between build.sh's text and build_native.py, minus the differences documented in the script."""
+    with tempfile.TemporaryDirectory() as tmp:
+        sources = fake_sources(pathlib.Path(tmp))
+        theirs, link, shapes = upstream_jobs_and_link(text, sources)
+        ours = [(job.lang, 'hey_muse_pte.S' if job.source.endswith('hey_muse_pte.S') else job.source, tuple(job.flags))
+                for job in build_native.wakeword_jobs(sources, pathlib.Path(tmp))]
+    problems = []
+    for item in sorted(set(theirs) ^ set(ours)):
+        problems.append(('only upstream: ' if item in theirs and item not in ours else 'only here: ') + repr(item)[-160:])
+    if sorted(theirs) != sorted(ours) and not problems:
+        problems.append('a job is listed a different number of times')
+    # Link: this script adds -static-libstdc++ and, for 64-bit ABIs, the 16 KiB flag; nothing else may differ.
+    here = [re.sub(r'(--version-script=).*', r'\1<map>', a) for a in build_native.link_args('x86', pathlib.Path('m'))
+            if a != '-static-libstdc++']
+    if link != here:
+        problems.append('link flags: %r vs %r' % (link, here))
+    # Compiler command shape: tool, COMMON, then CXXONLY or -std=c11, then the per-file flags.
+    for lang, tool in (('c++', 'CXX'), ('c', 'CC')):
+        command = build_native.compile_command(lang, 'CC', 'CXX', [], ['$@'])
+        expected = [tool] + [t for t in shapes[lang]]
+        flat = []
+        for token in expected:
+            flat.extend(arrays_of(text, token))
+        if command != flat:
+            problems.append('compile command for %s: %r vs %r' % (lang, flat, command))
+    return problems
+
+
+def arrays_of(text, token):
+    whole = re.fullmatch(r'"\$\{(\w+)\[@\]\}"', token)
+    if whole:
+        return shell_array(text.replace('\\\n', ' '), whole.group(1))
+    return [token.strip('"').replace('$@', '$@')]
+
+
+@needs_vendor
+class UpstreamComparisonTests(unittest.TestCase):
+    """C1 relies on these: when upstream's build.sh changes, this script has to follow."""
+
+    def test_build_sh_and_this_script_compile_the_same_files_with_the_same_flags(self):
+        self.assertEqual([], upstream_differences(UPSTREAM_BUILD_SH.read_text()))
+
+    def mutated(self, old, new):
+        text = UPSTREAM_BUILD_SH.read_text()
+        self.assertIn(old, text)
+        return upstream_differences(text.replace(old, new, 1))
+
+    def test_a_changed_per_file_flag_is_noticed(self):
+        self.assertTrue(self.mutated('"$WW/ww_frontend.c" -I"$WW" -I"$WW/include" "${INC_MF[@]}" -ffp-contract=off',
+                                     '"$WW/ww_frontend.c" -I"$WW" -I"$WW/include" "${INC_MF[@]}"'))
+
+    def test_a_changed_nn_define_is_noticed(self):
+        self.assertTrue(self.mutated('-DCONFIG_NN_OPTIMIZED=1', '-DCONFIG_NN_OPTIMIZED=0'))
+
+    def test_an_added_source_file_is_noticed(self):
+        self.assertTrue(self.mutated('add cc "$WW/ww_detector.c"', 'add cc "$WW/ww_extra.c" -I"$WW"\nadd cc "$WW/ww_detector.c"'))
+
+    def test_a_changed_link_flag_is_noticed(self):
+        self.assertTrue(self.mutated('-Wl,-z,noexecstack', '-Wl,-z,execstack'))
+
+    def test_a_changed_language_standard_is_noticed(self):
+        self.assertTrue(self.mutated('-std=c11', '-std=c17'))
+
+    def test_a_changed_common_flag_is_noticed(self):
+        self.assertTrue(self.mutated('-O2 -fPIC', '-O3 -fPIC'))
 
 
 class SourceListTests(unittest.TestCase):
@@ -220,12 +370,104 @@ class CacheTests(unittest.TestCase):
             self.assertNotEqual(first, build_native.inputs_hash('arm64-v8a', [tmp], b'script'))
 
 
+class StampTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.libs = root / 'abi'
+        self.libs.mkdir()
+        for name in build_native.LIBRARY_NAMES:
+            (self.libs / name).write_bytes(b'good ' + name.encode())
+        self.stamp = root / 'abi.json'
+        build_native.write_stamp(self.stamp, 'inputs-1', self.libs)
+
+    def current(self, digest='inputs-1'):
+        return build_native.stamp_current(self.stamp, digest, self.libs)
+
+    def test_untouched_outputs_are_up_to_date(self):
+        self.assertTrue(self.current())
+
+    def test_changed_inputs_rebuild(self):
+        self.assertFalse(self.current('inputs-2'))
+
+    def test_an_emptied_library_rebuilds(self):
+        (self.libs / 'libopus.so').write_bytes(b'')
+        self.assertFalse(self.current())
+
+    def test_a_replaced_library_rebuilds(self):
+        (self.libs / 'libmuse_wakeword.so').write_bytes(b'\0\0\0\0')
+        self.assertFalse(self.current())
+
+    def test_a_missing_library_or_stamp_rebuilds(self):
+        (self.libs / 'libopus.so').unlink()
+        self.assertFalse(self.current())
+        self.stamp.unlink()
+        self.assertFalse(self.current())
+
+    def test_an_unreadable_stamp_rebuilds(self):
+        self.stamp.write_text('old format\n')
+        self.assertFalse(self.current())
+
+
+class FailureMessageTests(unittest.TestCase):
+    def run_main(self, argv, **patches):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.ExitStack() as stack:
+            for name, value in patches.items():
+                stack.enter_context(mock.patch.object(build_native, name, value))
+            code = build_native.main(argv)
+        return code, err.getvalue()
+
+    def test_missing_submodule_is_explained_before_anything_is_fetched(self):
+        def fetch_must_not_run(*args, **kwargs):
+            raise AssertionError('fetch ran')
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err = self.run_main(['--abis', 'arm64-v8a', '--out', tmp + '/out'], fetch=fetch_must_not_run,
+                                      WAKEWORD_DIR=pathlib.Path(tmp) / 'absent')
+        self.assertEqual(1, code)
+        self.assertIn('native build failed: ', err)
+        self.assertIn('git submodule update --init', err)
+        self.assertNotIn('Traceback', err)
+
+    def test_os_errors_end_as_one_line_without_local_paths(self):
+        def refuse(*args, **kwargs):
+            raise PermissionError(13, 'Permission denied', '/Users/someone/private/dir/thing.zip')
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err = self.run_main(['--abis', 'arm64-v8a', '--out', tmp + '/out'], fetch=refuse,
+                                      check_sources_present=lambda: None)
+        self.assertEqual(1, code)
+        self.assertEqual('native build failed: PermissionError (thing.zip)\n', err)
+
+    def test_http_errors_are_reported_by_class(self):
+        import http.client
+
+        def broken(*args, **kwargs):
+            raise http.client.IncompleteRead(b'')
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err = self.run_main(['--abis', 'arm64-v8a', '--out', tmp + '/out'], fetch=broken,
+                                      check_sources_present=lambda: None)
+        self.assertEqual(1, code)
+        self.assertEqual('native build failed: IncompleteRead\n', err)
+
+    def test_a_download_that_breaks_off_is_a_build_failure(self):
+        import http.client
+        pin = build_native.Archive('a/thing', '1', 'thing.zip', '0' * 64, 'https://example.invalid/thing.zip')
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(build_native.urllib.request, 'urlopen', side_effect=http.client.IncompleteRead(b'')):
+            with self.assertRaises(build_native.NativeBuildError):
+                build_native.fetch(pin, pathlib.Path(tmp), deps=None, offline=False)
+
+
 class NoticesTests(unittest.TestCase):
     def test_notices_name_everything_that_is_linked_in(self):
         text = NOTICES.read_text()
         for needle in ('ExecuTorch', 'esp-nn', 'esp-micro-speech-features', 'Opus', 'FlatBuffers', 'KissFFT',
                        'TensorFlow', 'libc++', 'hey_muse'):
             self.assertIn(needle, text)
+        # c10 and torch/headeronly are verbatim PyTorch files: PyTorch's own LICENSE, at the commit the archive pins.
+        self.assertIn('e91899ca45f99811049ac7d539820f92a9acddde', text)
+        self.assertIn('Copyright (c) 2016-     Facebook, Inc            (Adam Paszke)', text)
         for pin in build_native.ARCHIVES + [build_native.OPUS]:
             self.assertIn(pin.version, text, pin.name)
             self.assertIn(pin.sha256, text, pin.name)

@@ -34,10 +34,10 @@ c3ludGhldGljIGNlcnRpZmljYXRlIGJvZHk=
 """
 
 
-def elf64():
+def elf64(machine=183):
     """A minimal 64-bit library with one 16 KiB-aligned load segment."""
     header = b'\x7fELF' + bytes([2, 1, 1]) + bytes(9) + struct.pack(
-        '<HHIQQQIHHHHHH', 3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+        '<HHIQQQIHHHHHH', 3, machine, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
     return header + struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, 0, 0, 16384)
 
 
@@ -91,18 +91,39 @@ class RequiredLibrariesTest(unittest.TestCase):
                 [sys.executable, pathlib.Path(__file__).with_name('check_apk.py'), apk, '--require-libs', require],
                 capture_output=True, text=True)
 
+    MACHINES = {'arm64-v8a': 183, 'x86_64': 62}
+
     def both(self, abi):
-        return {'lib/%s/libmuse_wakeword.so' % abi: elf64(), 'lib/%s/libopus.so' % abi: elf64()}
+        return {'lib/%s/%s' % (abi, name): elf64(self.MACHINES[abi]) for name in ('libmuse_wakeword.so', 'libopus.so')}
 
     def test_every_abi_with_both_libraries_is_accepted(self):
         result = self.check({**self.both('arm64-v8a'), **self.both('x86_64')})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_an_abi_without_one_of_them_is_rejected_by_name(self):
-        files = {**self.both('arm64-v8a'), 'lib/x86_64/libopus.so': elf64()}
+        files = {**self.both('arm64-v8a'), 'lib/x86_64/libopus.so': elf64(62)}
         result = self.check(files)
         self.assertEqual(result.returncode, 1)
         self.assertIn('lib/x86_64/libmuse_wakeword.so', result.stdout)
+
+    def test_an_empty_or_garbage_library_is_rejected(self):
+        for damaged in (b'', b'\x00\x01\x02\x03'):
+            files = {**self.both('arm64-v8a'), 'lib/arm64-v8a/libopus.so': damaged}
+            result = self.check(files)
+            self.assertEqual(result.returncode, 1, damaged)
+            self.assertIn('lib/arm64-v8a/libopus.so', result.stdout)
+
+    def test_a_library_for_another_abi_is_rejected(self):
+        files = {**self.both('arm64-v8a'), 'lib/arm64-v8a/libopus.so': elf64(62)}
+        self.assertEqual(self.check(files).returncode, 1)
+
+    def test_a_cut_off_library_is_rejected(self):
+        # A header that promises a section table the file no longer has.
+        whole = bytearray(elf64())
+        struct.pack_into('<Q', whole, 40, 100000)
+        struct.pack_into('<HH', whole, 58, 64, 10)
+        files = {**self.both('arm64-v8a'), 'lib/arm64-v8a/libopus.so': bytes(whole)}
+        self.assertEqual(self.check(files).returncode, 1)
 
     def test_a_package_without_native_libraries_is_rejected(self):
         self.assertEqual(self.check({}).returncode, 1)

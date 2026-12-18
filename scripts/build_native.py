@@ -18,6 +18,8 @@ import argparse
 import collections
 import concurrent.futures
 import hashlib
+import http.client
+import json
 import os
 import pathlib
 import re
@@ -144,7 +146,7 @@ def fetch(pin, cache, deps=None, offline=False):
             request = urllib.request.Request(pin.url, headers={'User-Agent': 'build-native'})
             with urllib.request.urlopen(request, timeout=120) as response, open(str(part), 'wb') as out:
                 shutil.copyfileobj(response, out)
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             if part.exists():
                 part.unlink()
             raise NativeBuildError("couldn't download %s %s (%s)" % (pin.name, pin.version, type(error).__name__))
@@ -320,6 +322,13 @@ def run(command, what):
         raise NativeBuildError('%s failed:\n%s' % (what, tail))
 
 
+def compile_command(lang, cc, cxx, extra, flags):
+    """The compiler and flags for one file: upstream's compile() plus extra (prefix maps, compat header) before the per-file flags."""
+    if lang == 'c++':
+        return [cxx] + COMMON + CXXONLY + extra + flags
+    return [cc] + COMMON + ['-std=c11'] + extra + flags
+
+
 def compile_all(jobs, tools, maps, objdir, count):
     objdir.mkdir(parents=True, exist_ok=True)
     cc, cxx = tools
@@ -327,10 +336,7 @@ def compile_all(jobs, tools, maps, objdir, count):
     def one(job):
         digest = hashlib.sha256(job.source.encode()).hexdigest()[:12]
         obj = objdir / ('%s-%s.o' % (digest, os.path.basename(job.source)))
-        if job.lang == 'c++':
-            command = [cxx] + COMMON + CXXONLY + maps + job.flags
-        else:
-            command = [cc] + COMMON + ['-std=c11'] + maps + job.flags
+        command = compile_command(job.lang, cc, cxx, maps, job.flags)
         run(command + ['-c', job.source, '-o', str(obj)], 'compiling %s' % os.path.basename(job.source))
         return obj
 
@@ -366,6 +372,37 @@ def opus_cmake_args(abi, ndk, source, build, maps):
 
 
 # --- driver -----------------------------------------------------------------
+
+LIBRARY_NAMES = ('libmuse_wakeword.so', 'libopus.so')
+
+
+def write_stamp(stamp, digest, destination):
+    """Record the inputs hash and the SHA-256 of each library, so a damaged output is never taken for a good one."""
+    libraries = {name: sha256_file(destination / name) for name in LIBRARY_NAMES}
+    stamp.write_text(json.dumps({'inputs': digest, 'libraries': libraries}, sort_keys=True) + '\n')
+
+
+def stamp_current(stamp, digest, destination):
+    try:
+        recorded = json.loads(stamp.read_text())
+        return recorded['inputs'] == digest and all(
+            (destination / name).is_file() and sha256_file(destination / name) == recorded['libraries'][name]
+            for name in LIBRARY_NAMES)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def check_sources_present():
+    for directory in (WAKEWORD_DIR, LINUX_WAKEWORD_DIR):
+        if not directory.is_dir():
+            raise NativeBuildError('the muse-gadget-sdk sources are missing; run: git submodule update --init')
+
+
+def describe(error):
+    """Class and file name only: messages must not carry local paths."""
+    name = getattr(error, 'filename', None)
+    return type(error).__name__ + (' (%s)' % os.path.basename(str(name)) if name else '')
+
 
 def inputs_hash(abi, directories, script_bytes):
     digest = hashlib.sha256()
@@ -432,6 +469,7 @@ def main(argv=None):
     parser.add_argument('--jobs', type=int, help='parallel compile jobs (at most %d)' % MAX_JOBS)
     args = parser.parse_args(argv)
     try:
+        check_sources_present()
         abis = [abi for abi in args.abis.split(',') if abi]
         unknown = [abi for abi in abis if abi not in TRIPLES]
         if not abis or unknown:
@@ -450,9 +488,8 @@ def main(argv=None):
         pending = []
         for abi in abis:
             digest = inputs_hash(abi, hash_inputs, script_bytes)
-            stamp = stamps / (abi + '.sha256')
-            built = all((out / abi / name).is_file() for name in ('libmuse_wakeword.so', 'libopus.so'))
-            if built and stamp.is_file() and stamp.read_text().strip() == digest:
+            stamp = stamps / (abi + '.json')
+            if stamp_current(stamp, digest, out / abi):
                 print('[%s] up to date' % abi, flush=True)
             else:
                 pending.append((abi, digest, stamp))
@@ -470,11 +507,14 @@ def main(argv=None):
                     if stamp.exists():
                         stamp.unlink()
                     build_abi(abi, ndk, work, sources, opus_source, out, cpus, cmake_tools)
-                    stamp.write_text(digest + '\n')
+                    write_stamp(stamp, digest, out / abi)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
     except NativeBuildError as error:
         print('native build failed: %s' % error, file=sys.stderr)
+        return 1
+    except (OSError, http.client.HTTPException) as error:
+        print('native build failed: %s' % describe(error), file=sys.stderr)
         return 1
     return 0
 
