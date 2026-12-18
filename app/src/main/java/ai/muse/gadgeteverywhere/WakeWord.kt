@@ -69,13 +69,19 @@ object PythonWakeEngine : WakeEngine {
  * [update] is the one place that decides this, from the whole state. There is one listening run at a time: the next starts
  * only after the last has returned and its microphone is closed.
  *
- * [lock] guards the state. The engine, the audio and the listeners are never called while it is held.
+ * A wake starts a call inside the run, and [CallSession] shows it and can hang it up. That call goes on without the service's
+ * connection and through a [pause]; whatever else stops listening ends it.
+ *
+ * [lock] guards the state. The engine, the audio and the listeners are never called while it is held. [CallSession] is, so that
+ * a call's start and its end cannot cross a stop; it must not call back here while it holds its own lock.
  * Nothing that was heard is logged, only state changes and class names.
  */
 object WakeWord {
     const val SWITCH = "wake_word"
     const val SENSITIVITY = "wake_sensitivity"
     val LEVELS = listOf("low", "default", "high")
+    /** A call the user started ([CallSession]). */
+    const val CALL = "call"
     const val VOICE_NOTE = "voice_note"
     /** The speech screen the chat page opens, and this app's own ([VoiceActivity]): each ends only its own pause. */
     const val DICTATION = "dictation"
@@ -109,8 +115,9 @@ object WakeWord {
         /** A stopped run is over when both are true: its microphone is closed, and the engine has returned. Either can come first. */
         var closed = false
         var returned = false
-        /** The engine has said that it listens; loading it takes a while, with the microphone already open. */
+        /** The engine has said that it listens; loading it takes a while, with the microphone already open, and so does the way back from a call. */
         var ready = false
+        /** The call this run started is [CallSession]'s call, from the wake until exactly one [endCallLocked]. */
         var inCall = false
         /** The settings changed: end this run so the next one takes them. */
         var outdated = false
@@ -164,7 +171,7 @@ object WakeWord {
     fun setEnabled(context: Context, on: Boolean) {
         AppSettings.write(context, AppSettings.read(context).put(SWITCH, on))
         synchronized(lock) { gaveUp = false }
-        if (on) { userOn = WeakReference(GadgetApplication.visibleActivity.get()); arm() }
+        if (on) { userOn = WeakReference(GadgetApplication.visibleActivity.get()); arm(true) }
         else { stop(); GadgetService.cancelResumeNotice(context) }
         changed()
     }
@@ -215,8 +222,15 @@ object WakeWord {
         if (!isArmed()) startIfEnabled()
     }
 
-    internal fun screenResumed(screen: Activity) { if (userOn.get() === screen) startIfEnabled() }
-    internal fun screenPaused(screen: Activity) { if (userOn.get() === screen) userOn.clear() }
+    /** Only the tapped notice has marked the screen by now. It starts a service that failed, as the switch and its button do; a press on the screen does not. */
+    internal fun screenResumed(screen: Activity) {
+        if (userOn.get() === screen) startIfEnabled(serviceFailed)
+        if (screen is CallActivity) changed()
+    }
+    internal fun screenPaused(screen: Activity) {
+        if (userOn.get() === screen) userOn.clear()
+        if (screen is CallActivity) changed()
+    }
 
     /** The user is at the device, on the screen that is in front now. */
     private fun userIsHere(): Boolean = GadgetApplication.visibleActivity.get().let { it != null && it === userOn.get() }
@@ -232,14 +246,13 @@ object WakeWord {
         userOn = WeakReference(screen)   // not in front yet: screenResumed goes on from here
     }
 
-    /** Listen again if the switch is on and the user is here. A service the user stopped stays stopped; this is called again when it starts. */
-    private fun startIfEnabled() {
-        if (enabled(app) && (GadgetService.running || serviceFailed)) arm()
-    }
+    /** Listen again if the switch is on and the user is here. A service that is stopped stays stopped unless [start]; this is called again when it starts. */
+    private fun startIfEnabled(start: Boolean = false) { if (enabled(app)) arm(start) }
 
-    /** Every way to the microphone goes through here, and none without the user. */
-    private fun arm() {
-        if (synchronized(lock) { armed } || !userIsHere() || !loadStatus { if (enabled(app)) arm() }) return
+    /** Every way to the microphone goes through here, and none without the user. [start]: also start the service if it does not run. */
+    private fun arm(start: Boolean) {
+        if (!start && !GadgetService.running) return
+        if (synchronized(lock) { armed } || !userIsHere() || !loadStatus { startIfEnabled(start) }) return
         if (canEnable(app) != null || !CallSession.permissionCheck(app)) return
         // Android gives a service the microphone only when it was started from a visible screen, which the start at boot was not.
         if (!GadgetService.start(app)) return
@@ -274,7 +287,7 @@ object WakeWord {
         if (userIsHere()) startIfEnabled() else postResumeNotice()
     }
 
-    /** [failed]: it was not the user who stopped it, so their next action in the app may start it again. */
+    /** [failed]: it was not the user who stopped it, so the notice's tap may start it again. */
     internal fun serviceStopped(failed: Boolean) {
         serviceFailed = failed && enabled(app)
         disarm(failed)
@@ -292,7 +305,7 @@ object WakeWord {
 
     // ---- The microphone's other users ----
 
-    /** [owner] needs the microphone: stops listening until [resume]. Returns at once; a second pause by the same owner changes nothing. */
+    /** [owner] needs the microphone: stops listening until [resume], but not a call that Hey Muse started. Returns at once; a second pause by the same owner changes nothing. */
     fun pause(owner: String) {
         synchronized(lock) { paused.getOrPut(owner) { Any() } }
         update()
@@ -354,13 +367,17 @@ object WakeWord {
         var begin: Run? = null
         var end: Run? = null
         synchronized(lock) {
-            val wanted = armed && paused.isEmpty() && retry == null && GadgetService.lastState == "connected" && Hardware.micAvailable(app) && screenAllows()
             val current = run
+            val microphone = Hardware.micAvailable(app)
+            val free = current?.inCall == true || paused.isEmpty() && GadgetService.lastState == "connected"
+            val wanted = armed && retry == null && free && microphone && screenAllows()
             if (current == null) {
                 if (wanted) begin = Run(engine).also { run = it }
             } else if (!current.stopping && (!wanted || current.outdated && !current.inCall)) {
                 current.stopping = true
                 end = current
+                // Over for the user now; the engine's own end comes with the run's return.
+                if (current.inCall) CallSession.hangUp(if (microphone) "stopped" else "mic_lost")
             }
         }
         changed()   // before the new run's worker, which waits until this has been handled
@@ -407,6 +424,7 @@ object WakeWord {
         var failed = false
         synchronized(lock) {
             ended.returned = true
+            endCallLocked(ended, null, error)   // normally its end has come before this; a run that died in its call says nothing more
             if (ended.stopping && !ended.closed) return
             if (!ended.stopping) {
                 Log.w(TAG, "listening ended: ${error.ifEmpty { "no reason" }}")
@@ -428,21 +446,35 @@ object WakeWord {
         main.postDelayed({ if (synchronized(lock) { (retry === mine).also { if (it) retry = null } }) update() }, retryDelayMs)
     }
 
-    /** Every event of a run arrives here, on its worker. The ones of the call itself (its state, transcript and end) are for the call screen. */
+    /** Every event of a run arrives here, on its worker. The ones of the call itself go on to [CallSession]. */
     private fun event(source: Run, json: String) {
-        val type = try { JSONObject(json).optString("type") } catch (_: Exception) { return }
+        val event = try { JSONObject(json) } catch (_: Exception) { return }
         synchronized(lock) {
             if (run !== source || source.stopping) return
-            when (type) {
+            when (event.optString("type")) {
                 "listening" -> {
-                    source.ready = true; source.inCall = false; gaveUp = false
+                    endCallLocked(source, null, null)
+                    source.ready = true; gaveUp = false
                     if (source.listeningSince == 0L) source.listeningSince = SystemClock.elapsedRealtime()
                 }
-                "wake" -> source.inCall = true
-                else -> return
+                "wake" -> {
+                    source.ready = false
+                    source.inCall = CallSession.beginWakeCall(app, source.audio)
+                    if (!source.inCall) source.outdated = true   // another call came first, so this one has to end: with its run
+                }
+                "call_ended" -> endCallLocked(source, event.optString("reason"), null)
+                "call_failed" -> endCallLocked(source, null, event.optString("error"))
+                else -> { if (source.inCall) CallSession.onEngineEvent(json); return }
             }
         }
         update()
+    }
+
+    /** With [lock] held. The run's call is over, if it has one. */
+    private fun endCallLocked(run: Run, reason: String?, error: String?) {
+        if (!run.inCall) return
+        run.inCall = false
+        CallSession.endWakeCall(reason, error)
     }
 
     private fun options(): String {
@@ -469,12 +501,18 @@ object WakeWord {
         override fun run() { if (signAllowed(app)) main.postDelayed(this, watchMs) else stop() }
     }
 
+    /** A call began or ended, so the TV's sign may come or go. */
+    internal fun callChanged() = changed()
+
+    /** A call screen in front that shows a call is the sign itself. Once the call is over it is not, though it may stay a moment. */
+    private fun callOnScreen(): Boolean = CallSession.isLive() && GadgetApplication.visibleActivity.get() is CallActivity
+
     /** Level-triggered: the posted block reads the state when it runs, so a stale change cannot undo a newer one. */
     private fun changed() {
         main.post {
             watchWhileArmed()
             GadgetService.wakeSignChanged()
-            if (!WakeBadge.show(app, Hardware.isTv(app) && sign() == Sign.LISTENING)) stop()
+            if (!WakeBadge.show(app, Hardware.isTv(app) && sign() == Sign.LISTENING && !callOnScreen())) stop()
             observers.forEach { it() }
         }
     }

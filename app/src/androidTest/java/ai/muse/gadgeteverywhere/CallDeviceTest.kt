@@ -1064,6 +1064,89 @@ class CallDeviceTest {
         assertEquals("Something went wrong", CallSession.endMessage)
     }
 
+    // ---- The calls that Hey Muse starts, as the session sees them; WakeDeviceTest has the whole way. ----
+
+    /** A TV opens its call screen for a wake call; these tests are about the session alone. */
+    private fun withoutWakeScreen(block: () -> Unit) {
+        val open = CallActivity.openScreen; val wait = CallSession.screenWaitMs
+        CallActivity.openScreen = { _, _ -> }; CallSession.screenWaitMs = 60_000
+        try { block() } finally {
+            CallSession.endWakeCall("hung_up", null)
+            instrumentation.waitForIdleSync()
+            CallActivity.openScreen = open; CallSession.screenWaitMs = wait
+        }
+    }
+
+    @Test fun wakeCallEndsMapToReasonsAndMessages() = withoutWakeScreen {
+        useFake(FakeEngine())
+        val generic = "Something went wrong"
+        val cases = listOf(
+            ("no_speech" to null) to ("no_speech" to "No speech heard"),
+            ("capture_backlog" to null) to ("capture_backlog" to "Call ended"),
+            ("stopped" to null) to ("stopped" to "Call ended"),
+            ("hung_up" to null) to ("hung_up" to "Call ended"),
+            (null to null) to ("hung_up" to "Call ended"),
+            ("idle_timeout" to null) to ("idle_timeout" to "Call ended after a quiet stretch"),
+            (null to "Not connected to Muse") to ("error" to "Not connected to Muse. Start the service first."),
+            (null to "Microphone stopped") to ("error" to "Microphone stopped"),
+            (null to "The call failed (TimeoutError)") to ("error" to generic),
+            (null to "") to ("error" to generic),
+        )
+        for ((given, expected) in cases) {
+            assertTrue(CallSession.beginWakeCall(context))
+            assertEquals("connecting", CallSession.state); assertEquals("wake", CallSession.origin); assertTrue(CallSession.isActive())
+            assertNull(CallSession.endReason); assertNull(CallSession.endMessage)
+            CallSession.endWakeCall(given.first, given.second)
+            assertFalse(CallSession.isActive()); assertEquals("ended", CallSession.state)
+            assertEquals("$given", expected, CallSession.endReason to CallSession.endMessage)
+            CallSession.endWakeCall("remote_end", null)
+            assertEquals("a second end changes nothing", expected, CallSession.endReason to CallSession.endMessage)
+        }
+    }
+
+    @Test fun aWakeCallIsHungUpThroughTheEngineAndKeepsItsMicrophone() = withoutWakeScreen {
+        val engine = FakeEngine(); engine.refuse = 2; useFake(engine)
+        val audio = CallAudio(context, WavCapture(wav())).also { opened += it }
+        assertTrue(audio.startListening())
+        assertTrue(CallSession.beginWakeCall(context, audio))
+        eventually { CallSession.level() > 0.1f }
+        CallSession.onEngineEvent("""{"type":"state","state":"ready"}""")
+        assertEquals("listening", CallSession.state)
+        CallSession.hangUp()
+        assertEquals("ended", CallSession.state); val ended = CallSession.endedAt
+        assertEquals("the level is not the call's any more", 0f, CallSession.level())
+        eventually { engine.hangUps.get() == 3 }   // asked until it was accepted
+        Thread.sleep(300)
+        assertEquals(3, engine.hangUps.get()); assertEquals("no engine run for it", 0, engine.runs.get())
+        assertTrue("until the engine is done", CallSession.isActive())
+        assertTrue("Hey Muse goes on with it", audio.isActive())
+        CallSession.endWakeCall("remote_end", null)
+        assertFalse(CallSession.isActive())
+        assertEquals("the local reason wins", "hung_up", CallSession.endReason)
+        assertEquals("it ended with the hang-up", ended, CallSession.endedAt)
+        assertTrue(audio.isActive())
+    }
+
+    @Test fun oneCallAtATimeWhoeverStartsIt() = withoutWakeScreen {
+        val engine = FakeEngine(); useFake(engine)
+        assertTrue(CallSession.start(context))
+        eventually { engine.runs.get() == 1 }
+        assertFalse("a manual call is going on", CallSession.beginWakeCall(context))
+        assertEquals("manual", CallSession.origin)
+        // What a wake call says is not for a manual one.
+        CallSession.onEngineEvent("""{"type":"state","state":"ready"}""")
+        CallSession.endWakeCall("remote_end", null)
+        assertEquals("connecting", CallSession.state); assertTrue(CallSession.isActive())
+        CallSession.hangUp()
+        eventually { !CallSession.isActive() }
+        assertTrue(CallSession.beginWakeCall(context))
+        assertFalse("a wake call is going on", CallSession.start(context))
+        assertFalse(CallSession.beginWakeCall(context))
+        engine.emit("""{"type":"transcript","response_id":"r","text":"from the last call"}""")
+        assertEquals("", CallSession.transcript)
+        assertEquals("wake", CallSession.origin); assertEquals(1, engine.runs.get())
+    }
+
     private val isTv get() = Hardware.isTv(context)
 
     private fun pressHome() {

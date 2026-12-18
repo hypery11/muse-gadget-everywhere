@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -11,6 +12,9 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -18,8 +22,14 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import ai.muse.gadgeteverywhere.Ui.dp
+import java.lang.ref.WeakReference
 
-/** The call screen. The call itself lives in [CallSession]; this only shows it and sends taps. */
+/**
+ * The call screen. The call itself lives in [CallSession]; this only shows it and sends taps.
+ *
+ * On a TV a wake opens it by itself ([showForWake]), maybe by mistake and with nobody near. Such a screen closes itself a
+ * moment after its call, so that it does not cover what was on, unless the user has pressed a key on it.
+ */
 class CallActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var message: TextView
@@ -36,6 +46,12 @@ class CallActivity : Activity() {
     private var started = false
     private var asking = false
     private var permissionNote = false
+    private val byWake get() = intent.getBooleanExtra(BY_WAKE, false)
+    /** The user pressed something here, so the screen is theirs to close. */
+    private var kept = false
+    /** When this screen first came up (elapsedRealtime), also after it was recreated. */
+    private var shownAt = 0L
+    private val close = Runnable { if (CallSession.state == "ended") finish() }
     /** The first-call notice while it is showing; the activity keeps it so a recreate does not leak it. */
     internal var noticeDialog: AlertDialog? = null; private set
 
@@ -61,6 +77,8 @@ class CallActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        kept = state?.getBoolean(KEPT) ?: false
+        shownAt = state?.getLong(SHOWN_AT) ?: SystemClock.elapsedRealtime()
         val (scroll, content) = Ui.screenFrame(this)
         content.addView(Ui.twoToneTitle(this, getString(R.string.call_title_a), getString(R.string.call_title_b), 28f).apply { Ui.run { accessibilityHeadingCompat() } })
         status = Ui.bodyText(this, 22f).apply {
@@ -117,6 +135,7 @@ class CallActivity : Activity() {
     override fun onStart() {
         super.onStart()
         started = true
+        showing = WeakReference(this)
         CallSession.observe(observer)
         // A headset unplugged while the screen was away is seen here.
         (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.registerAudioDeviceCallback(deviceCallback, handler)
@@ -127,12 +146,16 @@ class CallActivity : Activity() {
 
     override fun onStop() {
         // A TV shows no notification, and a phone whose notification is hidden or whose microphone service type was
-        // refused has nothing to show either, so the call must not outlive its screen. A rotation is not leaving.
-        if (!isChangingConfigurations && (Hardware.isTv(this) || !GadgetService.notificationsVisible(this) || GadgetService.micRefused)) {
-            CallSession.hangUp("left_screen")
+        // refused has nothing to show either, so the call must not outlive its screen. A rotation is not leaving, and neither
+        // is a screen that stops late, when a newer one shows the call.
+        val current = showing.get() === this
+        if (current) showing.clear()
+        if (!isChangingConfigurations) {
+            if (current && (Hardware.isTv(this) || !GadgetService.notificationsVisible(this) || GadgetService.micRefused)) CallSession.hangUp("left_screen")
+            if (byWake) finish()   // it was for that call only: nothing of it stays behind
         }
         started = false
-        handler.removeCallbacks(ticker)
+        handler.removeCallbacks(ticker); handler.removeCallbacks(close)
         CallSession.unobserve(observer)
         (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.unregisterAudioDeviceCallback(deviceCallback)
         super.onStop()
@@ -141,6 +164,29 @@ class CallActivity : Activity() {
     override fun onDestroy() {
         noticeDialog?.dismiss(); noticeDialog = null
         super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        out.putBoolean(KEPT, kept); out.putLong(SHOWN_AT, shownAt)
+        super.onSaveInstanceState(out)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) keep()
+        return super.dispatchKeyEvent(event)
+    }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) keep()
+        return super.dispatchTouchEvent(event)
+    }
+    private fun keep() { kept = true; handler.removeCallbacks(close) }
+
+    /** The time counts from the call's end, or from when the screen came up if the call had ended before; a recreated screen goes on with it. */
+    private fun closeAfterTheCall() {
+        handler.removeCallbacks(close)
+        if (!byWake || kept || CallSession.state != "ended") return
+        val end = maxOf(CallSession.endedAt, shownAt) + if (CallSession.endReason == "error") errorCloseMs else closeMs
+        handler.postDelayed(close, maxOf(0, end - SystemClock.elapsedRealtime()))
     }
 
     private fun inCall() = CallSession.state.let { it == "connecting" || it == "listening" || it == "thinking" || it == "speaking" }
@@ -196,6 +242,7 @@ class CallActivity : Activity() {
             // Back from a wind-down or a missing microphone: on a TV, focus returns to Call rather than staying where it fell.
             dial.requestFocus()
         }
+        closeAfterTheCall()
     }
 
     private fun onDial() {
@@ -246,6 +293,32 @@ class CallActivity : Activity() {
         const val REQUEST_MIC = 61
         const val PREFS = "call"
         const val NOTICE_KEY = "call_notice_shown"
+        private const val BY_WAKE = "by_wake"
+        private const val KEPT = "kept"
+        private const val SHOWN_AT = "shown_at"
+
+        /** How long a screen that a wake opened stays after its call, and when it shows an error. */
+        @Volatile internal var closeMs = 3000L
+        @Volatile internal var errorCloseMs = 6000L
+
+        /** Opens the screen for a wake; a device test replaces it, as if the system did not show it. */
+        @Volatile internal var openScreen: (Context, Intent) -> Unit = { app, intent -> app.startActivity(intent) }
+
+        /** The screen that came up last and has not stopped: the call is its to show. Main thread only. */
+        private var showing = WeakReference<CallActivity>(null)
+        internal fun isShowing(): Boolean = showing.get() != null
+
+        /**
+         * A TV's wake call: a call screen in front already shows it, otherwise one opens over whatever is on, which the overlay
+         * permission allows from the background. It gets a task of its own, so that closing it brings back what was there and
+         * not this app. An older call screen on its way out does not carry the new call. Main thread.
+         */
+        internal fun showForWake(app: Context) {
+            if ((GadgetApplication.visibleActivity.get() as? CallActivity)?.isFinishing == false) return
+            showing.clear()
+            openScreen(app, Intent(app, CallActivity::class.java).putExtra(BY_WAKE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        }
 
         /** Asks for the microphone; device tests replace it so no system dialog appears. */
         @Volatile var requestMic: (Activity) -> Unit =

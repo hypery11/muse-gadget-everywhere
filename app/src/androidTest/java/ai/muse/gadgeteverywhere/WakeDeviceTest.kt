@@ -81,7 +81,28 @@ class WakeDeviceTest {
         @Volatile var late: CountDownLatch? = null
         /** While this is set, a run has the microphone but does not listen yet, as while Python builds the detector. */
         @Volatile var building: CountDownLatch? = null
+        /** Events a test has the run send, on its own worker as Python does. Around a call they come with what Python does there. */
+        val say = LinkedBlockingQueue<String>()
+        /** Python's own view of a call: it accepts a hang-up from the wake until the call is over. */
+        @Volatile private var inCall = false
+        @Volatile private var hung = false
+        val hangUps = AtomicInteger()
+        /** While this is set, a call that was hung up is over only once it is counted down, as while Python ends it at Muse. */
+        @Volatile var ending: CountDownLatch? = null
         @Volatile private var stopped = false
+
+        /** What voice.hang_up does while the wake flow runs. */
+        fun hangUp(): Boolean { hangUps.incrementAndGet(); if (inCall) hung = true; return inCall }
+
+        private fun send(json: String, audio: CallAudio, listener: CallListener) {
+            val type = JSONObject(json).getString("type")
+            val over = type == "call_ended" || type == "call_failed"
+            if (type == "wake") { inCall = true; hung = false }
+            if (over) audio.endCall()
+            listener.onEvent(json)
+            if (type == "wake") audio.beginCall()
+            if (over) { inCall = false; if (!stopped) listener.onEvent("""{"type":"listening"}""") }
+        }
 
         override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
             mostGoing = maxOf(mostGoing, going.incrementAndGet())
@@ -93,11 +114,14 @@ class WakeDeviceTest {
                 if (!stopped) listener.onEvent("""{"type":"listening"}""")
                 while (!stopped) {
                     results.poll(5, TimeUnit.MILLISECONDS)?.let { return it }
+                    say.poll()?.let { send(it, audio, listener) }
+                    if (inCall && hung && ending?.count != 1L) send("""{"type":"call_ended","reason":"hung_up"}""", audio, listener)
                     if (!audio.isActive()) { if (!stopped) Thread.sleep(50); break }
                 }
                 late?.await(20, TimeUnit.SECONDS)
+                if (stopped && inCall) send("""{"type":"call_ended","reason":"stopped"}""", audio, listener)
                 return if (stopped) JSONObject().put("ok", true).put("reason", "stopped") else failure("AudioStopped")
-            } finally { going.decrementAndGet() }
+            } finally { inCall = false; going.decrementAndGet() }
         }
 
         override fun stop(): Boolean {
@@ -124,6 +148,11 @@ class WakeDeviceTest {
             "(low to high sensitivity); real voices haven't been measured. Each wake starts a call that sends audio to Muse, and a call " +
             "that hears no speech in its first 5 seconds ends. It also ends a call that's going on in the Muse app. " +
             "The microphone stays on while listening."
+        const val WAKE = """{"type":"wake"}"""
+        const val READY = """{"type":"state","state":"ready"}"""
+        const val IN_CALL = "On a call with Muse"
+        fun over(reason: String) = """{"type":"call_ended","reason":"$reason"}"""
+        fun failed(error: String) = """{"type":"call_failed","error":"$error"}"""
         fun failure(name: String): JSONObject = JSONObject().put("ok", false).put("error", name)
     }
 
@@ -145,6 +174,10 @@ class WakeDeviceTest {
     private val savedRequest = SettingsActivity.requestMic
     private val savedRecorder = ChatPage.recorderFactory
     private val savedSender = ChatClient.sender
+    private val savedWait = CallSession.screenWaitMs
+    private val savedClose = CallActivity.closeMs
+    private val savedErrorClose = CallActivity.errorCloseMs
+    private val savedOpen = CallActivity.openScreen
     private var savedSettings = "{}"
     private var pushState: PyObject? = null
 
@@ -170,10 +203,17 @@ class WakeDeviceTest {
         ChatClient.sender = Sender(); onMain { ChatModel.reset() }
         WakeWord.engine = wake
         WakeWord.audioFactory = { app -> CallAudio(app, WavCapture(silence())).also { captures += it } }
+        CallSession.engine = WakeCalls()
+    }
+
+    /** The call engine while only Hey Muse calls: it is asked to hang up, and never to run a second call. */
+    private inner class WakeCalls : CallEngine {
+        override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw AssertionError("a wake call has no engine run of its own")
+        override fun hangUp() = wake.hangUp()
     }
 
     @After fun tearDown() {
-        wake.late?.countDown(); wake.building?.countDown()
+        wake.late?.countDown(); wake.building?.countDown(); wake.ending?.countDown()
         shell("input keyevent KEYCODE_WAKEUP")
         onMain {
             WakeWord.setEnabled(context, false)
@@ -186,6 +226,11 @@ class WakeDeviceTest {
         assertTrue("listening was released", WakeWord.awaitReleased(3000))
         assertTrue("never two listening runs at once", wake.mostGoing <= 1)
         assertFalse("status() is never asked on the main thread", wake.statusOnMain)
+        eventually(what = "the call is over") { !CallSession.isActive() }
+        // A screen that a wake opened may still be up, or on its way.
+        eventually(10000, "no call screen is left") { onMain { (inFront() as? CallActivity)?.finish(); inFront() !is CallActivity } }
+        CallSession.screenWaitMs = savedWait
+        CallActivity.closeMs = savedClose; CallActivity.errorCloseMs = savedErrorClose; CallActivity.openScreen = savedOpen
         pushState?.let { service().put("_update", it) }
         captures.forEach { it.close() }; extra.forEach { it.close() }
         WakeWord.engine = savedEngine; WakeWord.audioFactory = savedFactory
@@ -261,8 +306,8 @@ class WakeDeviceTest {
         repeat(2) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
     }
 
-    /** A real touch, in the middle of [view]. */
-    private fun touch(activity: Activity, view: View) {
+    /** A real touch, in the middle of [view]; [held] runs between the press and the release. */
+    private fun touch(activity: Activity, view: View, held: () -> Unit = {}) {
         eventually(what = "window focus") { onMain { activity.hasWindowFocus() } }
         val at = IntArray(2)
         onMain { view.getLocationOnScreen(at) }
@@ -272,6 +317,7 @@ class WakeDeviceTest {
             event.source = InputDevice.SOURCE_TOUCHSCREEN
             instrumentation.sendPointerSync(event)
             event.recycle()
+            if (action == MotionEvent.ACTION_DOWN) held()
         }
     }
 
@@ -314,6 +360,7 @@ class WakeDeviceTest {
     private fun body(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
     private fun notification(title: String): Notification? = notifications.activeNotifications.map { it.notification }.firstOrNull { title(it) == title }
     private fun resumeNotice() = notification("Tap to resume Hey Muse")
+    private fun callNotification(): Notification? = notifications.activeNotifications.map { it.notification }.firstOrNull { body(it) == IN_CALL }
     private fun hasMicType() = Build.VERSION.SDK_INT < 30 || GadgetService.foregroundTypeForTest() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
     private fun noMicType() = Build.VERSION.SDK_INT < 30 || GadgetService.foregroundTypeForTest() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE == 0
 
@@ -714,7 +761,7 @@ class WakeDeviceTest {
         whileListening { _, _ ->
             eventually { hasMicType() }
             assertTrue(CallSession.start(context))
-            eventually { call.runs.get() == 1 && notifications.activeNotifications.any { body(it.notification) == "On a call with Muse" } }
+            eventually { call.runs.get() == 1 && callNotification() != null }
             CallSession.hangUp()
             eventually { !CallSession.isActive() }
             eventually { notification(LISTENING) != null }
@@ -970,16 +1017,56 @@ class WakeDeviceTest {
         }
     }
 
-    @Test fun aServiceThatFailedStartsAgainOnlyForTheUser() {
-        startService()
-        writeSwitch(true)
+    private fun failService() {
         onMain { GadgetService.stop(context) }
         eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
         onMain { WakeWord.serviceStopped(failed = true) }
+    }
+
+    /** The press must not start it, or the "Start service" button, which acts on the release, would find it running and stop it. */
+    @Test fun aServiceThatFailedStartsAgainOnlyForTheUser() {
+        startService()
+        writeSwitch(true)
+        failService()
         withActivity(ControlActivity::class.java) { _, current ->
             stays(700, "a screen in front starts nothing") { !WakeWord.isArmed() && GadgetService.foregroundTypeForTest() < 0 }
             key(current())
-            eventually(15000) { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+            stays(700, "nor does a key") { !WakeWord.isArmed() && GadgetService.foregroundTypeForTest() < 0 }
+            val start = findButton(current().window.decorView, "Start service")!!
+            touch(current(), start) { stays(700, "nor the press on the button, before it is let go") { !WakeWord.isArmed() && GadgetService.foregroundTypeForTest() < 0 } }
+            eventually(15000, "the button starts it") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+            stays(700, "and it stays") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+        }
+    }
+
+    @Test fun theNoticeStartsAServiceThatFailed() {
+        assumeFalse("a TV has no notice", isTv)
+        startService()
+        writeSwitch(true)
+        failService()
+        onMain { WakeWord.deviceRestarted() }
+        eventually { resumeNotice() != null }
+        resumeNotice()!!.contentIntent.send()
+        eventually(15000, "the tap starts it") { WakeWord.isArmed() && GadgetService.foregroundTypeForTest() >= 0 }
+        closeFront()
+    }
+
+    /** The engine takes seconds to load the first time. A service that the user stopped meanwhile must not come back. */
+    @Test fun aPressThatWaitsForTheEngineDoesNotStartAStoppedService() {
+        startService()
+        val loading = CountDownLatch(1)
+        WakeWord.engine = object : WakeEngine by wake {
+            override fun status(): JSONObject { loading.await(20, TimeUnit.SECONDS); return wake.status() }
+        }
+        writeSwitch(true)
+        withActivity(ControlActivity::class.java) { _, current ->
+            try {
+                key(current())
+                onMain { GadgetService.stop(context) }
+                eventually(10000) { GadgetService.foregroundTypeForTest() < 0 }
+            } finally { loading.countDown() }
+            eventually(what = "the engine has answered") { onMain { WakeWord.available(context) } }
+            stays(700, "it stays stopped") { !WakeWord.isArmed() && GadgetService.foregroundTypeForTest() < 0 }
         }
     }
 
@@ -1343,6 +1430,607 @@ class WakeDeviceTest {
             eventually { WakeWord.isListening() }
         }
     }
+
+    // ---- The call that Hey Muse starts ----
+
+    private fun say(vararg events: String) { events.forEach { wake.say.add(it) } }
+
+    private fun home() {
+        shell("input keyevent KEYCODE_HOME")
+        eventually(10000, "the launcher is in front") { inFront() == null }
+    }
+
+    private fun screen(): CallActivity? = (inFront() as? CallActivity)?.takeIf { !it.isFinishing }
+
+    /** The words were heard and the call begins. On a TV its screen comes up by itself. */
+    private fun wakeUp() {
+        say(WAKE, """{"type":"state","state":"connecting"}""")
+        eventually(what = "the wake call") { CallSession.isActive() && CallSession.origin == "wake" }
+        if (isTv) eventually(10000, "the call screen") { screen() != null }
+    }
+
+    /** The call screen, opened by the user where no wake opens it. */
+    private fun callScreen(from: Activity): CallActivity {
+        if (!isTv) onMain { from.startActivity(Intent(context, CallActivity::class.java)) }
+        eventually(10000, "the call screen") { screen() != null }
+        return screen()!!
+    }
+
+    /** Runs a manual call; [onStart] is called when its microphone opens. */
+    private fun manualCalls(onStart: () -> Unit = {}): FakeCall = FakeCall().also { call ->
+        CallSession.engine = call
+        CallSession.audioFactory = { app ->
+            CallAudio(app, object : CaptureSource {
+                private val inner = WavCapture(silence())
+                override val sampleRate = 24000
+                override fun start(): Boolean { onStart(); return inner.start() }
+                override fun read(into: ShortArray) = inner.read(into)
+                override fun stop() = inner.stop()
+            }).also { extra += it }
+        }
+    }
+
+    @Test fun aWakeOpensTheCallScreenOnATv() {
+        assumeTrue("a phone shows a notification", isTv)
+        context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().remove(CallActivity.NOTICE_KEY).commit()
+        whileListening { _, current ->
+            val app = current()
+            eventually { badge() != null }
+            home()
+            wakeUp()
+            val screen = screen()!!
+            eventually { text(screen, "call_status") == "Connecting…" }
+            assertTrue("above the app's own task, not in it", screen.taskId != app.taskId)
+            assertNull("the switch has explained it already", screen.noticeDialog)
+            eventually(what = "the screen is the sign now") { badge() == null }
+            eventually { onMain { screen.currentFocus?.tag } == "call_hangup" }
+            assertEquals("the same run and microphone", 1, wake.runs.get()); assertTrue(captures.single().isActive())
+            assertFalse(WakeWord.isListening()); assertEquals(WakeWord.Sign.LISTENING, WakeWord.sign())
+        }
+    }
+
+    @Test fun aWakeOnAPhoneShowsTheCallNotificationWithoutOpeningAScreen() {
+        assumeFalse("a TV opens the screen", isTv)
+        CallSession.screenWaitMs = 300   // the TV's rule is not for a phone
+        whileListening { _, _ ->
+            home()
+            wakeUp()
+            eventually { callNotification() != null && notification(LISTENING) == null }
+            assertEquals(listOf("Hang up"), callNotification()!!.actions.map { it.title.toString() })
+            stays(1500, "the call goes on without a screen") { inFront() == null && hasMicType() && CallSession.isActive() }
+            callNotification()!!.actions.single().actionIntent.send()
+            eventually(2000) { CallSession.state == "ended" }
+            assertEquals("hung_up", CallSession.endReason)
+            eventually { WakeWord.isListening() && notification(LISTENING) != null && callNotification() == null }
+            assertTrue(hasMicType()); assertEquals(1, wake.runs.get()); assertTrue(WakeWord.enabled(context))
+        }
+    }
+
+    @Test fun wakeCallTranscriptAndStateReachTheScreen() {
+        val tone = File(context.cacheDir, "wake-tone.wav").also { f ->
+            val pcm = ByteArray(48000 * 20)
+            for (i in 0 until pcm.size / 2) { val v = if (i / 25 % 2 == 0) 8000 else -8000; pcm[2 * i] = v.toByte(); pcm[2 * i + 1] = (v shr 8).toByte() }
+            f.writeBytes(Wav.encode(pcm, 24000))
+        }
+        WakeWord.audioFactory = { app -> CallAudio(app, WavCapture(tone)).also { captures += it } }
+        whileListening { _, current ->
+            assertEquals("no call, no level", 0f, CallSession.level())
+            wakeUp()
+            val screen = callScreen(current())
+            eventually { text(screen, "call_status") == "Connecting…" && text(screen, "call_transcript") == "What Muse says will appear here." }
+            say(READY)
+            eventually { text(screen, "call_status") == "Listening" }
+            eventually(what = "the level is the microphone's") { CallSession.level() > 0.1f && onMain { screen.window.decorView.findViewWithTag<android.widget.ProgressBar>("call_level").progress } > 10 }
+            say("""{"type":"response","response_id":"r1"}""", """{"type":"transcript","response_id":"r1","text":"Hello "}""", """{"type":"transcript","response_id":"r1","text":"there"}""")
+            eventually { text(screen, "call_transcript") == "Hello there" }
+            say("""{"type":"working","working":true}""")
+            eventually { text(screen, "call_status") == "Thinking…" }
+            val audio = captures.single()
+            eventually(what = "what is played shows") { audio.write(ByteArray(1920)); text(screen, "call_status") == "Muse is speaking" }
+            repeat(4) { audio.write(ByteArray(1920)) }   // the speaker only starts once its buffer, four frames, is full
+            say("""{"type":"working","working":false}""")
+            eventually { text(screen, "call_status") == "Listening" }
+            say(over("remote_end"))
+            eventually { text(screen, "call_status") == "Call ended" && text(screen, "call_message") == "Muse ended the call" }
+            assertEquals("Hello there", text(screen, "call_transcript"))
+            eventually { WakeWord.isListening() && !CallSession.isActive() }
+            assertEquals("the call is over, so its level is too", 0f, CallSession.level())
+            // The next one starts afresh, on the same screen.
+            say(WAKE)
+            eventually { text(screen, "call_status") == "Connecting…" && text(screen, "call_transcript") == "What Muse says will appear here." && text(screen, "call_message") == "" }
+            onMain { screen.finish() }
+        }
+    }
+
+    @Test fun hangUpEndsTheWakeCallAndListeningResumes() {
+        wake.ending = CountDownLatch(1)   // Python takes a while to end it at Muse
+        whileListening { _, current ->
+            wakeUp()
+            val screen = callScreen(current())
+            say(READY)
+            eventually { text(screen, "call_status") == "Listening" }
+            onMain { CallSession.hangUp(); CallSession.hangUp() }
+            assertEquals("at once", "ended", CallSession.state)
+            eventually { text(screen, "call_status") == "Call ended" }
+            assertEquals("", text(screen, "call_message"))
+            if (isTv) eventually(what = "the microphone is still on and the call is not, so the sign is back") { badge() != null }
+            eventually { wake.hangUps.get() >= 1 }
+            assertTrue("the engine winds down", CallSession.isActive())
+            assertFalse("no second call meanwhile", CallSession.start(context))
+            say("""{"type":"transcript","response_id":"late","text":"too late"}""")
+            wake.ending!!.countDown()
+            eventually { !CallSession.isActive() && WakeWord.isListening() }
+            assertEquals("hung_up", CallSession.endReason); assertEquals("Call ended", CallSession.endMessage); assertEquals("", CallSession.transcript)
+            val asked = wake.hangUps.get()
+            CallSession.hangUp()
+            stays(400, "a hang-up after the end does nothing") { WakeWord.isListening() && wake.hangUps.get() == asked }
+            assertEquals("the run went on", 1, wake.runs.get()); assertEquals(0, wake.stops.get())
+            wake.ending = null
+            say(WAKE)
+            eventually(what = "the next wake is a new call") { CallSession.state == "connecting" }
+            stays(400, "which the old hang-up does not reach") { CallSession.state == "connecting" }
+            onMain { screen.finish() }
+        }
+    }
+
+    @Test fun hangingUpAWakeCallKeepsTheSameMicrophoneOpen() {
+        val mics = CopyOnWriteArrayList<MicCapture>()
+        WakeWord.audioFactory = { app -> MicCapture(app, shared = true).let { mic -> mics += mic; CallAudio(app, mic).also { captures += it } } }
+        whileListening { _, _ ->
+            eventually { openRecordings() == 1 }
+            val record = mics.single().recordForTest!!
+            fun same(what: String) {
+                assertSame(what, record, mics.single().recordForTest)
+                assertEquals(what, android.media.AudioRecord.RECORDSTATE_RECORDING, record.recordingState)
+                assertEquals(what, 1, openRecordings())
+            }
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            same("during the call")
+            CallSession.hangUp()
+            stays(300, "while it ends") { mics.single().recordForTest === record && openRecordings() == 1 }
+            eventually { WakeWord.isListening() && !CallSession.isActive() }
+            same("after the call")
+        }
+    }
+
+    @Test fun tvLeavingAWakeCallHangsUpAndListeningResumes() {
+        assumeTrue("a phone's call goes on", isTv)
+        whileListening { _, _ ->
+            home(); wakeUp()
+            val screen = screen()!!
+            say(READY); eventually { CallSession.state == "listening" }
+            shell("input keyevent KEYCODE_HOME")
+            eventually(3000, "leaving hangs up") { CallSession.state == "ended" }
+            assertEquals("left_screen", CallSession.endReason)
+            eventually { WakeWord.isListening() && badge() != null && !CallSession.isActive() }
+            assertEquals(1, wake.runs.get()); assertTrue(captures.single().isActive())
+            eventually(what = "nothing of it stays behind") { screen.isDestroyed }
+        }
+    }
+
+    @Test fun manualCallPausesListening() {
+        val openAtStart = CopyOnWriteArrayList<Boolean>()
+        val call = manualCalls { openAtStart += captures.any { it.isActive() } }
+        whileListening { _, _ ->
+            assertTrue(CallSession.start(context))
+            assertEquals("manual", CallSession.origin)
+            eventually { call.runs.get() == 1 }
+            assertEquals("the listening microphone was closed before the call's opened", listOf(false), openAtStart)
+            assertFalse(WakeWord.isListening()); assertTrue(WakeWord.isArmed())
+            connection("reconnecting"); connection("connected")
+            stays(500, "one microphone") { wake.runs.get() == 1 && extra.single().isActive() }
+            CallSession.hangUp()
+            eventually { !CallSession.isActive() && wake.runs.get() == 2 && WakeWord.isListening() }
+            assertFalse(extra.single().isActive())
+        }
+    }
+
+    /** The end of one call lets Hey Muse go on, and the next one pauses it again: in this order, however close they are. */
+    @Test fun aRedialRightAfterTheEndKeepsHeyMusePaused() {
+        val rounds = 20
+        val openAtStart = CopyOnWriteArrayList<Boolean>()
+        manualCalls { openAtStart += captures.any { it.isActive() } }
+        val runs = AtomicInteger()
+        val hangUps = java.util.concurrent.Semaphore(0)
+        CallSession.engine = object : CallEngine {
+            override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
+                runs.incrementAndGet(); hangUps.tryAcquire(20, TimeUnit.SECONDS)
+                return JSONObject().put("ok", true).put("reason", "hung_up")
+            }
+            override fun hangUp(): Boolean { hangUps.release(); return true }
+        }
+        whileListening { _, _ ->
+            repeat(rounds) { round ->
+                // No pause between the tries: the new call is dialled the moment the last one is over.
+                val end = SystemClock.elapsedRealtime() + 5000
+                while (!CallSession.start(context)) assertTrue("round $round", SystemClock.elapsedRealtime() < end)
+                eventually { runs.get() == round + 1 }
+                stays(100, "round $round: one microphone") { captures.none { it.isActive() } }
+                CallSession.hangUp()
+            }
+            assertEquals(List(rounds) { false }, openAtStart)
+            eventually { !CallSession.isActive() && WakeWord.isListening() }
+        }
+    }
+
+    @Test fun noSpeechWakeCallEndsQuietly() {
+        CallActivity.closeMs = 600; CallActivity.errorCloseMs = 60_000   // no error, so it does not wait for that
+        whileListening { _, current ->
+            wakeUp()
+            val screen = callScreen(current())
+            say(READY, over("no_speech"))
+            eventually { text(screen, "call_message") == "No speech heard" }
+            assertEquals("Call ended", text(screen, "call_status")); assertEquals("no_speech", CallSession.endReason)
+            eventually { WakeWord.isListening() }
+            if (isTv) eventually { screen.isDestroyed } else onMain { screen.finish() }
+        }
+    }
+
+    @Test fun aManualCallDuringAWakeCallIsRefused() {
+        whileListening { _, current ->
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            val call = manualCalls()
+            CallSession.engine = object : CallEngine by call { override fun hangUp() = wake.hangUp() }
+            assertFalse(CallSession.start(context))
+            val screen = callScreen(current())
+            assertFalse("Call is off", onMain { screen.window.decorView.findViewWithTag<View>("call_dial").isEnabled })
+            stays(400, "the wake call goes on") { CallSession.state == "listening" && CallSession.origin == "wake" && call.runs.get() == 0 && captures.single().isActive() }
+            say(over("remote_end"))
+            eventually { WakeWord.isListening() }
+            CallSession.engine = call
+            assertTrue("and then it can", CallSession.start(context))
+            eventually { call.runs.get() == 1 && captures.none { it.isActive() } }
+            onMain { screen.finish() }
+        }
+    }
+
+    @Test fun aWakeLosesToAManualCallThatIsStarting() {
+        wake.late = CountDownLatch(1)
+        val call = manualCalls()
+        whileListening { _, _ ->
+            val old = wake.listener!!
+            assertTrue(CallSession.start(context))
+            Thread { old.onEvent(WAKE); old.onEvent(READY) }.apply { start(); join() }   // heard just before it was told to stop
+            stays(500, "the manual call waits for the microphone") { CallSession.origin == "manual" && CallSession.state == "connecting" && call.runs.get() == 0 }
+            wake.late!!.countDown()
+            eventually { call.runs.get() == 1 }
+            assertEquals("manual", CallSession.origin); assertEquals("connecting", CallSession.state)
+            // The same before Hey Muse has been told at all: its call is ended, and no other is touched.
+            wake.late = null
+            WakeWord.resume(WakeWord.CALL)
+            eventually { WakeWord.isListening() }
+            say(WAKE)
+            eventually(what = "the run that lost ends") { wake.stops.get() == 2 }
+            assertTrue("the manual call goes on", CallSession.origin == "manual" && CallSession.state == "connecting" && call.release.count == 1L)
+            eventually(what = "and it listens again") { WakeWord.isListening() && wake.runs.get() == 3 }
+            assertNull("no screen of its own", screen())
+        }
+    }
+
+    @Test fun aRunThatDiesMidCallEndsTheCallOnce() {
+        WakeWord.retryDelayMs = 50
+        val ends = AtomicInteger()
+        whileListening { _, _ ->
+            var last = ""
+            val observer = { val now = CallSession.state; if (now == "ended" && last != "ended") ends.incrementAndGet(); last = now }
+            CallSession.observe(observer)
+            try {
+                // Python says why, and the run ends right after it.
+                wakeUp(); say(failed("Microphone stopped"))
+                eventually { CallSession.state == "ended" }
+                wake.results.add(failure("AudioStopped"))
+                eventually { wake.runs.get() == 2 && WakeWord.isListening() }
+                assertEquals("error", CallSession.endReason); assertEquals("Microphone stopped", CallSession.endMessage); assertEquals(1, ends.get())
+                // It ends without a word.
+                wakeUp(); say(READY); eventually { CallSession.state == "listening" }
+                wake.results.add(failure("AudioStopped"))
+                eventually { CallSession.state == "ended" && !CallSession.isActive() }
+                assertEquals("error", CallSession.endReason); assertEquals("Something went wrong", CallSession.endMessage)
+                eventually { wake.runs.get() == 3 && WakeWord.isListening() }
+                assertEquals("once for each call", 2, ends.get())
+            } finally { CallSession.unobserve(observer) }
+        }
+    }
+
+    @Test fun aFailedManualCallResumesListening() {
+        whileListening { _, _ ->
+            var round = 1
+            fun resumed(how: String, message: String) {
+                eventually(what = "$how ends the call") { !CallSession.isActive() }
+                assertEquals(how, message, CallSession.endMessage)
+                eventually(what = "$how resumes") { wake.runs.get() == round + 1 && WakeWord.isListening() }
+                round++
+            }
+            manualCalls()
+            CallSession.engine = object : CallEngine {
+                override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject = throw IllegalStateException("x")
+                override fun hangUp() = true
+            }
+            assertTrue(CallSession.start(context)); resumed("an engine that throws", "Something went wrong")
+            CallSession.audioFactory = { throw IllegalStateException("x") }
+            assertTrue(CallSession.start(context)); resumed("no audio", "Something went wrong")
+            CallSession.audioFactory = { app -> CallAudio(app, object : CaptureSource {
+                override val sampleRate = 24000
+                override fun start() = false
+                override fun read(into: ShortArray) = -1
+                override fun stop() {}
+            }) }
+            assertTrue(CallSession.start(context)); resumed("a microphone that cannot open", "Couldn't start the microphone or speaker")
+            // Hung up while it still waits for Hey Muse to let go.
+            val call = manualCalls()
+            wake.late = CountDownLatch(1)
+            assertTrue(CallSession.start(context)); CallSession.hangUp()
+            assertEquals("ended", CallSession.state)
+            wake.late!!.countDown()
+            resumed("a hang-up at once", "Call ended")
+            assertEquals(0, call.runs.get())
+            // Refused before it began: nothing was paused, so nothing starts again.
+            CallSession.permissionCheck = { false }
+            assertFalse(CallSession.start(context))
+            CallSession.permissionCheck = { true }
+            stays(300, "a refused call leaves it alone") { wake.runs.get() == round && WakeWord.isListening() }
+        }
+    }
+
+    /** Python would refuse the call as long as the listening run has not returned. */
+    @Test fun aManualCallGivesUpWhenListeningDoesNotEnd() {
+        wake.late = CountDownLatch(1)
+        val call = manualCalls()
+        whileListening { _, _ ->
+            val asked = SystemClock.elapsedRealtime()
+            assertTrue(CallSession.start(context))
+            eventually(4000) { CallSession.state == "ended" }
+            assertTrue("it waits, but not for long", SystemClock.elapsedRealtime() - asked in 1500..3500)
+            assertEquals("error", CallSession.endReason); assertEquals("Couldn't start the microphone or speaker", CallSession.endMessage)
+            eventually { !CallSession.isActive() }
+            assertEquals("no second microphone", 0, extra.size); assertEquals(0, call.runs.get())
+            stays(300, "the old run is still there") { wake.runs.get() == 1 }
+            wake.late!!.countDown()
+            eventually { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    // ---- What else can happen during that call ----
+
+    /** Ends a wake call that is going on with [act], and checks that it ended once, as [reason], and at once although the run returns late. */
+    private fun endedBy(reason: String, message: String, act: () -> Unit) {
+        wakeUp(); say(READY)
+        eventually { CallSession.state == "listening" }
+        val audio = captures.last()
+        wake.late = CountDownLatch(1)
+        act()
+        eventually(3000, "$reason ends the call") { CallSession.state == "ended" && !audio.isActive() }
+        assertEquals(reason, CallSession.endReason); assertEquals(message, CallSession.endMessage)
+        assertTrue("Python still ends it at Muse", CallSession.isActive())
+        assertFalse(CallSession.start(context))
+        wake.late!!.countDown(); wake.late = null
+        eventually { !CallSession.isActive() }
+        assertEquals("the run's end changes nothing", reason, CallSession.endReason); assertEquals(message, CallSession.endMessage)
+    }
+
+    @Test fun whateverStopsListeningEndsTheWakeCall() {
+        whileListening { _, _ ->
+            endedBy("stopped", "Call ended") { onMain { WakeWord.setEnabled(context, false) } }
+            onMain { (screen() ?: inFront())!!.finish() }
+        }
+        whileListening { _, _ ->
+            endedBy("mic_lost", "Microphone disconnected") {
+                Hardware.micOverride = false
+                instrumentation.runOnMainSync { WakeWord.deviceCallback.onAudioDevicesRemoved(emptyArray()); CallSession.deviceCallback.onAudioDevicesRemoved(emptyArray()) }
+            }
+            Hardware.micOverride = true
+            instrumentation.runOnMainSync { WakeWord.deviceCallback.onAudioDevicesAdded(emptyArray()) }
+            eventually { WakeWord.isListening() }
+            endedBy("service_stopped", "Call ended because the service stopped") { onMain { GadgetService.stop(context) } }
+            assertFalse(WakeWord.isArmed())
+        }
+    }
+
+    @Test fun aTvThatGoesToSleepEndsTheWakeCall() {
+        assumeTrue("a phone's call goes on", isTv)
+        whileListening { _, _ ->
+            home(); wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            shell("input keyevent KEYCODE_SLEEP")
+            eventually(10000, "asleep") { !interactive() }
+            eventually(3000) { CallSession.state == "ended" && !CallSession.isActive() && captures.single().let { !it.isActive() } }
+            assertEquals("Call ended", CallSession.endMessage)
+            shell("input keyevent KEYCODE_WAKEUP")
+            eventually(10000) { interactive() && WakeWord.isListening() }
+            assertNull("its screen is gone", screen())
+        }
+    }
+
+    /** The call has its own connection, so it goes on as a manual one does. */
+    @Test fun aServiceThatReconnectsLeavesTheWakeCallAlone() {
+        whileListening { _, _ ->
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            connection("reconnecting")
+            stays(500, "the call goes on") { CallSession.state == "listening" && captures.single().isActive() }
+            say(over("remote_end"))
+            eventually(what = "then it waits for the connection") { CallSession.endReason == "remote_end" && !captures.single().isActive() && WakeWord.sign() == WakeWord.Sign.PAUSED }
+            connection("connected")
+            eventually { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    /** A call goes before voice notes and dictation, also the one that Hey Muse started. */
+    @Test fun whoAsksForTheMicrophoneDuringAWakeCallDoesNotGetIt() {
+        whileListening { _, _ ->
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            val told = LinkedBlockingQueue<Boolean>()
+            onMain { WakeWord.pause("x") { told += it } }
+            assertEquals("the microphone is in use", false, told.poll(5, TimeUnit.SECONDS))
+            assertTrue(CallSession.state == "listening" && captures.single().isActive())
+            onMain { WakeWord.pause("y") { told += it } }
+            say(over("remote_end"))   // while that one waits
+            assertEquals("free after the call", true, told.poll(5, TimeUnit.SECONDS))
+            assertTrue(captures.none { it.isActive() })
+            WakeWord.resume("x"); WakeWord.resume("y")
+            eventually { wake.runs.get() == 2 && WakeWord.isListening() }
+        }
+    }
+
+    @Test fun aLateEventOfAnOldRunDoesNotTouchANewerCall() {
+        whileListening { _, _ ->
+            val old = wake.listener!!
+            wakeUp()
+            connection("reconnecting"); say(over("remote_end"))
+            eventually { WakeWord.awaitReleased(10) }
+            connection("connected")
+            eventually { WakeWord.isListening() && wake.runs.get() == 2 }
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            for (late in listOf("""{"type":"transcript","response_id":"r","text":"old"}""", over("remote_end"), failed("Microphone stopped"), """{"type":"listening"}""", WAKE)) old.onEvent(late)
+            stays(300, "the call goes on") { CallSession.state == "listening" && CallSession.isActive() && CallSession.transcript == "" && !WakeWord.isListening() }
+        }
+    }
+
+    // ---- The TV's call screen ----
+
+    @Test fun wakeCallScreenClosesItselfAfterTheCall() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 1200; CallActivity.errorCloseMs = 2500
+        whileListening { _, _ ->
+            home(); wakeUp()
+            var screen = screen()!!
+            say(over("remote_end"))
+            eventually { text(screen, "call_message") == "Muse ended the call" }
+            var ended = CallSession.endedAt
+            eventually(what = "it closes") { screen.isFinishing }
+            assertTrue("not before its time", SystemClock.elapsedRealtime() - ended >= 1200)
+            eventually(what = "what was on the screen is back") { screen.isDestroyed && inFront() == null }
+            // An error stays longer.
+            wakeUp(); screen = screen()!!
+            say(failed("Not connected to Muse"))
+            eventually { text(screen, "call_message") == "Not connected to Muse. Start the service first." }
+            ended = CallSession.endedAt
+            eventually(what = "it closes") { screen.isFinishing }
+            assertTrue("time to read it", SystemClock.elapsedRealtime() - ended >= 2500)
+            eventually { inFront() == null }
+            // A new call takes the screen over, and the old one's time no longer counts.
+            wakeUp(); screen = screen()!!
+            say(over("remote_end")); eventually { CallSession.state == "ended" && WakeWord.isListening() }
+            say(WAKE, READY)
+            eventually { text(screen, "call_status") == "Listening" }
+            stays(1800, "the new call keeps it") { screen() === screen && CallSession.state == "listening" }
+            say(over("remote_end"))
+            eventually(what = "and then it closes") { screen.isDestroyed && inFront() == null }
+        }
+    }
+
+    @Test fun aKeyPressKeepsTheWakeCallScreenOpen() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 1000
+        whileListening { _, _ ->
+            home(); wakeUp()
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            val screen = screen()!!
+            onMain { screen.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 1)); screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN)) }
+            eventually(what = "the rest of a press made elsewhere is none") { screen.isDestroyed }
+            wakeUp()
+            val next = screen()!!
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            key(next)
+            stays(1500, "somebody is there") { screen() === next }
+            onMain { next.recreate() }
+            eventually { screen() != null && screen() !== next }
+            val recreated = screen()!!
+            stays(1500, "also after it was rebuilt") { screen() === recreated }
+            onMain { recreated.finish() }
+        }
+    }
+
+    @Test fun aTvWakeCallWithoutItsScreenIsHungUp() {
+        assumeTrue("a phone needs none", isTv)
+        CallSession.screenWaitMs = 1000
+        val asked = AtomicInteger()
+        whileListening { _, _ ->
+            home()
+            CallActivity.openScreen = { _, _ -> asked.incrementAndGet() }   // the system does not show it
+            say(WAKE, READY)
+            eventually { CallSession.state == "listening" && asked.get() == 1 }
+            assertNotNull("the sign stays until there is a screen", badge())
+            eventually(3000) { CallSession.state == "ended" }
+            assertEquals("no_screen", CallSession.endReason)
+            eventually { WakeWord.isListening() && !CallSession.isActive() }
+            // With its screen it goes on.
+            CallActivity.openScreen = savedOpen
+            wakeUp(); say(READY)
+            eventually { CallSession.state == "listening" }
+            stays(1500, "it has its screen") { CallSession.state == "listening" }
+        }
+    }
+
+    @Test fun aRecreatedCallScreenKeepsTheWakeCallAndItsTimer() {
+        CallActivity.closeMs = 3000
+        whileListening { _, current ->
+            wakeUp()
+            val first = callScreen(current())
+            say(READY, """{"type":"transcript","response_id":"r1","text":"Still here"}""")
+            eventually { text(first, "call_transcript") == "Still here" }
+            onMain { first.recreate() }
+            eventually { screen().let { it != null && it !== first } }
+            val second = screen()!!
+            eventually { text(second, "call_status") == "Listening" && text(second, "call_transcript") == "Still here" }
+            stays(300, "the call goes on") { CallSession.state == "listening" && wake.hangUps.get() == 0 }
+            if (!isTv) { onMain { second.finish() }; return@whileListening }
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            val ended = CallSession.endedAt
+            Thread.sleep(maxOf(0, ended + 1500 - SystemClock.elapsedRealtime()))   // half of its time
+            onMain { second.recreate() }
+            eventually { screen().let { it != null && it !== second } }
+            val third = screen()!!
+            eventually { third.isFinishing }
+            assertTrue("the time went on: ${SystemClock.elapsedRealtime() - ended} ms", SystemClock.elapsedRealtime() - ended in 3000..4200)
+        }
+    }
+
+    /** A call screen that was in front before the wake stops only after the new one has come up: that is not leaving the call. */
+    @Test fun aCallScreenThatStopsLateDoesNotEndTheWakeCall() {
+        assumeTrue("a phone opens none", isTv)
+        startService()
+        withActivity(ControlActivity::class.java) { _, _ ->
+            onMain { WakeWord.setEnabled(context, true) }
+            eventually(15000, "listening") { WakeWord.isListening() }
+            withActivity(CallActivity::class.java) { scenario, current ->
+                val old = current()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)   // covered, and still started
+                wakeUp(); say(READY)
+                val screen = screen()!!
+                assertTrue(screen !== old)
+                eventually(10000, "the old one stops") { scenario.state == androidx.lifecycle.Lifecycle.State.CREATED }
+                stays(700, "the call goes on") { CallSession.state == "listening" && screen() === screen }
+            }
+        }
+    }
+
+    /** The user is on the call screen already: the call shows there, and the screen is theirs, so it stays. */
+    @Test fun aWakeUsesTheCallScreenThatIsInFront() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 500
+        CallActivity.openScreen = { _, _ -> throw AssertionError("a second screen") }
+        startService()
+        withActivity(SettingsActivity::class.java) { _, _ -> onMain { WakeWord.setEnabled(context, true) } }
+        withActivity(CallActivity::class.java) { _, current ->
+            val screen = current()
+            eventually(15000, "listening") { WakeWord.isListening() }
+            assertNotNull("no call yet, so the sign shows", badge())
+            say(WAKE, READY)
+            eventually { text(screen, "call_status") == "Listening" && badge() == null }
+            say(over("remote_end"))
+            eventually { text(screen, "call_status") == "Call ended" && badge() != null }
+            stays(1000, "it stays") { screen() === screen }
+        }
+    }
+
 
     // ---- The TV's sign ----
 

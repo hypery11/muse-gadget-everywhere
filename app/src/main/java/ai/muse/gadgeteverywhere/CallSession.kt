@@ -8,6 +8,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.chaquo.python.Python
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -26,26 +27,35 @@ interface CallEngine {
 object PythonCallEngine : CallEngine {
     private fun voice() = Python.getInstance().getModule("androidtv.voice")
 
-    /** Set once Python is up (inside [run]); until then there is nothing to stop and Python must not be touched. */
-    @Volatile private var started = false
-
     override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject {
         Startup.ensurePython(GadgetApplication.app)
-        started = true
         return JSONObject(voice().callAttr("start", audio, listener, optionsJson).toString())
     }
 
+    /** Also ends a call that Hey Muse started, which never went through [run]. Until Python is up there is nothing to stop, and it must not be started. */
     override fun hangUp(): Boolean {
-        if (!started) return false
+        if (!Python.isStarted()) return false
         return try { voice().callAttr("hang_up").toBoolean() } catch (_: Exception) { false }
     }
 }
 
 /**
  * The call, held outside any Activity so a rotation or a recreated screen does not end it.
- * Only one engine run exists at a time: [start] refuses while a previous run is still on its worker.
+ * There is one call at a time, until its engine is done with it: [start] and [beginWakeCall] claim it, and the second is refused.
+ *
+ * A manual call runs on a worker of its own with its own CallAudio. Hey Muse is paused from the claim until that CallAudio is
+ * closed. A call that Hey Muse started runs inside the listening run, on its worker and its microphone: [WakeWord] hands over its
+ * start, its events and its end, and a hang-up only asks the engine to end the call, so listening goes on afterwards.
+ *
+ * [state]: idle, then for each call connecting, listening / thinking / speaking in any order, ended. A hang-up shows as ended at
+ * once, while [isActive] stays true until the engine is done.
  */
 object CallSession {
+    const val MANUAL = "manual"
+    const val WAKE = "wake"
+    /** How long a manual call waits for Hey Muse to let go of the microphone and of Python. */
+    private const val RELEASE_MS = 2000L
+
     @Volatile var engine: CallEngine = PythonCallEngine
     @Volatile var audioFactory: (Context) -> CallAudio = { CallAudio(it) }
     @Volatile var permissionCheck: (Context) -> Boolean =
@@ -57,9 +67,15 @@ object CallSession {
 
     @Volatile var state: String = "idle"; private set
     @Volatile var endMessage: String? = null; private set
-    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, a local reason from [hangUp], no_mic (start refused), or "error". */
+    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, no_speech, capture_backlog, a local reason from [hangUp], no_mic (start refused), or "error". */
     @Volatile var endReason: String? = null; private set
     @Volatile var transcript: String = ""; private set
+    /** Who started this call, or the last one: [MANUAL] or [WAKE]. */
+    @Volatile var origin: String = MANUAL; private set
+    /** When the call ended for the user (elapsedRealtime): with a hang-up, not when the engine was done after it. */
+    @Volatile var endedAt = 0L; private set
+    /** How long a TV may take to show the call screen after a wake. */
+    @Volatile internal var screenWaitMs = 5000L
 
     // All below guarded by lock.
     private var runActive = false
@@ -99,11 +115,32 @@ object CallSession {
     fun unobserve(listener: () -> Unit) { observers.remove(listener) }
 
     /** Microphone level of the running call, 0 to 1. */
-    fun level(): Float = synchronized(lock) { audio }?.level() ?: 0f
+    fun level(): Float = synchronized(lock) { if (localReason == null) audio else null }?.level() ?: 0f
 
     fun isActive(): Boolean = synchronized(lock) { runActive }
 
     private fun changed() { main.post { observers.forEach { it() } } }
+
+    /** A call began or ended: the screens, the device watch, the service's notification and the TV's sign follow. */
+    private fun liveChanged(app: Context) {
+        changed()
+        watchDevices(app)
+        GadgetService.callStateChanged()
+        WakeWord.callChanged()
+    }
+
+    /** Takes the one place for a call; null while another call has it. */
+    private fun claim(app: Context, from: String, microphone: CallAudio?): Int? = synchronized(lock) {
+        if (runActive) return null
+        runActive = true
+        origin = from
+        appContext = app
+        ready = false; working = false; localReason = null; audio = microphone
+        responses.clear()
+        transcript = ""; endMessage = null; endReason = null
+        state = "connecting"
+        ++generation
+    }
 
     /**
      * Start a call. False when one is in progress (or its engine run has not finished), the microphone is not allowed, or
@@ -125,60 +162,94 @@ object CallSession {
         }
         val fullDuplex = try { AppSettings.read(app).optBoolean("call_full_duplex", false) } catch (_: Exception) { false }
         val options = JSONObject().put("full_duplex", fullDuplex).toString()
-        val token: Int
-        synchronized(lock) {
-            if (runActive) return false
-            runActive = true
-            token = ++generation
-            appContext = app
-            ready = false; working = false; localReason = null; audio = null
-            responses.clear()
-            transcript = ""; endMessage = null; endReason = null
-            state = "connecting"
-        }
-        changed()
-        watchDevices(app)
-        GadgetService.callStateChanged()
+        val token = claim(app, MANUAL, null) ?: return false
+        WakeWord.pause(WakeWord.CALL)   // a wake that is heard from now on loses
+        liveChanged(app)
         Thread({ runCall(app, options, token) }, "muse-call").start()
         return true
     }
 
     /**
+     * Hey Muse heard its words: the call it starts is this session's call until [endWakeCall]. [audio] is the open microphone,
+     * and the call's speaker. False while there is another call, also one that is only starting: then this one must not go on.
+     * Like [onEngineEvent] and [endWakeCall] only for [WakeWord], which calls the three one after the other.
+     */
+    fun beginWakeCall(context: Context, audio: CallAudio? = null): Boolean {
+        val app = context.applicationContext
+        val token = claim(app, WAKE, audio) ?: return false
+        startPoller(token)
+        liveChanged(app)
+        if (Hardware.isTv(app)) main.post { showOnTv(app, token) }
+        return true
+    }
+
+    /** One event of the call that Hey Muse started. Without such a call it does nothing. */
+    fun onEngineEvent(json: String) { handle(json, wakeToken() ?: return) }
+
+    /** The engine is done with the call that Hey Muse started: [error] when it failed, otherwise [reason]. Only the first end counts. */
+    fun endWakeCall(reason: String?, error: String?) {
+        val token = wakeToken() ?: return
+        val app = synchronized(lock) { appContext } ?: return
+        finish(app, if (error != null) JSONObject().put("ok", false).put("error", error) else JSONObject().put("ok", true).put("reason", reason), token)
+    }
+
+    private fun wakeToken(): Int? = synchronized(lock) { if (runActive && origin == WAKE) generation else null }
+
+    /** A TV shows no notification, so a call there needs its screen: it opens by itself, and without it the call is hung up. A call that has failed by now is shown too, to say why. */
+    private fun showOnTv(app: Context, token: Int) {
+        if (synchronized(lock) { token != generation || localReason != null }) return
+        CallActivity.showForWake(app)
+        main.postDelayed({ if (!CallActivity.isShowing()) hangUp("no_screen", token) }, screenWaitMs)
+    }
+
+    /**
      * End the call now. Returns at once: the reason and the "ended" state are recorded here, and the
      * microphone is released and the engine asked to stop on other threads. The first local reason wins.
+     * Hey Muse's microphone stays open: it listens again after its call.
      */
-    fun hangUp(reason: String = "hung_up") {
+    fun hangUp(reason: String = "hung_up") = hangUp(reason, null)
+
+    /** [token]: only if this is still that call. */
+    private fun hangUp(reason: String, token: Int?) {
         val a: CallAudio?
         val app: Context
         synchronized(lock) {
-            if (!runActive || localReason != null) return
+            if (!runActive || localReason != null || token != null && token != generation) return
             localReason = reason
-            a = audio
+            a = if (origin == WAKE) null else audio
             app = appContext ?: return
             endReason = reason
             endMessage = messageFor(app, reason)
+            endedAt = SystemClock.elapsedRealtime()
             state = "ended"
         }
-        changed()
-        watchDevices(app)
-        GadgetService.callStateChanged()
+        liveChanged(app)
         // close() releases the microphone first; it can take a moment joining the audio threads.
         if (a != null) Thread({ try { a.close() } catch (_: Throwable) { } }, "muse-call-close").start()
     }
 
-    private fun runCall(app: Context, options: String, token: Int) {
+    private fun startPoller(token: Int) {
         val poll = Thread({ pollLoop(token) }, "muse-call-poll").apply { isDaemon = true }
         synchronized(lock) { poller = poll }
         poll.start()
+    }
+
+    private fun runCall(app: Context, options: String, token: Int) {
+        startPoller(token)
         var result: JSONObject? = null
         var a: CallAudio? = null
+        val noAudio = JSONObject().put("ok", false).put("error", app.getString(R.string.call_audio_failed))
         try {
-            a = audioFactory(app)
-            val skip = synchronized(lock) { audio = a; localReason != null }
-            if (skip) { a.close() }
-            else if (!a.start()) { result = JSONObject().put("ok", false).put("error", app.getString(R.string.call_audio_failed)) }
-            else if (synchronized(lock) { localReason != null }) { /* hung up while the audio started */ }
-            else result = engine.run(a, CallListener { handle(it, token) }, options)
+            // Until Hey Muse's run has returned, its microphone may be open and Python refuses another call.
+            if (!WakeWord.awaitReleased(RELEASE_MS)) result = noAudio
+            else {
+                a = audioFactory(app)
+                val skip = synchronized(lock) { audio = a; localReason != null }
+                if (skip) { a.close() }
+                else if (!a.start()) { result = noAudio }
+                else if (synchronized(lock) { localReason != null }) { /* hung up while the audio started */ }
+                else result = engine.run(a, CallListener { handle(it, token) }, options)
+            }
         } catch (e: Throwable) {
             android.util.Log.w("CallSession", "call failed: ${e.javaClass.simpleName}")   // the class name only, never its message
             result = JSONObject().put("ok", false)
@@ -186,6 +257,7 @@ object CallSession {
         } finally {
             try { a?.close() } catch (_: Throwable) { }
         }
+        WakeWord.resume(WakeWord.CALL)   // before finish: the pause of a call that is dialled right after this one must come later
         finish(app, result, token)
     }
 
@@ -207,20 +279,20 @@ object CallSession {
             }
             endReason = reason
             endMessage = message
+            if (local == null) endedAt = SystemClock.elapsedRealtime()
             state = "ended"
             runActive = false
             audio = null
             poller?.interrupt(); poller = null
         }
-        changed()
-        watchDevices(app)
-        GadgetService.callStateChanged()
+        liveChanged(app)
     }
 
     private fun messageFor(app: Context, reason: String): String = app.getString(when (reason) {
         "remote_end", "remote_stop" -> R.string.call_end_remote
         "idle_timeout" -> R.string.call_end_idle
         "overall_timeout" -> R.string.call_end_limit
+        "no_speech" -> R.string.call_end_no_speech
         "mic_lost" -> R.string.call_end_mic_lost
         "service_stopped" -> R.string.call_end_service_stopped
         else -> R.string.call_state_ended
