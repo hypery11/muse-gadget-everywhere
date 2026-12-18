@@ -146,4 +146,86 @@ class UnitQueueTest {
         assertNull(H264.parameterSets(bytes("00000001 68 ce 00000001 65 88")))
         assertNull(H264.parameterSets(ByteArray(0)))
     }
+
+    private fun SilenceWatch.take(units: Int, at: Long) = repeat(units) { taken(at) }
+
+    @Test fun fortyUnitsWithoutAFrameForThreeSecondsAreAFailureAndThirtyNineAreNot() {
+        val w = SilenceWatch()
+        assertNull("nothing to do", w.due())
+        for (n in 0 until 39) w.taken(1_000 + n * 40L)
+        assertNull("39 units may all be held back", w.due())
+        w.taken(1_000 + 39 * 40L)
+        assertEquals("from the first of them", 4_000L, w.due())
+        w.taken(3_900)
+        assertEquals(4_000L, w.due())
+    }
+
+    @Test fun aFrameStartsTheCountAgain() {
+        val w = SilenceWatch()
+        w.take(45, at = 1_000)
+        w.frame(2_000)
+        assertNull(w.due())
+        w.take(39, at = 2_040)
+        assertNull(w.due())
+        w.taken(2_040)
+        assertEquals(5_040L, w.due())
+        w.reset()
+        assertNull("another decoder", w.due())
+        w.take(39, at = 9_000)
+        assertNull(w.due())
+    }
+
+    @Test fun aUnitThatWaitsForRoomForThreeSecondsIsAFailure() {
+        val w = SilenceWatch()
+        w.waiting(1_000)
+        assertEquals(4_000L, w.due())
+        w.waiting(2_500)
+        assertEquals("the same unit still waits", 4_000L, w.due())
+        w.taken(3_900)
+        assertNull("it got its room", w.due())
+        w.waiting(3_910)
+        assertEquals("the next one waits for its own time", 6_910L, w.due())
+        w.skipped()
+        assertNull("it was left out", w.due())
+    }
+
+    /** It takes a unit now and then, so none waits for three seconds, but forty without a frame are enough. */
+    @Test fun aSilentDecoderThatTakesUnitsSlowlyIsAFailureToo() {
+        val w = SilenceWatch()
+        for (second in 1L..40L) {
+            w.taken(second * 1_000)
+            w.waiting(second * 1_000 + 1)
+            if (second < 40) assertEquals("second $second", second * 1_000 + 3_001, w.due())
+        }
+        assertEquals("a moment after the fortieth", 41_000L, w.due())
+    }
+
+    /** A queue that stays full offers nothing new, so the unit at its head must keep the clock going after a frame. */
+    @Test fun aUnitStillWaitingAfterAFrameStartsANewClock() {
+        val w = SilenceWatch()
+        w.waiting(1_000)
+        w.frame(3_500)
+        assertEquals(6_500L, w.due())
+    }
+
+    @Test fun aPauseOfAnyLengthAndThenABurstIsNoFailure() {
+        for (pause in listOf(500L, 2_999L, 3_000L, 60_000L, 24 * 3_600_000L)) {
+            // Everything from before the pause was shown.
+            val shown = SilenceWatch()
+            shown.taken(1_000)
+            shown.frame(1_020)
+            val back = 1_020 + pause
+            shown.take(45, at = back)
+            assertEquals("after $pause ms", back + 3_000, shown.due())
+
+            // The decoder still held some back, so its clock ran on through the pause.
+            val held = SilenceWatch()
+            held.take(5, at = 1_000)
+            assertNull("only a pause", held.due())
+            held.take(45, at = 1_000 + pause)
+            assertTrue("after $pause ms there is time for a frame", held.due()!! >= 1_000 + pause + 1_000)
+            held.frame(1_000 + pause + 200)
+            assertNull(held.due())
+        }
+    }
 }

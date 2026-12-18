@@ -103,6 +103,65 @@ class UnitQueue(val maxPending: Int = 8) {
     fun poll(): ByteArray? = units.poll()?.also { pending.decrementAndGet() }
 }
 
+/**
+ * Tells when a decoder has gone silent: it was given work and no frame came out. Some report no error after damaged data,
+ * they only stop showing pictures.
+ *
+ * The clock starts at the first unit that the decoder took, or that had to wait for room, after its last frame. So a pause
+ * in Muse's video does not count. Taken units say nothing until there are [ENOUGH] of them, because a decoder may hold back
+ * up to 34 frames. Times are in milliseconds.
+ */
+internal class SilenceWatch {
+    private var since: Long? = null
+    private var taken = 0
+    private var enoughAt = 0L
+    private var waitingSince: Long? = null
+
+    /** Another decoder, or none. */
+    fun reset() { since = null; taken = 0; waitingSince = null }
+
+    fun taken(now: Long) {
+        waitingSince = null
+        if (since == null) since = now
+        if (++taken == ENOUGH) enoughAt = now
+    }
+
+    /** The next unit finds no room; called again for the same unit, it changes nothing. */
+    fun waiting(now: Long) {
+        if (since == null) since = now
+        if (waitingSince == null) waitingSince = now
+    }
+
+    /** The waiting unit was left out after all. */
+    fun skipped() {
+        waitingSince = null
+        if (taken == 0) since = null
+    }
+
+    fun frame(now: Long) {
+        taken = 0
+        // A unit that still waits starts the new clock: while the queue is full, no other unit would do it.
+        if (waitingSince != null) waitingSince = now
+        since = waitingSince
+    }
+
+    /** When the decoder has failed unless a frame comes first, or null while nothing points to that. */
+    fun due(): Long? {
+        val start = since ?: return null
+        val full = waitingSince?.let { it + SILENCE_MS }
+        if (taken < ENOUGH) return full
+        // After a pause many units may come at once: the last of them gets a moment to show something, too.
+        val swallowed = maxOf(start + SILENCE_MS, enoughAt + BURST_MS)
+        return if (full == null) swallowed else minOf(full, swallowed)
+    }
+
+    companion object {
+        const val SILENCE_MS = 3_000L
+        private const val BURST_MS = 1_000L
+        private const val ENOUGH = 40
+    }
+}
+
 /** A decoder that cannot go on. [reason] is a class name, the only thing said about it. [retry]: a new decoder may work. */
 internal class DecoderFailed(val reason: String, val retry: Boolean) : Exception(reason)
 
@@ -158,8 +217,13 @@ internal class AvcDecoder private constructor(private val events: VideoDecoder.E
     override fun release() {
         released = true
         // stop() returns when the codec is done with the surface. release() alone may not: on Android 15 it finishes in the background.
-        try { codec.stop() } catch (_: IllegalStateException) {} // After an error there is nothing left to stop.
-        codec.release()
+        try {
+            codec.stop()
+        } catch (e: RuntimeException) { // IllegalStateException after an error, IllegalArgumentException when stopping goes wrong.
+            Log.i(TAG, "decoder did not stop: ${e.javaClass.simpleName}")
+        } finally {
+            codec.release()
+        }
     }
 
     override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
@@ -239,12 +303,12 @@ internal class AvcDecoder private constructor(private val events: VideoDecoder.E
                 decoder.codec.setCallback(decoder, handler)
                 decoder.codec.configure(format, surface, null, 0)
                 decoder.codec.start()
+                Log.i(TAG, "decoder started: ${decoder.codec.name}")
+                return decoder
             } catch (e: Exception) {
                 decoder.release()
                 throw e
             }
-            Log.i(TAG, "decoder started: ${decoder.codec.name}")
-            return decoder
         }
 
         /**
@@ -266,7 +330,8 @@ internal class AvcDecoder private constructor(private val events: VideoDecoder.E
  * after a surface was attached. Without a surface there is no decoder, and units are dropped.
  *
  * A decoder that fails stops the video, never the call: [stopped] is set and [writeUnit] throws from then on, which
- * upstream takes as "video stopped".
+ * upstream takes as "video stopped". A failure that may pass gets one new decoder first; so does a decoder that goes
+ * silent ([SilenceWatch]), because a frozen picture would tell the user nothing.
  */
 class CallVideo internal constructor(
     context: Context,
@@ -300,6 +365,8 @@ class CallVideo internal constructor(
     /** A unit was left out, so the running decoder can only go on with a keyframe. */
     private var gap = false
     private var lastRetry: Long? = null
+    private val silence = SilenceWatch()
+    private var checkPosted = false
 
     /** Called on the main thread when [videoSize] or [stopped] changed. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -323,7 +390,7 @@ class CallVideo internal constructor(
                 val before = target
                 if (surface != null && surface === before?.surface) return
                 target = surface?.let { Target(it) }
-                handler.post { work(); free.countDown() }
+                follow(free)
                 if (surface != null && before == null) return
             }
             closed
@@ -333,6 +400,24 @@ class CallVideo internal constructor(
             surface == null -> close()
         }
     }
+
+    /**
+     * [surface] is about to go: as attach(null) if the video is on it, and otherwise nothing but the same wait. An old
+     * screen can hear that its surface goes after the new one has attached.
+     */
+    fun detach(surface: Surface) {
+        val free = CountDownLatch(1)
+        val over = synchronized(lock) {
+            if (!closed) {
+                if (surface === target?.surface) target = null
+                follow(free)
+            }
+            closed
+        }
+        if (over) close() else await { free.await(it, TimeUnit.MILLISECONDS) }
+    }
+
+    private fun follow(done: CountDownLatch) { handler.post { work(); done.countDown() } }
 
     /** Takes one access unit and never blocks. Throws IllegalStateException, with a class name only, once the video has stopped. */
     fun writeUnit(unit: ByteArray) {
@@ -376,13 +461,21 @@ class CallVideo internal constructor(
             if (decoder != null) { releaseDecoder(); queue.needsKeyframe = true }
             showing = to
         }
-        while (true) {
+        // When the target changes meanwhile, the rest is for the next step: no decoder may start on a surface that is going away.
+        while (target === to) {
             val unit = queue.peek() ?: break
             val taken = try {
                 when (decoderFor(unit)?.offer(unit)) {
-                    VideoDecoder.Offer.TAKEN -> { gap = false; true }
-                    VideoDecoder.Offer.FULL -> return
-                    VideoDecoder.Offer.TOO_LARGE -> { gap = true; queue.needsKeyframe = true; false }
+                    VideoDecoder.Offer.TAKEN -> { gap = false; silence.taken(clock()); watch(); true }
+                    VideoDecoder.Offer.FULL -> { silence.waiting(clock()); watch(); return }
+                    VideoDecoder.Offer.TOO_LARGE -> {
+                        // Without its keyframe the picture stays black, and the next one would not fit either.
+                        if (H264.isKeyframe(unit)) throw DecoderFailed("BufferOverflowException", retry = true)
+                        silence.skipped()
+                        gap = true
+                        queue.needsKeyframe = true
+                        false
+                    }
                     null -> false
                 }
             } catch (e: DecoderFailed) {
@@ -412,23 +505,55 @@ class CallVideo internal constructor(
         }
     }
 
+    /** Runs only while the decoder has work that it may fail at. */
+    private val check = Runnable {
+        checkPosted = false
+        val due = silence.due()
+        if (due != null && clock() >= due) {
+            failed(DecoderFailed("TimeoutException", retry = true))
+            work()
+        } else watch()
+    }
+
+    private fun watch() {
+        if (checkPosted) return
+        val due = silence.due() ?: return
+        checkPosted = true
+        handler.postDelayed(check, maxOf(0, due - clock()))
+    }
+
     private fun releaseDecoder() {
         val old = decoder ?: return
         decoder = null
+        silence.reset()
         old.release()
         Log.i(TAG, "decoder released: rendered=$renderedFrames dropped=$droppedUnits")
     }
 
     private fun failed(error: DecoderFailed) {
-        releaseDecoder()
         queue.needsKeyframe = true
-        if (showing !== target) return // The surface went away under the decoder; that is no fault of the video.
+        // The surface went away under the decoder; that is no fault of the video.
+        if (showing !== target) { releaseDecoder(); return }
         val now = clock()
         val recent = lastRetry?.let { now - it < RETRY_MS } ?: false
         val again = error.retry && !recent
         Log.w(TAG, "video decoder failed: ${error.reason}, ${if (again) "starting a new one" else "video stopped"}")
-        if (again) { lastRetry = now; return }
-        failure = error.reason
+        if (!again) {
+            // Said first, because a silent decoder can hang in its release.
+            stop(error.reason)
+            releaseDecoder()
+            return
+        }
+        lastRetry = now
+        // If it hangs here, there will be no new decoder, and this thread cannot say so.
+        val hung = Runnable { stop("TimeoutException") }
+        main.postDelayed(hung, SilenceWatch.SILENCE_MS)
+        releaseDecoder()
+        main.removeCallbacks(hung)
+    }
+
+    private fun stop(reason: String) {
+        failure = reason
         changed()
     }
 
@@ -438,7 +563,7 @@ class CallVideo internal constructor(
 
     private val events = object : VideoDecoder.Events {
         override fun onRoom() = work()
-        override fun onFrame() { renderedFrames++ }
+        override fun onFrame() { renderedFrames++; silence.frame(clock()) }
         override fun onSize(width: Int, height: Int) {
             val size = width to height
             if (size == videoSize) return
