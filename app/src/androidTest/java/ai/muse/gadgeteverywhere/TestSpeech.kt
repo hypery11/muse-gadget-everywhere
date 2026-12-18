@@ -15,6 +15,13 @@ import java.util.concurrent.atomic.AtomicReference
  * live in the repo). The result is a mono 16-bit WAV at the requested rate, in the app's cache.
  */
 object TestSpeech {
+    /** No engine is installed or it did not start, or it has no US English voice. A caller may skip on this; any other failure is a real one. */
+    class NoSpeechException(message: String) : IllegalStateException(message)
+
+    /** The engine that made the latest speech (or that was found, when no speech followed). */
+    @Volatile var lastEngine: String? = null
+        private set
+
     private const val INIT_TIMEOUT_S = 20L
     private const val SYNTH_TIMEOUT_S = 30L
 
@@ -49,13 +56,16 @@ object TestSpeech {
         }
         val tts = holder.get()
         try {
-            check(ready.await(INIT_TIMEOUT_S, TimeUnit.SECONDS)) {
-                "the text-to-speech engine did not start within ${INIT_TIMEOUT_S}s (is one installed?)"
+            if (!ready.await(INIT_TIMEOUT_S, TimeUnit.SECONDS)) {
+                throw NoSpeechException("the text-to-speech engine did not start within ${INIT_TIMEOUT_S}s (is one installed?)")
             }
-            check(initStatus.get() == TextToSpeech.SUCCESS) { "the text-to-speech engine failed to start (status ${initStatus.get()})" }
+            if (initStatus.get() != TextToSpeech.SUCCESS) {
+                throw NoSpeechException("the text-to-speech engine failed to start (status ${initStatus.get()})")
+            }
+            lastEngine = tts.defaultEngine
             val language = tts.setLanguage(Locale.US)
-            check(language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED) {
-                "the text-to-speech engine has no US English voice (code $language)"
+            if (language == TextToSpeech.LANG_MISSING_DATA || language == TextToSpeech.LANG_NOT_SUPPORTED) {
+                throw NoSpeechException("the text-to-speech engine has no US English voice (code $language)")
             }
             val done = CountDownLatch(1)
             val error = AtomicReference<String>()

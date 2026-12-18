@@ -18,7 +18,10 @@ from androidtv import compat, natives  # noqa: E402
 @pytest.fixture
 def native_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("MUSE_NATIVE_LIB_DIR", str(tmp_path))
-    monkeypatch.delenv("MUSE_WAKEWORD_LIBRARY", raising=False)
+    # install_native_hooks() writes os.environ directly. delenv(raising=False) records nothing
+    # for a variable that is absent, so set it first: monkeypatch then restores the true original.
+    monkeypatch.setenv("MUSE_WAKEWORD_LIBRARY", "placeholder")
+    monkeypatch.delenv("MUSE_WAKEWORD_LIBRARY")
     return tmp_path
 
 

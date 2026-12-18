@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -51,17 +52,32 @@ class NativeDeviceTest {
 
     private fun silence(seconds: Double, rate: Int) = ShortArray((seconds * rate).toInt())
 
-    /** The speech at [rate] with half a second of silence on both sides, or a skip when this image cannot speak. */
-    private fun padded(text: String, rate: Int): ShortArray {
+    /**
+     * The speech at [rate] with half a second of silence on both sides. Skips when this image has no
+     * engine or no US English voice; any other failure of the engine fails the test. With
+     * [needsRecognisedVoice] it also skips when the engine is Pico, whose voice the wake word model
+     * does not recognise (checked against upstream's own Linux build: same scores, so not our library).
+     */
+    private fun padded(test: String, text: String, rate: Int, needsRecognisedVoice: Boolean = false): ShortArray {
         val file = try {
             TestSpeech.wav(context, text, rate)
-        } catch (e: IllegalStateException) {
+        } catch (e: TestSpeech.NoSpeechException) {
+            Log.i(TAG, "$test: SKIPPED, no usable text-to-speech: ${e.message}")
             assumeTrue("this image has no usable text-to-speech: ${e.message}", false)
             throw e
         }
         cleanup += file
         val (fileRate, speech) = Wav.read(file.readBytes())
         assertEquals(rate, fileRate)
+        val peak = speech.maxOf { abs(it.toInt()) }
+        val rms = sqrt(speech.sumOf { it.toDouble() * it } / speech.size).toInt()
+        val engine = TestSpeech.lastEngine
+        Log.i(TAG, "$test: engine=$engine rate=$rate samples=${speech.size} peak=$peak rms=$rms")
+        if (needsRecognisedVoice && engine == PICO) {
+            Log.i(TAG, "$test: SKIPPED, the $PICO voice is not recognised by the wake word model")
+            assumeTrue("the $PICO voice is not recognised by the wake word model", false)
+        }
+        Log.i(TAG, "$test: running")
         return silence(0.5, rate) + speech + silence(0.5, rate)
     }
 
@@ -103,21 +119,21 @@ class NativeDeviceTest {
     }
 
     @Test fun wakeDetectorHearsHeyMuse() {
-        val audio = padded("Hey Muse", 16000)
+        val audio = padded("wakeDetectorHearsHeyMuse", "Hey Muse", 16000, needsRecognisedVoice = true)
         val results = listOf("low", "default", "high").associateWith { fires(it, audio) }
         Log.i(TAG, "Hey Muse at 16 kHz fired: $results")
         assertTrue("Hey Muse did not wake the detector at default sensitivity (all results: $results)", results.getValue("default"))
     }
 
     @Test fun wakeDetectorHearsHeyMuseThroughTheResampler() {
-        val audio = padded("Hey Muse", 24000)
+        val audio = padded("wakeDetectorHearsHeyMuseThroughTheResampler", "Hey Muse", 24000, needsRecognisedVoice = true)
         val results = listOf("low", "default", "high").associateWith { firesFrom24k(it, audio) }
         Log.i(TAG, "Hey Muse at 24 kHz fired: $results")
         assertTrue("Hey Muse did not wake the detector at default sensitivity from 24 kHz (all results: $results)", results.getValue("default"))
     }
 
     @Test fun otherSpeechDoesNotWakeTheDetector() {
-        val audio = padded("Good morning, what's the weather like today", 16000)
+        val audio = padded("otherSpeechDoesNotWakeTheDetector", "Good morning, what's the weather like today", 16000)
         assertFalse(fires("default", audio))
     }
 
@@ -169,5 +185,6 @@ class NativeDeviceTest {
 
     private companion object {
         const val TAG = "NativeDeviceTest"
+        const val PICO = "com.svox.pico"
     }
 }
