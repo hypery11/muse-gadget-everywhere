@@ -2395,7 +2395,8 @@ class WakeDeviceTest {
     /** A call dialled on the screen that a wake opened makes the screen the user's, also when no key or touch reached it, as with a screen reader. */
     @Test fun aCallDialledOnTheWakesScreenKeepsItOpen() {
         assumeTrue("a phone opens none", isTv)
-        CallActivity.closeMs = 1500
+        CallActivity.closeMs = 5000   // the press has to come before that, also on a slow machine
+        val longer = CallActivity.closeMs + 1000
         context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(CallActivity.NOTICE_KEY, true).commit()
         CallSession.videoCheck = { JSONObject().put("ok", true).put("error", "") }
         for (tag in listOf("call_video", "call_dial")) {
@@ -2408,10 +2409,10 @@ class WakeDeviceTest {
                 eventually(what = "the $tag button") { onMain { screen.window.decorView.findViewWithTag<View>(tag)?.let { it.isShown && it.isEnabled } ?: false } }
                 click(screen, tag)
                 eventually(what = "the user's call") { call.runs.get() == 1 && CallSession.origin == "manual" }
-                stays(2000, "it stays under the call") { screen() === screen && CallSession.isLive() }
+                stays(longer, "it stays under the call") { screen() === screen && CallSession.isLive() }
                 CallSession.hangUp()
                 eventually { !CallSession.isActive() }
-                stays(2000, "and after it") { screen() === screen }
+                stays(longer, "and after it") { screen() === screen }
                 onMain { screen.finish() }
             }
             onMain { GadgetService.stop(context); WakeWord.setEnabled(context, false) }

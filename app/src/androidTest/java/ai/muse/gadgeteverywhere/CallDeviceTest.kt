@@ -939,6 +939,30 @@ class CallDeviceTest {
         }
     }
 
+    /** A wake's screen closes by itself, and a press can come just then: a call would begin on a screen that goes at once. */
+    @Test fun aPressOnAClosingScreenStartsNothing() {
+        for ((what, allowed, noticeSeen) in listOf(Triple("a call", true, true), Triple("the permission", false, true), Triple("the notice", true, false))) for (tag in listOf("call_dial", "call_video")) {
+            val engine = FakeEngine(); useFakeVideo(engine, noticeSeen)
+            val microphones = AtomicInteger(); val asked = AtomicInteger()
+            CallSession.audioFactory = { microphones.incrementAndGet(); CallAudio(it, WavCapture(wav())) }
+            CallSession.permissionCheck = { allowed }
+            CallActivity.requestMic = { asked.incrementAndGet() }
+            withActivity(CallActivity::class.java) { _, current ->
+                val screen = current() as CallActivity
+                eventually { shown(screen, tag) && enabled(screen, tag) }
+                val before = CallSession.state
+                onMain {
+                    screen.finish()
+                    screen.window.decorView.findViewWithTag<View>(tag).performClick()
+                    assertFalse("$tag: $what", CallSession.isActive() || screen.noticeDialog != null || asked.get() > 0)
+                }
+                eventually { screen.isDestroyed }
+                stays(500, "$tag: $what, later") { !CallSession.isActive() && CallSession.state == before }
+                assertEquals("$tag: $what", listOf(0, 0, 0), listOf(engine.runs.get(), microphones.get(), asked.get()))
+            }
+        }
+    }
+
     @Test fun callWithoutMicPermissionExplainsAndStartsNothing() {
         val engine = FakeEngine(); useFake(engine)
         CallSession.permissionCheck = { false }

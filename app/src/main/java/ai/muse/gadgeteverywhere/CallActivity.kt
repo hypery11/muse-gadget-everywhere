@@ -402,6 +402,7 @@ class CallActivity : Activity(), MuseScreen {
     }
 
     private fun onDial(withVideo: Boolean) {
+        if (isFinishing) return   // it closed itself just before the press, and a call would end with it at once
         pressed()   // a screen reader's click comes without a key or a touch
         if (CallSession.isActive() || asking || noticeDialog != null) return
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
