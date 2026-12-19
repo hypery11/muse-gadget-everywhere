@@ -196,6 +196,31 @@ class RuntimeDeviceTest {
         }
     }
 
+    /** Upstream's stop can take up to 8 s (a token rotation under way): a start right after it must still run. */
+    @Test fun startRightAfterASlowStopRunsAgain() {
+        org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
+        Startup.ensurePython(context)
+        val builtins = Python.getInstance().getModule("builtins")
+        // A main that ignores the stop and ends after 6 s, and the calls it got; the real one goes back afterwards.
+        val scope = builtins.callAttr("dict")
+        builtins.callAttr("exec", "import time\nimport androidtv.service as service\noriginal = service.main\ncalls = []\n" +
+            "def slow_main(*args, **kwargs):\n    calls.append(time.monotonic())\n    time.sleep(6)\nservice.main = slow_main", scope)
+        fun calls() = builtins.callAttr("len", scope.callAttr("get", "calls")).toInt()
+        try {
+            // An earlier test may have left the real service running: it has to be gone for the first start.
+            instrumentation.runOnMainSync { GadgetService.stop(context) }
+            eventually(30000) { !GadgetService.running }
+            instrumentation.runOnMainSync { GadgetService.start(context) }
+            eventually(30000) { calls() == 1 }
+            instrumentation.runOnMainSync { GadgetService.stop(context); GadgetService.start(context) }
+            eventually(15000) { calls() >= 2 }
+        } finally {
+            builtins.callAttr("exec", "service.main = original", scope)
+            instrumentation.runOnMainSync { GadgetService.stop(context) }
+            eventually(30000) { !GadgetService.running }
+        }
+    }
+
     @Test fun controlsKeepDraftsAndValidateBeforeDispatch() {
         val activity = openScreen(ControlActivity::class.java)
         fun find(view: android.view.View, match: (android.view.View) -> Boolean): android.view.View? {

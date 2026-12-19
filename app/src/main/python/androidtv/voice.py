@@ -90,9 +90,10 @@ class AndroidAudio:
     """Upstream LiveAudio's interface over Kotlin's CallAudio (24 kHz PCM16LE mono, 40 ms frames).
 
     The call reads it as its source, not ``frames()`` alone, so upstream's VoiceCall sees ``backlog_bytes`` (the
-    contract wakeword_input uses): it then paces input against the wall clock and catches up on queued capture.
-    Without it each frame goes 40 ms after the previous send finished, a live microphone falls behind by every
-    send's cost, and CallAudio's 320 ms queue drops audio. The caller owns the CallAudio: a call never closes it.
+    contract wakeword_input uses): when capture has queued up it sends the backlog on the clock, a frame per 40 ms,
+    instead of a slow send pushing every later frame back and CallAudio's 320 ms queue dropping audio. A live
+    microphone with no backlog needs no pacing, so ``frames()`` alone keeps up too. The caller owns the CallAudio: a
+    call never closes it.
 
     ``poll_s`` is how long it waits when no frame is there yet; it may change while ``frames()`` runs.
     """

@@ -559,11 +559,10 @@ def frames_dropped(capture, source, send_s, seconds, monkeypatch):
 
 
 @pytest.mark.parametrize("send_ms, seconds", [(0.5, 60), (2, 20)])
-def test_without_a_backlog_upstream_input_falls_behind_a_live_capture(send_ms, seconds, monkeypatch):
-    # The reviewer's simulation: frames() alone gives upstream no backlog_bytes, so each frame goes 40 ms after the
-    # previous send finished and the capture queue overflows.
+def test_upstream_input_keeps_up_with_a_live_capture_without_a_backlog(send_ms, seconds, monkeypatch):
+    # Upstream no longer sets the pace of a live capture itself, so frames() alone loses nothing.
     capture = _LiveCapture()
-    assert frames_dropped(capture, voice.AndroidAudio(capture).frames(), send_ms / 1000, seconds, monkeypatch) > 0
+    assert frames_dropped(capture, voice.AndroidAudio(capture).frames(), send_ms / 1000, seconds, monkeypatch) == 0
 
 
 @pytest.mark.parametrize("send_ms, seconds", [(0, 60), (0.5, 60), (2, 60), (10, 20)])

@@ -51,6 +51,11 @@ EVENTS = [
     ev("message.assistant", 2, message_id="a3", display_text="late", display_text_ready=False),
     ev("message.assistant", 3, message_id="a3", display_text="late", display_text_ready=True),
     ev("delta.text_append", 7, session="other", message_id="a9", text="nope"),
+    # One message under both id forms: the canonical rows' "assistant-msg-" prefix or not.
+    ev("delta.message_start", 8, message_id="b1"),
+    ev("delta.text_append", 9, message_id="b1", text="One"),
+    ev("message.assistant", 4, message_id="assistant-msg-b1", display_text="One message"),
+    ev("message.assistant", 5, message_id="assistant-msg-", display_text="names no message"),
     {"type": "other"},
 ]
 

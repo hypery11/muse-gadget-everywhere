@@ -1,6 +1,6 @@
 # Upstream policy
 
-Upstream (`facebookincubator/muse-gadget-sdk`) is a git submodule under
+Upstream (`meta/muse-gadget-sdk`) is a git submodule under
 `vendor/` and is **never patched**. All Android adaptation lives in
 `app/src/main/python/androidtv/` (compat shims, service/pairing entry
 points, `tv.*`) and `app/src/main/java/` (BLE transport, service, UI).
@@ -60,6 +60,8 @@ internal, so look at them first when a bump fails:
 | `VideoCall`, `VoiceCall`'s clean-up fields and `speech_timeout` | `voice.py`, `wake.py` | Video calls, confirmed call ends, and calls nobody speaks in |
 | `wakeword`, `wakeword_input`, `rtc.opus` | `wake.py`, `natives.py` | Hey Muse, and whether both features work here |
 | `linux/wakeword/build.sh` | `scripts/build_native.py` | Same sources and flags for the Android library; a test compares them |
+| `pair._SystemNetwork`, `pair.FIRST_PROBE_WAIT_S` | `pairing.py` | The network check setup reads, answered from a cache so `get_device_info` isn't held up |
+| `muse_turn._bare_message_id` and the other private helpers of `muse_turn` | `live_chat.py` | Live chat is a port of `terminal_chat.py`, which needs `curses` |
 | `executor.COMMAND_SPECS` and helpers | `commands.py`, `compat.py` | Base command descriptions and limits |
 
 The app creates the SDK's state directory itself. The SDK empties a directory it

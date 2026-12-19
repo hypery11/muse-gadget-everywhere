@@ -196,6 +196,8 @@ class NativeTransport:
     def __init__(self, vector, provision):
         self.phone, self.vector, self.provision = phone.Mobile(vector), vector, provision
         self.replies, self.open = [], True
+        self.started = time.monotonic()
+        self.device_info_after_s = None
         from musegadget.ble_framing import ChunkAssembler
         self.assembler = ChunkAssembler()
 
@@ -220,6 +222,8 @@ class NativeTransport:
         message = self.assembler.feed(packet)
         if message is not None:
             self.replies.append(json.loads(message))
+            if self.device_info_after_s is None and self.replies[-1].get("type") == "device_info":
+                self.device_info_after_s = time.monotonic() - self.started
         return True
 
     def statuses(self):
@@ -239,7 +243,7 @@ class NativeTransport:
         pass
 
 
-def pair(files, monkeypatch):
+def pair(files, monkeypatch, online=lambda: True):
     """Pair through the entry point Kotlin calls, with the SDK's published handshake."""
     import musegadget
     from musegadget import ble_setup, network, pairing as sdk_pairing
@@ -254,7 +258,7 @@ def pair(files, monkeypatch):
         sdk_pairing.PairingSession, generate_key=lambda: key,
         random_bytes=lambda _n: phone.unb64(vector["device_nonce"])))
     monkeypatch.setattr(musegadget, "__version__", vector["firmware_version"])
-    monkeypatch.setattr(network, "is_online", lambda *a, **k: True)
+    monkeypatch.setattr(network, "is_online", lambda *a, **k: online())
     native = NativeTransport(vector, {
         "action": "provision_v2", "ssid": "Home", "password": "", "access_token": "device-access",
         "refresh_token": "device-refresh", "token_type": "device", "username": "someone",
@@ -279,6 +283,13 @@ def test_pairing_with_the_phone_saves_what_the_service_needs(files, monkeypatch)
     assert saved["preferred_vm_id"] == "vm-7"
     assert saved["sdk_token_hint"] == config.sdk_token_hint(TOKEN)
     assert identity.load_or_create().node_id == "gadget-000001"
+
+
+def test_a_slow_network_check_does_not_hold_up_device_info(files, monkeypatch):
+    # The check takes 4 s; the phone gives up on device_info after about 3.4 s.
+    native = pair(files, monkeypatch, online=lambda: time.sleep(4) or True)
+    # Measured from the call of run_pairing, so the phone may connect before the probe's first wait ends.
+    assert native.device_info_after_s < 3
 
 
 def test_scenes_outlive_pairing_again_and_resetting(files, monkeypatch):
@@ -327,6 +338,43 @@ def test_resetting_during_a_token_rotation_stays_reset(files, monkeypatch):
     service = Service(identity.load_or_create(), AndroidExecutor(android_account(str(files))))
     asyncio.run(service._maybe_refresh(config.load_json(config.PAIRING_FILE), force=True))
     assert config.load_json(config.PAIRING_FILE) is None
+
+
+def test_a_stop_during_a_token_rotation_keeps_the_new_tokens(files, tmp_path, monkeypatch):
+    """The stop waits for the request only so long (8 s upstream), and the rotation saves its pair on its own."""
+    from androidtv import service
+    from androidtv.env import adopt_pairing, configure
+
+    record = earlier_pairing(files)
+    record["access_token_saved_at"] = int(time.time()) - 4 * 3600   # due for a rotation
+    (files / "musegadget" / "pairing.json").write_text(json.dumps(record))
+    configure(str(files))
+    adopt_pairing()
+    asked = threading.Event()
+
+    def refresh(*_args):
+        asked.set()
+        time.sleep(11)   # the answer comes well after the stop
+        return {"access_token": "new-access", "refresh_token": "new-refresh"}, 200
+
+    monkeypatch.setattr(muse_api, "refresh_device_token", refresh)
+    service.prepare_start()
+    monkeypatch.chdir(tmp_path)
+    runner = threading.Thread(target=service.main, args=(str(files), ".", "Test TV"), daemon=True)
+    runner.start()
+    assert asked.wait(10), "the service never asked for new tokens"
+    stopped_at = time.monotonic()
+    service.stop()
+    runner.join(15)
+    assert not runner.is_alive()
+    assert time.monotonic() - stopped_at < 10   # it didn't wait out the whole request
+
+    journal = config.state_dir() / ".rotation.json"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and journal.exists():
+        time.sleep(0.1)
+    assert config.load_json(config.PAIRING_FILE)["refresh_token"] == "new-refresh"
+    assert not journal.exists()
 
 
 def test_a_crash_is_reported_once_on_the_next_connection(files, tmp_path, monkeypatch):

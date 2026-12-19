@@ -137,10 +137,10 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
     import logging
 
     configure(files_dir)
-    from musegadget import __version__, identity, network
+    from musegadget import __version__, identity
     from musegadget.ble_setup import SetupController
-    # Private, but a copy here would miss fields the SDK adds to the record.
-    from musegadget.pair import _verify_and_save
+    # Private, but a copy here would miss fields the SDK adds to the record, or fall behind on the network check.
+    from musegadget.pair import FIRST_PROBE_WAIT_S, _SystemNetwork, _verify_and_save
     from musegadget.pairing import PairingSession
 
     log = logging.getLogger("androidtv.pairing")
@@ -153,6 +153,8 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
         sdk_token=sdk_token,
     )
     completed = threading.Event()
+    # The phone gives up on get_device_info after about 3 s, so setup reads a cached answer, not a live check.
+    system_network = _SystemNetwork()
     native = transport
     transport = _TransportAdapter(transport)
     controller = SetupController(
@@ -160,18 +162,20 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
         identity=ident,
         version=__version__,
         transport=transport,
-        network=network,
+        network=system_network,
         provision=lambda credentials, commit: _verify_and_save(
             credentials, commit, ident.setup_node_id, sdk_token),
         on_complete=completed.set,
     )
-    transport.attach_controller(controller)
     window = threading.Timer(timeout_s, transport.shutdown)
     window.daemon = True
-    log.info("setup open for %ds as %s", timeout_s, ident.ble_name)
-    controller.start()
-    window.start()
     try:
+        # Before the phone can connect: the first answer decides what get_device_info says.
+        system_network.start(FIRST_PROBE_WAIT_S)
+        transport.attach_controller(controller)
+        log.info("setup open for %ds as %s", timeout_s, ident.ble_name)
+        controller.start()
+        window.start()
         deadline = time.monotonic() + timeout_s
         while not completed.wait(0.2):
             if not native.is_open() or time.monotonic() >= deadline:
@@ -183,4 +187,5 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
             # before we tear down the transport.
             time.sleep(1.5)
         controller.stop()
+        system_network.stop()
     return completed.is_set()

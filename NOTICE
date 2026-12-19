@@ -3,7 +3,7 @@ Copyright 2026 the project contributors.
 
 This product bundles unmodified upstream open source:
 
-- muse-gadget-sdk (facebookincubator/muse-gadget-sdk, Apache-2.0,
+- muse-gadget-sdk (meta/muse-gadget-sdk, Apache-2.0,
   Copyright Meta Platforms, Inc. and affiliates), included as a git
   submodule under vendor/. Upstream third-party notices (minimp3 CC0-1.0,
   Adafruit GFX BSD-2-Clause, ESP-IDF/LVGL/SDL build-time components)

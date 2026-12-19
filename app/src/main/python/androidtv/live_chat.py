@@ -1,7 +1,7 @@
 """Live chat: Muse's replies as they arrive, and messages sent from elsewhere.
 
 ``LiveUsers`` and ``LiveReplies`` are ported from upstream
-``musegadget/terminal_chat.py`` at commit 6a1630e (vendor/muse-gadget-sdk). That
+``musegadget/terminal_chat.py`` at commit 31cc6f6c (vendor/muse-gadget-sdk). That
 module imports ``curses`` at module level and Chaquopy's Python has no curses, so
 it can't be imported on the device. The logic is kept identical; the host test
 ``test_ported_classes_match_upstream`` feeds both versions the same events so a
@@ -21,7 +21,8 @@ import threading
 from collections import OrderedDict
 
 from musegadget import config
-from musegadget.muse_turn import Reply, _acknowledged_message_ids, _strip_controls, _update_reply
+from musegadget.muse_turn import (Reply, _acknowledged_message_ids, _bare_message_id, _strip_controls,
+                                  _update_reply)
 
 MAX_RECORD = 2 * 1024 * 1024  # JSON escaping can expand a 256 KiB upstream event.
 MAX_INPUT = 64 * 1024
@@ -139,6 +140,10 @@ class LiveReplies:
             return ""
         identifier = payload.get("message_id") or event.get("message_id") or payload.get("id")
         if not isinstance(identifier, str) or not identifier or len(identifier) > 512:
+            return ""
+        # One message whichever form names it: the canonical rows' "assistant-msg-" prefix or not.
+        identifier = _bare_message_id(identifier)
+        if identifier is None:
             return ""
         previous = self.messages.pop(identifier, Reply(identifier))
         reply = _update_reply(previous, name, payload)
