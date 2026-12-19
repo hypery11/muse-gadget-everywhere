@@ -38,7 +38,7 @@ class DeviceBridge(context: Context) {
     @Volatile var connection = JSONObject().put("state", "starting")
         private set
     var screen = JSONObject().put("state", "hidden")
-    var screenActivity: java.lang.ref.WeakReference<DisplayActivity> = java.lang.ref.WeakReference(null)
+    var museScreen: java.lang.ref.WeakReference<MuseScreen> = java.lang.ref.WeakReference(null)
     @Volatile private var closed = false
 
     init { current = this }
@@ -174,7 +174,7 @@ class DeviceBridge(context: Context) {
             open(DisplayActivity::class.java, request)
             JSONObject().put("state", "requested").put("job_id", request.getString("job_id"))
         }
-        "screen.clear" -> { screenActivity.get()?.finish(); screen = JSONObject().put("state", "hidden"); screen }
+        "screen.clear" -> { museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }
         "screen.status" -> JSONObject(screen.toString())
         "media.play" -> {
             require(canPresent()) { "Open the app or grant overlay access to show the player" }
@@ -307,7 +307,7 @@ class DeviceBridge(context: Context) {
 
     fun close() {
         closed = true
-        screenActivity.get()?.finish()
+        museScreen.get()?.closeMuseScreen()
         media.close()
         sensors.close()
         if (current === this) current = null

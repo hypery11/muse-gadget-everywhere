@@ -196,6 +196,70 @@ class RuntimeDeviceTest {
         }
     }
 
+    /** The card as Muse sees it, before and after it moved into its own part. */
+    @Test fun aCardDoesWhatItDidBefore() {
+        org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
+        start()
+        val bridge = requireNotNull(DeviceBridge.current)
+        val workspace = File(context.filesDir, "workspace/validation").apply { mkdirs() }
+        val picture = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        File(workspace, "card.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        picture.recycle()
+        fun events(): List<JSONObject> = JSONArray(bridge.drainEvents()).let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
+        fun status() = good("screen.status")
+        fun findButton(view: android.view.View, label: String): android.widget.Button? {
+            if (view is android.widget.Button && view.text.toString() == label) return view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findButton(view.getChildAt(i), label)?.let { return it }
+            return null
+        }
+        try {
+            good("screen.clear")
+            events()
+            // Buttons and a workspace picture.
+            val shown = good("screen.show", JSONObject().put("title", "Card").put("text", "Body").put("image", "validation/card.png")
+                .put("buttons", JSONArray().put(JSONObject().put("id", "yes").put("label", "Yes please")).put(JSONObject().put("id", "no").put("label", "No thanks"))))
+            val job = shown.getString("job_id")
+            eventually { status().let { it.optString("state") == "rendered" && it.optString("job_id") == job } }
+            assertEquals("card", status().getString("mode"))
+            eventually { status().optString("image_state") == "rendered" }
+            val activity = requireNotNull(GadgetApplication.visibleActivity.get())
+            assertTrue(activity is DisplayActivity)
+            assertTrue(events().any { it.getString("type") == "screen.shown" && it.getJSONObject("data").getString("job_id") == job })
+            instrumentation.runOnMainSync { requireNotNull(findButton(activity.window.decorView, "Yes please")).performClick() }
+            val action = events().single { it.getString("type") == "screen.action" }.getJSONObject("data")
+            assertEquals("yes", action.getString("id"))
+            assertEquals(job, action.getString("job_id"))
+            good("screen.clear")
+            eventually { status().optString("state") == "hidden" }
+
+            // A card with a time limit closes itself.
+            good("screen.show", JSONObject().put("text", "Short").put("ttl_s", 1))
+            eventually { status().optString("state") == "rendered" }
+            eventually { status().optString("state") == "hidden" }
+
+            // A new card takes over: the old one's time limit must not close it.
+            good("screen.show", JSONObject().put("text", "First").put("ttl_s", 2))
+            eventually { status().optString("state") == "rendered" }
+            val second = good("screen.show", JSONObject().put("text", "Second")).getString("job_id")
+            eventually { status().optString("job_id") == second }
+            Thread.sleep(3500)
+            assertEquals("rendered", status().getString("state"))
+            assertEquals(second, status().getString("job_id"))
+            good("screen.clear")
+            eventually { status().optString("state") == "hidden" }
+
+            // A picture that cannot be fetched is reported, and the card stays.
+            events()
+            val broken = good("screen.show", JSONObject().put("text", "No picture").put("image", "http://muse-card-test.invalid/x.png")).getString("job_id")
+            eventually { status().optString("image_state") == "error" }
+            assertEquals("rendered", status().getString("state"))
+            assertTrue(events().any { it.getString("type") == "screen.error" && it.getJSONObject("data").getString("job_id") == broken })
+        } finally {
+            command("screen.clear")
+            File(workspace, "card.png").delete()
+        }
+    }
+
     /** Upstream's stop can take up to 8 s (a token rotation under way): a start right after it must still run. */
     @Test fun startRightAfterASlowStopRunsAgain() {
         org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
