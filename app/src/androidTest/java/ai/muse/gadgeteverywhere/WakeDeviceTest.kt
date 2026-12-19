@@ -233,7 +233,7 @@ class WakeDeviceTest {
         shell("input keyevent KEYCODE_WAKEUP")
         onMain {
             WakeWord.setEnabled(context, false)
-            WakeWord.resume(WakeWord.VOICE_NOTE); WakeWord.resume(WakeWord.DICTATION); WakeWord.resume(WakeWord.SPEECH)
+            WakeWord.resume(WakeWord.VOICE_NOTE); WakeWord.resume(WakeWord.DICTATION); WakeWord.resume(WakeWord.SPEECH); WakeWord.resume(WakeWord.MEDIA)
             CallSession.hangUp()
             GadgetService.stop(context)
         }
@@ -248,6 +248,7 @@ class WakeDeviceTest {
         CallSession.screenWaitMs = savedWait; CallSession.releaseMs = savedRelease
         CallActivity.closeMs = savedClose; CallActivity.errorCloseMs = savedErrorClose; CallActivity.openScreen = savedOpen
         NativeMedia.speechEngine = savedSpeech
+        mediaFiles.forEach { it.delete() }
         pushState?.let { service().put("_update", it) }
         captures.forEach { it.close() }; extra.forEach { it.close() }
         WakeWord.engine = savedEngine; WakeWord.audioFactory = savedFactory
@@ -1876,6 +1877,84 @@ class WakeDeviceTest {
             eventually(5000, "it listens again") { wake.runs.get() == 2 && WakeWord.isListening() }
             assertEquals("the engine told nothing", "speaking", speechStatus().getString("state"))
         }
+    }
+
+    // ---- What the app plays ----
+
+    /** A silent file in the workspace, which is where Muse's media comes from. */
+    private val mediaFiles = mutableListOf<File>()
+    private fun quietFile(name: String, seconds: Int): String {
+        File(context.filesDir, "workspace").apply { mkdirs() }.resolve(name).also { mediaFiles += it }.writeBytes(Wav.encode(ByteArray(48000 * seconds), 24000))
+        return name
+    }
+
+    private fun play(url: String, vararg queue: String) =
+        command("media.play", JSONObject().put("url", url).put("queue", JSONArray(queue.toList()))).getBoolean("ok")
+
+    private fun mediaState() = command("media.status").getJSONObject("payload").getString("state")
+
+    @Test fun mediaThatMusePlaysDoesNotWakeIt() = whileListening { _, _ ->
+        val file = quietFile("long.wav", seconds = 8)
+        assertTrue(command("media.play", JSONObject().put("url", file)).getBoolean("ok"))
+        assertFalse("paused before the first sound", WakeWord.isListening())
+        assertEquals(WakeWord.Sign.PAUSED, WakeWord.sign())
+        eventually { mediaState() == "playing" }
+        stays(1500, "as long as it plays") { !WakeWord.isListening() && wake.runs.get() == 1 }
+        val paused = SystemClock.elapsedRealtime()
+        command("media.control", JSONObject().put("action", "pause"))
+        eventually(3000, "it listens again") { WakeWord.isListening() }
+        assertTrue("not at once", SystemClock.elapsedRealtime() - paused > 700)
+    }
+
+    @Test fun everyWayOutOfPlayingResumesListening() = whileListening { _, _ ->
+        assertTrue(play(quietFile("long.wav", 8)))
+        eventually { mediaState() == "playing" }
+        assertTrue(command("media.control", JSONObject().put("action", "stop")).getBoolean("ok"))
+        eventually(4000, "stop resumes") { WakeWord.isListening() }
+        assertTrue(play(quietFile("short.wav", 1)))
+        assertFalse(WakeWord.isListening())
+        eventually(4000, "the end of the file resumes") { WakeWord.isListening() }
+        File(context.filesDir, "workspace/broken.wav").also { mediaFiles += it }.writeBytes(ByteArray(2000) { 7 })
+        assertTrue(play("broken.wav"))
+        eventually(4000, "an error resumes") { mediaState() == "error" && WakeWord.isListening() }
+    }
+
+    @Test fun theNextItemInTheQueueKeepsItPaused() = whileListening { _, _ ->
+        assertTrue(play(quietFile("one.wav", 1), quietFile("two.wav", 1)))
+        val end = SystemClock.elapsedRealtime() + 8000
+        while (mediaState() != "ended") {
+            assertTrue("not over in time", SystemClock.elapsedRealtime() < end)
+            assertFalse("it listens while the queue plays", WakeWord.isListening())
+            assertEquals("it never listened between the two", 1, wake.runs.get())
+            Thread.sleep(10)
+        }
+        assertEquals(1, wake.runs.get())
+        eventually(4000, "it listens after the last") { WakeWord.isListening() }
+    }
+
+    /** The media session, the remote control and the system's controls call the player itself. */
+    @Test fun playbackThatTheSystemResumesPausesListening() = whileListening { _, _ ->
+        assertTrue(play(quietFile("long.wav", 8)))
+        command("media.control", JSONObject().put("action", "pause"))
+        eventually(4000, "it listens again") { WakeWord.isListening() }
+        onMain { DeviceBridge.current!!.media.player.play() }
+        eventually(1000, "it stops listening") { !WakeWord.isListening() }
+        stays(1500, "as long as it plays") { !WakeWord.isListening() }
+    }
+
+    @Test fun stoppingTheServiceWhileMediaPlaysLeavesNoPause() = whileListening { _, _ ->
+        assertTrue(play(quietFile("long.wav", 8)))
+        eventually { mediaState() == "playing" }
+        assertFalse("it is paused to begin with", WakeWord.isListening())
+        // The player's own screen came up over the app; the service can only start again from a screen that is in front.
+        command("screen.clear")
+        eventually(5000, "the app is in front again") { inFront() is ControlActivity }
+        onMain { GadgetService.stop(context) }
+        eventually(10000) { GadgetService.foregroundTypeForTest() < 0 && DeviceBridge.current == null }
+        onMain { WakeWord.setEnabled(context, true) }
+        eventually(15000, "service running") { GadgetService.foregroundTypeForTest() >= 0 }
+        connection("connected")
+        eventually(10000, "nothing is left of the pause") { WakeWord.isListening() }
     }
 
     // ---- The call that Hey Muse starts ----

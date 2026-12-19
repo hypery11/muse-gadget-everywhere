@@ -46,15 +46,33 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         }
     }
 
+    private val mediaResume = Runnable { WakeWord.resume(WakeWord.MEDIA) }
+
+    /** Sound is meant to come out: it is asked to play, and is playing or about to. Paused, ended, idle and failed are not. */
+    private fun sounding() = player.playWhenReady && (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+
+    /**
+     * Hey Muse listens again a second after the sound stops, and not while it plays. It reads the player and never a callback's
+     * argument, so a callback and a command can come in either order, and the next item of a queue or a short loss of audio focus
+     * (which stop and start the sound again at once) cannot leave it listening or paused for good.
+     */
+    private fun mediaChanged() {
+        main.removeCallbacks(mediaResume)
+        if (sounding()) WakeWord.pause(WakeWord.MEDIA) else main.postDelayed(mediaResume, MEDIA_QUIET_MS)
+    }
+
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) emit("media.ended", status())
                 GadgetService.playbackActive(player.playWhenReady && state != Player.STATE_ENDED && state != Player.STATE_IDLE)
+                mediaChanged()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 GadgetService.playbackActive(isPlaying || player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+                mediaChanged()
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = mediaChanged()
             override fun onPlayerError(error: PlaybackException) {
                 mediaError = error.errorCodeName
                 emit("media.error", JSONObject().put("job_id", mediaJob).put("error", mediaError))
@@ -98,16 +116,25 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         }
         mediaJob = UUID.randomUUID().toString()
         mediaError = null
-        player.setMediaItems(items)
-        player.prepare()
-        player.play()
+        startPlaying { player.setMediaItems(items); player.prepare() }
         return status().put("dispatch", "accepted")
+    }
+
+    /**
+     * Paused before the first sound. Whatever happens next, the pause is ended by what the player then is: failing in [prepare] or
+     * play, or a play that changes nothing (an ended or failed item), would otherwise leave no callback to end it.
+     */
+    private fun startPlaying(prepare: () -> Unit) {
+        main.removeCallbacks(mediaResume)
+        WakeWord.pause(WakeWord.MEDIA)
+        try { prepare(); player.play() } catch (e: Throwable) { mediaChanged(); throw e }
+        mediaChanged()
     }
 
     fun control(params: JSONObject): JSONObject {
         when (params.getString("action")) {
             "pause" -> player.pause()
-            "resume" -> { require(player.mediaItemCount > 0) { "no media loaded" }; player.play() }
+            "resume" -> { require(player.mediaItemCount > 0) { "no media loaded" }; startPlaying {} }
             "stop" -> { player.stop(); player.clearMediaItems() }
             "next" -> { require(player.hasNextMediaItem()) { "no next item" }; player.seekToNextMediaItem() }
             "previous" -> { require(player.hasPreviousMediaItem()) { "no previous item" }; player.seekToPreviousMediaItem() }
@@ -177,12 +204,15 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         WakeWord.resume(WakeWord.SPEECH)
         mediaSession.release()
         player.release()
+        main.removeCallbacks(mediaResume)
+        WakeWord.resume(WakeWord.MEDIA)
         GadgetService.playbackActive(false)
         GadgetService.playbackActive(false, "speech")
     }
 
     companion object {
         private const val SPEECH_CHECK_MS = 500L
+        private const val MEDIA_QUIET_MS = 1000L
         /** The device's speech engine; tests swap in one that they control. */
         @Volatile internal var speechEngine: (Context, TextToSpeech.OnInitListener) -> TextToSpeech = { context, ready -> TextToSpeech(context, ready) }
     }

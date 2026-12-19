@@ -25,7 +25,7 @@ Hey Muse is the only one that keeps the microphone on while nobody uses the devi
 
 Two things these rules don't prevent:
 
-- While it listens, any sound with the words in it can start a call with nobody there: a film, another device, or a media file that a command plays. What the app itself says with `speech.say` can't.
+- While it listens, any sound with the words in it can start a call with nobody there: a film or song in another app, media cast to another device, a TV programme, or another device. What the app itself says with `speech.say`, and the music or video that it plays, can't.
 - A TV stick that stays awake while the TV is off goes on listening, and nobody sees the sign. [How to avoid that](FEATURES.md#good-to-know).
 
 ## Why each permission is present

@@ -101,7 +101,7 @@ The switch and the sensitivity apply at once, without **Save settings**. Pressin
 
 It **pauses** and goes on by itself:
 
-- during a voice note, dictation or a call you start, and while the app itself speaks (`speech.say`);
+- during a voice note, dictation or a call you start, while the app itself speaks (`speech.say`), and while it plays music or video (`media.play`);
 - without a connection to Muse, or without a microphone;
 - while a TV sleeps. Hey Muse does not wake a sleeping TV. It keeps listening during a TV's screen saver, and on a phone with the screen off.
 
@@ -117,7 +117,7 @@ It **stops, with the switch still on,** after a restart, an app update or a fail
 
 - Every start, also one by mistake, opens a call that sends sound to Muse. It also ends a call that's going on in the Muse app.
 - On a TV, the call ends when Muse or another app opens a screen over it. That includes what you ask for in the call, for example a card or a film.
-- A film, a song or another device that says the words can start a call, too.
+- A film or song in another app, media cast to another device, a TV programme or another device that says the words can start a call, too. Music and video that this app plays do not.
 - The microphone is on all the time while it listens. That uses battery. Android 12 and later also show their own microphone indicator.
 - A TV stick can stay awake while the TV itself is off. It then goes on listening, and nobody sees the sign. To avoid that, let the stick go to sleep with the TV, unplug the headset, or turn the switch off.
 - On Android 9 and earlier, no other app can record while Hey Muse listens.

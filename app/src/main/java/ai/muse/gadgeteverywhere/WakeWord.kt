@@ -84,6 +84,8 @@ object WakeWord {
     const val SPEECH_SCREEN = "speech_screen"
     /** What Muse says through this app ([NativeMedia.speak]): its text can have the words in it. */
     const val SPEECH = "speech"
+    /** What the app plays ([NativeMedia]): a file or a stream can have the words in it. */
+    const val MEDIA = "media"
     internal const val NOTICE_EXTRA = "notice"
 
     private const val TAG = "WakeWord"
