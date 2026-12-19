@@ -56,7 +56,8 @@ Open **Chat → Call Muse** and choose **Call** or **Video call**. The device ha
 | Camera | Not used | Not used: you see Muse, Muse doesn't see you |
 | You leave the call screen on a phone or tablet | The call goes on, with a notification and **Hang up** | The same; the picture is back when you return |
 | You leave it on a TV | The call ends | The call ends |
-| On a TV, Muse or another app opens a screen over it, for example a card or a film | The call ends | The call ends |
+| On a TV, Muse shows a card | The call goes on, with a small sign in the top corner | The same; the picture is back when you close the card |
+| On a TV, Muse or another app opens another screen, for example a film | The call ends | The call ends |
 
 If the app's notifications are off, leaving the screen ends the call on a phone or tablet, too.
 
@@ -116,7 +117,8 @@ It **stops, with the switch still on,** after a restart, an app update or a fail
 ### Good to know
 
 - Every start, also one by mistake, opens a call that sends sound to Muse. It also ends a call that's going on in the Muse app.
-- On a TV, the call ends when Muse or another app opens a screen over it. That includes what you ask for in the call, for example a card or a film.
+- On a TV, a card that Muse shows during the call does not end it. The call screen closes after the call, but not before you close the card.
+- On a TV, the call ends when Muse or another app opens another screen. That includes what you ask for in the call, for example a film.
 - A film or song in another app, media cast to another device, a TV programme or another device that says the words can start a call, too. Music and video that this app plays do not.
 - The microphone is on all the time while it listens. That uses battery. Android 12 and later also show their own microphone indicator.
 - A TV stick can stay awake while the TV itself is off. It then goes on listening, and nobody sees the sign. To avoid that, let the stick go to sleep with the TV, unplug the headset, or turn the switch off.

@@ -29,6 +29,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import ai.muse.gadgeteverywhere.Ui.dp
+import org.json.JSONObject
 import java.lang.ref.WeakReference
 
 /**
@@ -40,8 +41,10 @@ import java.lang.ref.WeakReference
  *
  * A video call takes the whole screen ([VideoPanel]). The picture belongs to the call; the screen lends it a surface while it
  * is the one that shows the call, and takes it back before the surface goes.
+ *
+ * On a TV, Muse's card comes up inside this screen while it shows a call ([CallCard]), so that the call goes on.
  */
-class CallActivity : Activity() {
+class CallActivity : Activity(), MuseScreen {
     private lateinit var status: TextView
     private lateinit var message: TextView
     private lateinit var transcriptView: TextView
@@ -56,6 +59,9 @@ class CallActivity : Activity() {
     private lateinit var main: ScrollView
     private lateinit var column: LinearLayout
     private val video by lazy { VideoPanel(this) }
+    /** Holds [main] or the video panel; only [card] comes over it. */
+    private lateinit var callLayer: FrameLayout
+    private lateinit var card: CallCard
     private var videoShown = false
     /** The transcript goes to its end, but is not there yet: new words came, or its height changes. */
     private var toEnd = false
@@ -162,14 +168,20 @@ class CallActivity : Activity() {
         // Centred at every layout, because the buttons can change after the first one.
         main.isFillViewport = true
         (column.parent as LinearLayout).gravity = Gravity.CENTER
-        window.decorView.viewTreeObserver.addOnPreDrawListener { fitTranscript() }
-        setContentView(main)
+        window.decorView.viewTreeObserver.addOnPreDrawListener { fitTranscript() && card.isPlaced }
+        callLayer = FrameLayout(this).apply { addView(main) }
+        val root = FrameLayout(this).apply { addView(callLayer) }
+        card = CallCard(this, root, callLayer)
+        setContentView(root)
         mic = Hardware.micAvailable(this)
         refresh()
-        val first = if (videoShown) video.hangUp else if (inCall()) hangUp else dial
+        val first = firstButton()
         if (android.os.Build.VERSION.SDK_INT >= 26) first.isFocusedByDefault = true
         first.requestFocus()
+        state?.getString(CARD)?.let { showCard(JSONObject(it)) }
     }
+
+    private fun firstButton() = if (videoShown) video.hangUp else if (inCall()) hangUp else dial
 
     override fun onStart() {
         super.onStart()
@@ -198,6 +210,7 @@ class CallActivity : Activity() {
         if (current) showing.clear()
         if (!isChangingConfigurations) {
             if (current && (Hardware.isTv(this) || !GadgetService.notificationsVisible(this) || GadgetService.micRefused)) CallSession.hangUp("left_screen")
+            closeMuseScreen()   // who comes back does not want the old card
             if (byWake) finish()   // it was for that call only: nothing of it stays behind
         }
         started = false
@@ -209,11 +222,14 @@ class CallActivity : Activity() {
 
     override fun onDestroy() {
         noticeDialog?.dismiss(); noticeDialog = null
+        card.close()   // still there when the screen is rebuilt; the new one shows it again
         super.onDestroy()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean(KEPT, kept); out.putLong(SHOWN_AT, shownAt); out.putBoolean(WANTS_VIDEO, wantsVideo)
+        // Only for a rebuild: up to Android 8 this comes before onStop closes the card of a screen that is left.
+        if (isChangingConfigurations) card.request?.let { out.putString(CARD, it.toString()) }
         super.onSaveInstanceState(out)
     }
 
@@ -225,16 +241,36 @@ class CallActivity : Activity() {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) pressed()
         return super.dispatchTouchEvent(event)
     }
+    /** A key on the card is meant for the card. */
     private fun pressed() {
-        if (CallSession.state != "ended") return
+        if (CallSession.state != "ended" || card.isUp) return
         kept = true
         handler.removeCallbacks(close)
     }
 
-    /** The time counts from the call's end, or from when the screen came up if the call had ended before; a recreated screen goes on with it. */
+    private fun showCard(request: JSONObject) { card.show(request); refresh() }
+
+    /** Muse's card goes, and nothing else. */
+    override fun closeMuseScreen() {
+        if (!card.isUp) return
+        card.close()
+        firstButton().requestFocus()
+        refresh()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (card.isUp) closeMuseScreen() else super.onBackPressed()
+    }
+
+    /**
+     * The time counts from the call's end, or from when the screen came up if the call had ended before; a recreated screen goes on
+     * with it. A card holds it up, and once that is closed the time that has passed counts.
+     */
     private fun closeAfterTheCall() {
         handler.removeCallbacks(close)
-        if (!byWake || kept || CallSession.state != "ended") return
+        if (!byWake || kept || card.isUp || CallSession.state != "ended") return
         val end = maxOf(CallSession.endedAt, shownAt) + if (CallSession.endReason == "error") errorCloseMs else closeMs
         handler.postDelayed(close, maxOf(0, end - SystemClock.elapsedRealtime()))
     }
@@ -273,11 +309,13 @@ class CallActivity : Activity() {
             transcriptScroll.post { transcriptScroll.scrollTo(0, transcriptView.height) }
         }
         transcriptView.setTextColor(getColor(if (shown.isEmpty()) R.color.ink_dim else R.color.ink))
-        // A live call keeps the screen on: a TV, or a phone whose notification can't be seen, hangs up when it goes.
-        if (active != keepingOn) {
-            keepingOn = active
+        card.showSign()
+        // A live call keeps the screen on: a TV, or a phone whose notification can't be seen, hangs up when it goes. So does a card.
+        val keepOn = active || card.isUp
+        if (keepOn != keepingOn) {
+            keepingOn = keepOn
             keepOnWrites++
-            if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         // Without a microphone the line takes Call's place. Call also waits for the last call's engine to wind down.
@@ -297,6 +335,7 @@ class CallActivity : Activity() {
         // Straight down is the button in the middle, and that can be Video call.
         transcriptScroll.nextFocusDownId = if (active) hangUp.id else dial.id
         if (active) permissionNote = false
+        // While a card is up nothing here can take the focus, so it stays on the card.
         val focused = currentFocus
         if (active) {
             if (focused == null || !focused.isEnabled) (if (videoShown) video.hangUp else hangUp).requestFocus()
@@ -329,7 +368,9 @@ class CallActivity : Activity() {
     private fun showVideo(show: Boolean, statusText: String) {
         if (show != videoShown) {
             videoShown = show
-            setContentView(if (show) video.root else main)
+            callLayer.removeAllViews()
+            callLayer.addView(if (show) video.root else main)
+            callLayer.requestApplyInsets()   // a view that comes later does not get them by itself
         }
         if (!show) return
         if (video.status.text.toString() != statusText) video.status.text = statusText
@@ -413,6 +454,7 @@ class CallActivity : Activity() {
         private const val KEPT = "kept"
         private const val SHOWN_AT = "shown_at"
         private const val WANTS_VIDEO = "wants_video"
+        private const val CARD = "card"
         private const val TRANSCRIPT_DP = 220
         private const val TRANSCRIPT_MIN_DP = 64
 
@@ -437,6 +479,17 @@ class CallActivity : Activity() {
             showing.clear()
             openScreen(app, Intent(app, CallActivity::class.java).putExtra(BY_WAKE, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        }
+
+        /**
+         * A card from Muse: true when the call screen shows it, which is on a TV, in front, with a call going on or a card up
+         * already. Everywhere else it gets a screen of its own. Main thread.
+         */
+        internal fun offerCard(request: JSONObject): Boolean {
+            val screen = (GadgetApplication.visibleActivity.get() as? CallActivity)?.takeIf { !it.isFinishing } ?: return false
+            if (!Hardware.isTv(screen) || !CallSession.isLive() && !screen.card.isUp) return false
+            screen.showCard(request)
+            return true
         }
 
         /** Asks for the microphone; device tests replace it so no system dialog appears. */

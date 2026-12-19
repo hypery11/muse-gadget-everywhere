@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1971,5 +1972,233 @@ class CallDeviceTest {
         Hardware.micOverride = true
         val row = doctorRow("Video calls")
         assertEquals("available", row.getString("detail")); assertEquals("ok", row.getString("status"))
+    }
+
+    // ---- Muse's card during a call. On a TV it is part of the call screen, because leaving that screen ends the call. ----
+
+    private fun muse(command: String, params: String = "{}"): JSONObject {
+        val answer = JSONObject(DeviceBridge.current!!.invoke(command, params))
+        assertTrue(answer.toString(), answer.getBoolean("ok"))
+        return answer.getJSONObject("payload")
+    }
+    private fun status() = muse("screen.status")
+
+    /** A call on a TV's call screen, and Muse's card over it. */
+    private fun withCard(text: String = "Sunny", body: (androidx.test.core.app.ActivityScenario<CallActivity>, () -> android.app.Activity, FakeEngine) -> Unit) {
+        org.junit.Assume.assumeTrue("a phone opens the card on a screen of its own", isTv)
+        val engine = FakeEngine(); useFake(engine)
+        leaveTouchMode()
+        withService { withActivity(CallActivity::class.java) { scenario, current ->
+            dialAndWaitForRun(current, engine)
+            muse("screen.show", JSONObject().put("title", "Weather").put("text", text).toString())
+            eventually { shown(current(), "call_card") && shown(current(), "call_card_sign") }
+            body(scenario, current, engine)
+        } }
+    }
+
+    private fun focusOnCard(activity: android.app.Activity): Boolean =
+        onMain { generateSequence(activity.currentFocus) { it.parent as? View }.any { it.tag == "call_card" } }
+
+    @Test fun aCardOnATvDoesNotEndTheCall() {
+        org.junit.Assume.assumeTrue(isTv)
+        val engine = FakeEngine(); useFake(engine)
+        leaveTouchMode()
+        withService { withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            val screen = current()
+            muse("screen.show", """{"title":"Weather","text":"Sunny","buttons":[{"id":"more","label":"More"}]}""")
+            eventually { shown(screen, "call_card") }
+            assertSame("no other screen", screen, GadgetApplication.visibleActivity.get())
+            assertTrue(shown(screen, "call_card_sign"))
+            assertEquals("On a call with Muse", textOf(screen, "call_card_sign"))
+            stays(1500, "the call goes on") { CallSession.state == "listening" && engine.audio!!.isActive() }
+            assertEquals("rendered", status().getString("state"))
+            shell("input keyevent KEYCODE_BACK")
+            eventually { !shown(screen, "call_card") && status().getString("state") == "hidden" }
+            assertEquals("listening", CallSession.state)
+            eventually { focused(screen, "call_hangup") }
+        } }
+    }
+
+    @Test fun homeUnderACardStillHangsUp() = withCard { _, current, engine ->
+        val screen = current()
+        pressHome()
+        eventually(1000) { CallSession.state == "ended" }
+        assertEquals("left_screen", CallSession.endReason)
+        eventually(1000) { !engine.audio!!.isActive() }
+        eventually { status().getString("state") == "hidden" }
+        context.startActivity(Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        eventually { GadgetApplication.visibleActivity.get() === screen }
+        stays(500, "the old card does not come back") { !shown(screen, "call_card") && status().getString("state") == "hidden" }
+        assertEquals("Call ended", textOf(screen, "call_status"))
+    }
+
+    @Test fun aFilmUnderACardStillHangsUp() = withCard { _, current, engine ->
+        val screen = current()
+        val film = File(context.filesDir, "workspace").apply { mkdirs() }.resolve("film.wav").apply { writeBytes(Wav.encode(ByteArray(48000 * 8), 24000)) }
+        try {
+            muse("media.play", """{"url":"film.wav"}""")
+            eventually(3000) { CallSession.state == "ended" }
+            assertEquals("left_screen", CallSession.endReason)
+            eventually(1000) { !engine.audio!!.isActive() }
+            eventually { !shown(screen, "call_card") }
+            stays(500, "the film's own state stays") { status().let { it.getString("state") == "rendered" && it.optString("mode") == "media" } }
+            muse("screen.clear")   // and it is the film that a clear closes
+            eventually { GadgetApplication.visibleActivity.get() === screen }
+        } finally { muse("media.control", """{"action":"stop"}"""); film.delete() }
+    }
+
+    @Test fun clearingTheScreenClosesOnlyTheCard() = withCard { _, current, engine ->
+        val screen = current()
+        muse("screen.clear")
+        eventually { !shown(screen, "call_card") }
+        repeat(2) {
+            stays(700, "the call and its screen stay") { GadgetApplication.visibleActivity.get() === screen && CallSession.state == "listening" && engine.audio!!.isActive() }
+            assertEquals("hidden", status().getString("state"))
+            eventually { focused(screen, "call_hangup") }
+            muse("screen.clear")   // with no card there is nothing left to close
+        }
+        assertEquals("listening", CallSession.state)
+    }
+
+    @Test fun aNewCardTakesTheOldOnesPlace() = withCard { _, current, _ ->
+        val screen = current()
+        muse("screen.show", """{"text":"Short","ttl_s":2}""")
+        val last = muse("screen.show", """{"text":"The last one"}""").getString("job_id")
+        stays(2500, "the old one's time limit does not count") { shown(screen, "call_card") && shown(screen, "call_card_sign") && status().optString("job_id") == last }
+        muse("screen.show", """{"text":"Short","ttl_s":1}""")
+        eventually { !shown(screen, "call_card") && status().getString("state") == "hidden" }
+        assertEquals("listening", CallSession.state)
+        assertSame(screen, GadgetApplication.visibleActivity.get())
+    }
+
+    private fun scrollOf(card: View): android.widget.ScrollView = (card as ViewGroup).let { all -> (0 until all.childCount).firstNotNullOf { all.getChildAt(it) as? android.widget.ScrollView } }
+
+    /** Also a card that fills the screen: a long title could not be scrolled out from under the sign. */
+    @Test fun theSignHidesNothingOfTheCard() = withCard("A long card that has to scroll. ".repeat(60)) { _, current, _ ->
+        val screen = current()
+        eventually { onMain { !screen.window.decorView.isLayoutRequested && scrollOf(screen.window.decorView.findViewWithTag("call_card")).canScrollVertically(-1) } }
+        val (sign, text) = onMain {
+            fun place(view: View) = IntArray(2).also { view.getLocationInWindow(it) }.let { (x, y) -> android.graphics.Rect(x, y, x + view.width, y + view.height) }
+            place(screen.window.decorView.findViewWithTag("call_card_sign")) to place(scrollOf(screen.window.decorView.findViewWithTag("call_card")))
+        }
+        assertTrue("$sign and $text", sign.height() > 0 && text.height() > 0 && !android.graphics.Rect.intersects(sign, text))
+    }
+
+    @Test fun theCardComesUpInItsPlace() {
+        org.junit.Assume.assumeTrue("a phone opens the card on a screen of its own", isTv)
+        val engine = FakeEngine(); useFake(engine)
+        withService { withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            val window = current().window.decorView
+            val drawnAt = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            onMain { window.viewTreeObserver.addOnDrawListener {
+                // The first line of the column, which a short card has in the middle of the screen.
+                window.findViewWithTag<View>("call_card")?.let { card ->
+                    var line: View = scrollOf(card)
+                    while (line is ViewGroup) line = line.getChildAt(0)
+                    drawnAt += IntArray(2).also { line.getLocationInWindow(it) }[1]
+                }
+            } }
+            muse("screen.show", """{"title":"Weather","text":"Sunny"}""")
+            eventually { drawnAt.size >= 3 }
+            assertEquals("it does not jump: $drawnAt", 1, drawnAt.distinct().size)
+        } }
+    }
+
+    /** Neither a remote, a finger nor a screen reader gets to what is under the card. */
+    @Test fun theDpadStaysOnTheCard() = withCard("A long card that has to scroll. ".repeat(60)) { _, current, engine ->
+        val screen = current()
+        try {
+            eventually { focusOnCard(screen) }
+            assertFalse("a screen reader skips Hang up", tagged(screen, "call_hangup")!!.let { v -> onMain { v.isImportantForAccessibility } })
+            assertTrue("but not the sign", tagged(screen, "call_card_sign")!!.let { v -> onMain { v.isImportantForAccessibility } })
+            var said = 0
+            for (key in listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)) repeat(4) {
+                instrumentation.sendKeyDownUpSync(key)
+                // The call goes on under it, and the call screen brings itself up to date.
+                engine.emit("""{"type":"transcript","response_id":"r","text":"word "}""")
+                said++
+                eventually { textOf(screen, "call_transcript") == "word ".repeat(said).trim() }
+                assertTrue("key $key", focusOnCard(screen))
+            }
+            // A finger where Hang up is, on the card's text.
+            val (x, y) = onMain {
+                scrollOf(screen.window.decorView.findViewWithTag("call_card")).scrollTo(0, 0)
+                val hangUp = screen.window.decorView.findViewWithTag<View>("call_hangup")
+                IntArray(2).also { hangUp.getLocationOnScreen(it) }.let { it[0] + hangUp.width / 2f to it[1] + hangUp.height / 2f }
+            }
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                instrumentation.sendPointerSync(event)
+                event.recycle()
+            }
+            stays(300, "nothing hung up") { CallSession.state == "listening" && shown(screen, "call_card") }
+            muse("screen.clear")
+            eventually { tagged(screen, "call_hangup")!!.let { v -> onMain { v.isImportantForAccessibility } } }
+        } finally { leaveTouchMode() }
+    }
+
+    @Test fun theCardOutlivesTheCall() = withCard { _, current, engine ->
+        val screen = current()
+        assertTrue(keepsScreenOn(screen))
+        engine.result = JSONObject().put("ok", true).put("reason", "remote_end")
+        engine.release.countDown()
+        eventually { CallSession.state == "ended" }
+        eventually(1000) { !shown(screen, "call_card_sign") }
+        stays(1000, "the card stays, and keeps the screen on") { shown(screen, "call_card") && status().getString("state") == "rendered" && keepsScreenOn(screen) }
+        assertTrue(focusOnCard(screen))
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)   // Close has the focus
+        eventually { !shown(screen, "call_card") && status().getString("state") == "hidden" }
+        assertEquals("Call ended", textOf(screen, "call_status"))
+        assertEquals("Muse ended the call", textOf(screen, "call_message"))
+        eventually { focused(screen, "call_dial") && !keepsScreenOn(screen) }
+        assertSame(screen, GadgetApplication.visibleActivity.get())
+    }
+
+    @Test fun aCardSurvivesARebuiltCallScreen() = withCard { scenario, current, engine ->
+        val first = current()
+        val job = status().getString("job_id")
+        scenario.recreate()
+        val screen = current()
+        assertTrue(screen !== first)
+        eventually { shown(screen, "call_card") && shown(screen, "call_card_sign") && focusOnCard(screen) }
+        assertEquals("rendered", status().getString("state")); assertEquals(job, status().getString("job_id"))
+        assertEquals("listening", CallSession.state); assertEquals(1, engine.runs.get()); assertTrue(engine.audio!!.isActive())
+        assertTrue(keepsScreenOn(screen))
+        shell("input keyevent KEYCODE_BACK")
+        eventually { !shown(screen, "call_card") && status().getString("state") == "hidden" }
+        assertEquals("listening", CallSession.state)
+        eventually { focused(screen, "call_hangup") }
+        scenario.recreate()
+        stays(500, "a closed card does not come back") { !shown(current(), "call_card") && CallSession.state == "listening" }
+    }
+
+    /** The service ends behind the card's back, and then the screen is rebuilt. */
+    @Test fun aCallScreenRebuiltAfterTheServiceHasNoCard() = withCard { scenario, current, _ ->
+        onMain { DeviceBridge.current!!.museScreen.clear(); GadgetService.stop(context) }
+        eventually(10000) { DeviceBridge.current == null && CallSession.state == "ended" }
+        assertTrue("nobody has closed it", shown(current(), "call_card"))
+        scenario.recreate()
+        eventually { textOf(current(), "call_message") == "Call ended because the service stopped" }
+        assertFalse(shown(current(), "call_card"))
+    }
+
+    @Test fun aPhoneStillOpensTheCardOnItsOwnScreen() {
+        org.junit.Assume.assumeFalse("a TV shows it on the call screen", isTv)
+        val engine = FakeEngine(); useFake(engine)
+        withService { withActivity(CallActivity::class.java) { _, current ->
+            dialAndWaitForRun(current, engine)
+            val screen = current()
+            muse("screen.show", """{"title":"Weather","text":"Sunny"}""")
+            eventually { GadgetApplication.visibleActivity.get() is DisplayActivity && status().getString("state") == "rendered" }
+            assertNull(tagged(screen, "call_card"))
+            stays(1500, "the call goes on") { CallSession.state == "listening" && engine.audio!!.isActive() }
+            muse("screen.clear")
+            eventually { GadgetApplication.visibleActivity.get() === screen }
+            assertEquals("listening", CallSession.state)
+        } }
     }
 }

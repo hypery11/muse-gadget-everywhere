@@ -1507,6 +1507,49 @@ class VideoDeviceTest {
         }
     }
 
+    /** On a TV the card is in the call screen, over the picture: that goes on under it, on the same surface and decoder. */
+    @Test fun aCardOverAVideoCallKeepsThePicture() {
+        assumeTrue("a phone opens the card on a screen of its own", isTv)
+        fun command(name: String, params: String = "{}") = assertTrue(name, JSONObject(DeviceBridge.current!!.invoke(name, params)).getBoolean("ok"))
+        val watched = Watched()
+        val muse = muse(watched)
+        instrumentation.setInTouchMode(false)
+        withService {
+            withScreen { screen ->
+                dialVideo(screen, muse)
+                assertVideoCallIsVisible(screen)
+                command("screen.show", """{"title":"Weather","text":"Sunny"}""")
+                waitFor("the card and its sign") { shown(screen, "call_card") && shown(screen, "call_card_sign") }
+                // The clip's left half is bright, the card is dark there.
+                val picture = view(screen, "call_picture")!!
+                val at = IntArray(2)
+                onMain { picture.getLocationOnScreen(at) }
+                waitFor("the card covers the picture") {
+                    screenshot()?.let { shot -> (Color.green(shot.getPixel(at[0] + picture.width / 4, at[1] + picture.height / 4)) < 100).also { shot.recycle() } } ?: false
+                }
+                morePictures(muse, 50)
+                assertSame("the same screen", screen, front())
+                assertLive()
+                assertEquals("the same decoder", 1 to 1, watched.opened.get() to watched.live)
+                shell("input keyevent KEYCODE_BACK")
+                waitFor("the card is gone") { !shown(screen, "call_card") }
+                assertVideoCallIsVisible(screen)
+                morePictures(muse)
+                assertEquals("still the same decoder", 1 to 1, watched.opened.get() to watched.live)
+                assertEquals("call_hangup", focus(screen))
+                assertLive()
+                // The call ends under a card, and its picture goes with it.
+                command("screen.show", """{"title":"Weather","text":"Sunny"}""")
+                waitFor("the card") { shown(screen, "call_card") }
+                muse.end("remote_end")
+                waitFor("only the card is left") { view(screen, "call_picture") == null && shown(screen, "call_card") && !shown(screen, "call_card_sign") }
+                waitFor("everything is released") { watched.live == 0 && noWorkerLeft() }
+                command("screen.clear")
+                waitFor("Call ended") { !shown(screen, "call_card") && text(screen, "call_status") == "Call ended" && focus(screen) == "call_dial" }
+            }
+        }
+    }
+
     @Test fun pictureKeepsItsShape() {
         val wide = TestVideo.clip()
         val tall = TestVideo.clip(480, 640, 1)

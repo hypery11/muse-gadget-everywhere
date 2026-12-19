@@ -13,7 +13,7 @@ Regression instrumentation disables the cloud run loop by default and uses local
 The app uses the microphone only:
 
 - on the push-to-talk screen, for a voice note and for dictation, after you press the button for it;
-- during a voice or video call. If a call goes on after you leave its screen, a notification shows it and has a **Hang up** button. On a TV, and where that notification can't be seen, the call ends instead;
+- during a voice or video call. If a call goes on after you leave its screen, a notification shows it and has a **Hang up** button. On a TV, and where that notification can't be seen, the call ends instead. When Muse shows a card during a call on a TV, the call screen stays under it, and a small sign on the card says that you are on a call;
 - while [Hey Muse](FEATURES.md#hey-muse) listens.
 
 Hey Muse is the only one that keeps the microphone on while nobody uses the device. So it has rules of its own:

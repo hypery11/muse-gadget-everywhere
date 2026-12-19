@@ -16,7 +16,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
-/** A screen of this app that shows what Muse asked for. screen.clear and the end of the service close it. */
+/** A screen of this app that shows what Muse asked for. screen.clear and the end of the service close that, which need not be the screen. */
 interface MuseScreen { fun closeMuseScreen() }
 
 /**

@@ -171,7 +171,7 @@ class DeviceBridge(context: Context) {
             }
             if (request.has("ttl_s")) require(request.getInt("ttl_s") in 1..86400) { "ttl_s must be 1..86400" }
             if (request.has("image")) resourceUri(app, request.getString("image"))
-            open(DisplayActivity::class.java, request)
+            if (!CallActivity.offerCard(request)) open(DisplayActivity::class.java, request)
             JSONObject().put("state", "requested").put("job_id", request.getString("job_id"))
         }
         "screen.clear" -> { museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }

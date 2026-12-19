@@ -2642,6 +2642,73 @@ class WakeDeviceTest {
         }
     }
 
+    /** The screen waits for the card, and the key that closes the card does not keep the screen. */
+    @Test fun aWakesScreenClosesAfterItsCard() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 1000
+        whileListening { _, current ->
+            wakeUp(); say(READY)
+            val screen = screen()!!
+            eventually { CallSession.state == "listening" }
+            muse("screen.show", """{"text":"hello"}""")
+            eventually(what = "the card") { view(screen, "call_card") != null }
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            key(screen)
+            stays(2000, "it waits for the card") { screen() === screen && view(screen, "call_card") != null }
+            shell("input keyevent KEYCODE_BACK")
+            eventually(1000, "then it closes") { screen.isFinishing }
+            eventually(what = "what was on the screen is back") { screen.isDestroyed && inFront() === current() }
+        }
+    }
+
+    /** Hey Muse listens under the card that a call has left, so the next call can start there. Each has its own sign. */
+    @Test fun aWakeUnderACardShowsTheCallsSign() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 500
+        whileListening { _, _ ->
+            wakeUp(); say(READY)
+            val screen = screen()!!
+            eventually { CallSession.state == "listening" }
+            muse("screen.show", """{"text":"hello"}""")
+            eventually(what = "the call's sign") { view(screen, "call_card_sign") != null && shown(screen, "call_card_sign") && badge() == null }
+            repeat(2) {
+                say(over("remote_end"))
+                eventually(what = "Hey Muse's sign") { !shown(screen, "call_card_sign") && badge() != null }
+                say(WAKE, READY)
+                eventually(what = "the call's sign is back") { CallSession.isLive() && shown(screen, "call_card_sign") && badge() == null }
+                stays(700, "the same card and screen") { screen() === screen && view(screen, "call_card") != null && CallSession.isLive() }
+            }
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            muse("screen.clear")
+            eventually(what = "it closes") { screen.isDestroyed }
+        }
+    }
+
+    /** There is one card at a time: the one that was on when the words were heard goes when the call brings another. */
+    @Test fun aCardInAWakeCallTakesThePlaceOfTheOneUnderIt() {
+        assumeTrue("a phone opens none", isTv)
+        CallActivity.closeMs = 500
+        whileListening { _, current ->
+            muse("screen.show", """{"text":"the old one"}""")
+            eventually(what = "the old card") { inFront() is DisplayActivity }
+            val old = inFront()!!
+            wakeUp(); say(READY)
+            val screen = screen()!!
+            eventually { CallSession.state == "listening" }
+            assertFalse("a call alone leaves it", old.isFinishing)
+            muse("screen.show", """{"text":"the new one"}""")
+            eventually(what = "the new card") { view(screen, "call_card") != null }
+            eventually(what = "the old one is gone") { old.isDestroyed }
+            assertEquals("the new one's state", "rendered", command("screen.status").getJSONObject("payload").getString("state"))
+            say(over("remote_end"))
+            eventually { CallSession.state == "ended" }
+            muse("screen.clear")
+            eventually(what = "the app is back, without a card") { inFront() === current() }
+        }
+    }
+
     @Test fun aTvWakeCallWithoutItsScreenIsHungUp() {
         assumeTrue("a phone needs none", isTv)
         CallSession.screenWaitMs = 1000
