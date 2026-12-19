@@ -57,9 +57,15 @@ object BluetoothName {
 
     fun fits(name: String): Boolean = name.toByteArray().size <= MAX_BYTES
 
+    /** The Muse app lists it, and the advertisement can carry it. */
+    private fun works(name: String?): Boolean = name != null && listed(name) && fits(name)
+
+    /** Whether the device has [now] from us. Some adapters shorten a name, so a beginning of it counts as well. */
+    private fun isLent(now: String, lent: String?): Boolean = lent != null && lent.startsWith(now)
+
     /**
      * Blocks up to 5 s, and longer while an earlier name is still on its way back, so worker threads only. True when the
-     * name on air is listed. Whatever it returns, [to] has to give back, and only that ends its loan.
+     * name on air is listed and fits. Whatever it returns, [to] has to give back, and only that ends its loan.
      */
     fun lend(name: String, to: Any = this): Boolean {
         borrowers += to
@@ -75,20 +81,25 @@ object BluetoothName {
         val now = radio.name ?: return false   // a name that isn't known couldn't be given back
         val lent = record.getString(LENT, null)
         // A name that is neither of the two is the user's own new one.
-        val own = record.getString(OWN, null)?.takeIf { now == it || now == lent }
-        if (own == null && listed(now)) { forget(); return true }
-        if (!write(own ?: now, name)) return listed(now)
+        val own = record.getString(OWN, null)?.takeIf { now == it || isLent(now, lent) }
+        if (own == null && works(now)) { forget(); return true }
+        if (!write(own ?: now, name)) return works(now)
         // Also when it has the name already: an earlier give-back may have gone unconfirmed, and would still land.
         if (!radio.rename(name)) {
             if (own == null || lent == null) forget() else write(own, lent)
-            return listed(radio.name)
+            return works(radio.name)
         }
-        return confirmed(radio, name) || listed(radio.name)
+        if (confirmed(radio, name)) return works(name)
+        // Some adapters change a name in other ways. What this one made of it is then the name to know again.
+        val got = radio.name
+        if (got != null && got != (own ?: now) && listed(got)) write(own ?: now, got)
+        return works(got)
     }
 
     /**
      * Ends the loan of [from]. Returns at once and works on a thread of its own; harmless when nothing was lent. The name
-     * goes back once nobody has it any more. That includes a name left over from an earlier run of the app.
+     * goes back once nobody has it any more. That includes a name left over from an earlier run of the app, or from a
+     * give-back that failed: the app's start and every screen that opens ask for it.
      */
     fun giveBack(from: Any = this) {
         val had = borrowers.remove(from)
@@ -114,7 +125,8 @@ object BluetoothName {
                 if (!radio.on) return false   // it may have been turned on just before that
             }
             val now = radio.name
-            val users = now != null && now != own && now != record.getString(LENT, null)   // chosen meanwhile, so it stays
+            // One the user has chosen meanwhile stays.
+            val users = now != null && now != own && !isLent(now, record.getString(LENT, null))
             // Set again even when it is there already: a lent name that came too late for lend() would still land.
             val back = users || radio.rename(own) && confirmed(radio, own)
             if (back) forget() else tryAgainWhenBluetoothIsOn()

@@ -6,8 +6,13 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,10 +21,12 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.Timer
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.schedule
 import kotlin.concurrent.thread
 
@@ -39,8 +46,8 @@ class BluetoothNameDeviceTest {
     private var pretending = false
     private var leaving = false
 
-    /** Takes a name [lag] ms after it was asked to, one after the other, as a real adapter does. */
-    private class FakeRadio(start: String, private val lag: Long) : BluetoothName.Radio {
+    /** Takes what it [makes] of a name [lag] ms after it was asked to, one after the other, as a real adapter does. */
+    private class FakeRadio(start: String, private val lag: Long, private val makes: (String) -> String) : BluetoothName.Radio {
         @Volatile var isOn = true
         @Volatile var refuses = false
         @Volatile var denied = false
@@ -58,14 +65,15 @@ class BluetoothNameDeviceTest {
             asked += to
             hold?.await(10, TimeUnit.SECONDS)
             if (refuses || !isOn) return false
-            if (lag == 0L) onAir += to else timer.schedule(lag) { onAir += to }
+            if (lag == 0L) onAir += makes(to) else timer.schedule(lag) { onAir += makes(to) }
             return true
         }
         /** Every name it was asked for has landed. */
         val settled get() = onAir.size == asked.size + 1
     }
 
-    private fun pretend(name: String, lag: Long = 0) = FakeRadio(name, lag).also { pretending = true; BluetoothName.radio = { it } }
+    private fun pretend(name: String, lag: Long = 0, makes: (String) -> String = { it }) =
+        FakeRadio(name, lag, makes).also { pretending = true; BluetoothName.radio = { it } }
     private fun window() = Any().also { windows += it }
 
     private fun eventually(what: String, timeout: Long = 15000, test: () -> Boolean) {
@@ -182,15 +190,15 @@ class BluetoothNameDeviceTest {
 
     /** The app's start asks for the name back every time, and is on the main thread. */
     @Test fun withNothingLentNothingIsTouched() {
-        var touched = false
+        val touched = AtomicBoolean()
         pretending = true
-        BluetoothName.radio = { touched = true; null }
+        BluetoothName.radio = { touched.set(true); null }
         instrumentation.runOnMainSync {
             BluetoothName.giveBack()
             assertTrue("no thread is needed", noGiveBackRuns())
         }
         giveBacksAreOver()
-        assertFalse(touched)
+        assertFalse(touched.get())
     }
 
     /** Cancel comes while the new name is on its way: it still lands, and the own name has to follow it. */
@@ -214,6 +222,87 @@ class BluetoothNameDeviceTest {
         assertTrue(BluetoothName.giveBackNow())
         eventually("all names have landed") { radio.settled }
         assertEquals("Living room", radio.name)
+    }
+
+    /** The Muse app would list it, but it doesn't fit in the advertisement, so nobody would see it. */
+    @Test fun aListedNameThatDoesNotFitIsNotGoodEnough() {
+        val own = "MuseGadget in the living room"
+        val radio = pretend(own)
+        assertTrue(BluetoothName.lend(LENT))
+        assertEquals(LENT, radio.name)
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals(own, radio.name)
+        radio.refuses = true
+        assertFalse("the name on air is still too long", BluetoothName.lend(LENT))
+        assertTrue(nothingIsRecorded())
+    }
+
+    /** Some adapters shorten a name. It isn't the one that was asked for, but not one the user chose either. */
+    @Test fun aNameTheAdapterShortenedStillGoesBack() {
+        val radio = pretend("Living room") { it.take(14) }
+        assertTrue(BluetoothName.lend(LENT))
+        assertEquals("MuseGadget1A2B", radio.name)
+        assertTrue(BluetoothName.lend(LENT))
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals("Living room", radio.name)
+        assertTrue(nothingIsRecorded())
+    }
+
+    @Test fun aNameShortenedUntilItIsNotListedStillGoesBack() {
+        val radio = pretend("My room") { it.take(8) }
+        assertFalse(BluetoothName.lend(LENT))
+        assertEquals("MuseGadg", radio.name)
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals("My room", radio.name)
+        assertTrue(nothingIsRecorded())
+    }
+
+    /** The app is killed before it has seen what the adapter made of the name; only the name it asked for is recorded. */
+    @Test fun aShortenedNameNobodySawStillGoesBack() {
+        record.edit().putString("own", "Living room").putString("lent", LENT).commit()
+        val radio = pretend("MuseGadget1A2B")
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals("Living room", radio.name)
+    }
+
+    @Test fun aNameTheAdapterRewroteStillGoesBack() {
+        val radio = pretend("LIVING ROOM") { it.uppercase() }
+        assertTrue(BluetoothName.lend(LENT))
+        assertEquals("MUSEGADGET1A2B3C", radio.name)
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals("LIVING ROOM", radio.name)
+        assertTrue(nothingIsRecorded())
+    }
+
+    /** Also where the adapter changed the lent name, and also when the Muse app would list the user's new one. */
+    @Test fun aNameTheUserChoseAfterAShortenedOneIsLeftAlone() {
+        val radio = pretend("Living room") { it.take(14) }
+        for (chosen in listOf("My tablet", "MuseGadget-Den")) {
+            assertTrue(BluetoothName.lend(LENT))
+            radio.rename(chosen)
+            assertTrue(BluetoothName.giveBackNow())
+            assertEquals(chosen, radio.name)
+            assertTrue(nothingIsRecorded())
+            radio.rename("Living room")
+        }
+    }
+
+    /** The service can keep the app running for days after a give-back that failed. */
+    @Test fun aScreenThatOpensTriesAgain() {
+        val radio = pretend("Living room")
+        val (first, second) = listOf(window(), window())
+        assertTrue(BluetoothName.lend(LENT, first))
+        radio.denied = true
+        BluetoothName.giveBack(first)
+        giveBacksAreOver()
+        assertEquals("Living room", record.getString("own", null))
+        radio.denied = false
+        ActivityScenario.launch(LicensesActivity::class.java).use {
+            eventually("the own name is back") { radio.name == "Living room" && nothingIsRecorded() }
+        }
+        assertTrue(BluetoothName.lend(LENT, second))
+        ActivityScenario.launch(LicensesActivity::class.java).close()
+        radio.staysLentUntil(second)
     }
 
     // -- A window's end never takes the name from a newer window -------------------
@@ -309,6 +398,15 @@ class BluetoothNameDeviceTest {
         }
     }
     private fun transport() = BleTransport().also { transports += it }
+    private fun refuseRenames(adapter: BluetoothAdapter) {
+        BluetoothName.radio = {
+            object : BluetoothName.Radio {
+                override val on get() = adapter.isEnabled
+                override val name: String? get() = adapter.name
+                override fun rename(to: String) = false
+            }
+        }
+    }
 
     @Test fun setupAdvertisesUnderTheLentName() = onTheRealAdapter { adapter, own ->
         val window = transport()
@@ -321,13 +419,7 @@ class BluetoothNameDeviceTest {
     }
 
     @Test fun aLongNameCanStillBeAdvertised() = onTheRealAdapter { adapter, _ ->
-        BluetoothName.radio = {
-            object : BluetoothName.Radio {
-                override val on get() = adapter.isEnabled
-                override val name: String? get() = adapter.name
-                override fun rename(to: String) = false
-            }
-        }
+        refuseRenames(adapter)
         val long = "The tablet in the living room, 2nd floor"
         assertEquals(40, long.length)
         adapter.setName(long)
@@ -353,22 +445,22 @@ class BluetoothNameDeviceTest {
 
     /** The new name is real, but shows up only after the cancel: some adapters have it at once, others after seconds. */
     @Test fun cancellingSetupWhileItOpensGivesTheNameBack() = onTheRealAdapter { adapter, own ->
-        var cancelled = false
-        var asked = false
+        val cancelled = AtomicBoolean()
+        val asked = AtomicBoolean()
         BluetoothName.radio = {
             object : BluetoothName.Radio {
                 override val on get() = adapter.isEnabled
-                override val name: String? get() = if (cancelled) adapter.name else own
-                override fun rename(to: String) = adapter.setName(to).also { asked = true }
+                override val name: String? get() = if (cancelled.get()) adapter.name else own
+                override fun rename(to: String) = adapter.setName(to).also { asked.set(true) }
             }
         }
         val window = transport()
         var failure: Exception? = null
         val opening = thread { try { window.open(context, LENT) } catch (e: Exception) { failure = e } }
-        eventually("the new name was asked for") { asked }
+        eventually("the new name was asked for") { asked.get() }
         instrumentation.runOnMainSync { window.shutdown() }
         assertTrue("cancelling waited for the name", opening.isAlive)
-        cancelled = true
+        cancelled.set(true)
         opening.join()
         assertTrue("$failure", failure is IllegalStateException)
         giveBacksAreOver()
@@ -386,6 +478,46 @@ class BluetoothNameDeviceTest {
         assertTrue(record.getString("own", null) == own)
         shell("svc bluetooth enable")
         eventually("the own name is back", 30000) { adapter.isEnabled && adapter.name == own && nothingIsRecorded() }
+    }
+
+    /** The pairing screen on a device that keeps its name, with a token that is made up: nothing pairs. */
+    @Test fun thePairingScreenSaysWhenTheNameCouldNotChange() = onTheRealAdapter { adapter, own ->
+        refuseRenames(adapter)
+        Startup.ensurePython(context)
+        val pairing = Python.getInstance().getModule("androidtv.pairing")
+        val files = context.filesDir.absolutePath
+        val token = File(context.filesDir, "musegadget/sdk_token")
+        val saved = if (token.isFile) token.readBytes() else null
+        try {
+            pairing.callAttr("save_sdk_token", files, "mgst_" + "A".repeat(43))
+            val wanted = pairing.callAttr("get_ble_name", files).toString()
+            val text = context.getString(R.string.pair_setup_rename, wanted, own)
+            assertTrue(wanted in text && own in text)
+            ActivityScenario.launch(PairActivity::class.java).use { screen ->
+                fun shows(label: String): TextView? {
+                    var found: TextView? = null
+                    screen.onActivity { found = find(it.window.decorView) { view -> view.text.toString() == label } }
+                    return found
+                }
+                fun press(label: Int) = screen.onActivity { activity ->
+                    requireNotNull(find(activity.window.decorView) { it.text.toString() == context.getString(label) }).performClick()
+                }
+                press(R.string.pair_open_setup)
+                eventually("the screen says how to rename the device", 30000) { shows(text) != null }
+                press(R.string.pair_cancel)
+            }
+            eventually("setup is closed") { Thread.getAllStackTraces().keys.none { it.name == "pairing" } }
+            giveBacksAreOver()
+            assertTrue(adapter.name == own)
+            assertTrue(nothingIsRecorded())
+        } finally {
+            if (saved == null) token.delete() else token.writeBytes(saved)
+        }
+    }
+    private fun find(view: View, match: (TextView) -> Boolean): TextView? {
+        if (view is TextView && match(view)) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i), match)?.let { return it }
+        return null
     }
 
     /**
