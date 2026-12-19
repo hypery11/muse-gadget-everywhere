@@ -47,8 +47,8 @@ is not a supported setup procedure and is not counted as fresh 0.3 pairing.
 - A visible app may open screens/apps. Background launches need user-granted
   overlay access. A dispatch result is not proof that another app became visible.
 - OEM background restrictions can still stop a service. The foreground
-  notification reports observed connection state; the Probe screen links to
-  battery settings where available.
+  notification reports observed connection state; Diagnostics & setup asks Android
+  to exempt the app where it can, and otherwise opens the battery list.
 - Cast-to-self falls back from Wi-Fi addressing to network interface enumeration
   on Ethernet-only devices. Receiver aliases reject ambiguous matches.
 - Save the SDK token on Pair. The private copy survives later pairing windows;

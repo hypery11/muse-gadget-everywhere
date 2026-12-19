@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0-beta.4 — 2026-12-20
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Pair without renaming the device by hand. While setup is open, its Bluetooth
+  name changes to one the Muse app lists, and afterwards it gets its own name
+  back. Devices with long names can pair now.
+- Hey Muse pauses while this app plays music or video, so what you hear can't
+  start a call.
+- On a TV, a card that Muse shows during a call comes up inside the call screen,
+  and the call goes on. A small sign says that you are on a call. Another screen
+  or app still ends the call.
+- Keep your pairing when the connection drops or the device restarts in the
+  middle of a token renewal. This comes with the Muse SDK of 18 December 2026.
+- Hang up while a call is still connecting, and it ends at once.
+- On the push-to-talk screen, press Listen while a call is still ending, and it
+  waits for the call and then begins by itself.
+- Press Battery settings, and Android asks you directly to exempt this app.
+  Diagnostics shows the new state when you come back.
+- Learn from `voice.listen` whether the microphone or the speech recognizer is
+  missing.
+- Update in place over 0.5.0-beta.3: pairing, scenes, settings, the automation key
+  and custom commands are kept.
+
+Bluetooth headsets aren't supported yet. Whether the remote's microphone can be
+used is still being evaluated.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0-beta.3 — 2026-12-19
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
