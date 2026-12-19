@@ -107,7 +107,7 @@ class PairActivity : Activity() {
             setOnClickListener { finish() }
         }
         content.addView(Ui.actions(this, startButton, cancelButton))
-        continueButton = controlsButton().apply { visibility = View.GONE }
+        continueButton = controlsButton().apply { tag = "pair_continue"; visibility = View.GONE }
         content.addView(continueButton)
 
         setContentView(scroll)
@@ -207,6 +207,15 @@ class PairActivity : Activity() {
         if (hadFocus) cancelButton.requestFocus()
     }
 
+    /**
+     * Main thread. After a pairing, the button that starts the service is what the user came for; the focus they left on
+     * Cancel goes to it, so that OK does not close the screen. Someone who has moved on keeps their place.
+     */
+    internal fun showContinueButton() {
+        continueButton.visibility = View.VISIBLE
+        if (cancelButton.hasFocus()) continueButton.requestFocus()
+    }
+
     /** Main thread. The button returns without taking the focus from where the user is; with none anywhere, it takes it. */
     internal fun showStartButton() {
         startButton.visibility = View.VISIBLE
@@ -256,7 +265,7 @@ class PairActivity : Activity() {
             val paired = py.getModule("androidtv.pairing")
                 .callAttr("run_pairing", transport, filesDir, sdkToken, 600)
                 .toJava(Boolean::class.java)
-            if (paired) runOnUiThread { if (!closed) continueButton.visibility = View.VISIBLE }
+            if (paired) runOnUiThread { if (!closed) showContinueButton() }
             setStatus(
                 if (paired) getString(R.string.pair_paired)
                 else getString(R.string.pair_window_closed),

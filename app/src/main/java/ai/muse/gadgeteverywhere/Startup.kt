@@ -52,6 +52,8 @@ object Startup {
                 return
             } catch (_: ActivityNotFoundException) {
                 // Not on this build: the list below is the next best page.
+            } catch (_: SecurityException) {
+                // Here but closed to other apps, which is the same to us.
             }
         }
         openSettings(activity, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), start)
@@ -66,6 +68,8 @@ object Startup {
             start(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.probe_settings_missing, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(activity, R.string.probe_settings_missing, Toast.LENGTH_LONG).show()   // closed to other apps
         }
     }
 

@@ -60,8 +60,8 @@ object BluetoothName {
     /** The Muse app lists it, and the advertisement can carry it. */
     private fun works(name: String?): Boolean = name != null && listed(name) && fits(name)
 
-    /** Whether the device has [now] from us. Some adapters shorten a name, so a beginning of it counts as well. */
-    private fun isLent(now: String, lent: String?): Boolean = lent != null && lent.startsWith(now)
+    /** Whether the device has [now] from us. Some adapters shorten a name, so a beginning of it counts as well, and some change the case. */
+    private fun isLent(now: String, lent: String?): Boolean = lent != null && lent.startsWith(now, ignoreCase = true)
 
     /**
      * Blocks up to 5 s, and longer while an earlier name is still on its way back, so worker threads only. True when the

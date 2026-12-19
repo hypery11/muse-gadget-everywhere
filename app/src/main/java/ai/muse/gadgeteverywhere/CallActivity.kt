@@ -81,6 +81,8 @@ class CallActivity : Activity(), MuseScreen {
     private val byWake get() = intent.getBooleanExtra(BY_WAKE, false)
     /** The user pressed something here after a call, so the screen is theirs to close. */
     private var kept = false
+    /** The Back that is being pressed went down on a card. */
+    private var backOnCard = false
     /** When this screen first came up (elapsedRealtime), also after it was recreated. */
     private var shownAt = 0L
     private val close = Runnable { if (CallSession.state == "ended") finish() }
@@ -235,6 +237,13 @@ class CallActivity : Activity(), MuseScreen {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pressed()
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            // The card may be gone by the time the key is let go; the release still belongs to the press that closed it.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backOnCard = card.isUp
+            if (event.action == KeyEvent.ACTION_UP) {
+                try { return super.dispatchKeyEvent(event) } finally { backOnCard = false }
+            }
+        }
         return super.dispatchKeyEvent(event)
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -261,7 +270,7 @@ class CallActivity : Activity(), MuseScreen {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         @Suppress("DEPRECATION")
-        if (card.isUp) closeMuseScreen() else super.onBackPressed()
+        if (card.isUp || backOnCard) closeMuseScreen() else super.onBackPressed()
     }
 
     /**

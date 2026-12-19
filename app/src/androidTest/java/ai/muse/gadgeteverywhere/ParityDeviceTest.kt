@@ -361,10 +361,46 @@ class ParityDeviceTest {
             resume()
             Thread.sleep(500)
             assertEquals(2, runs.get())
-            instrumentation.runOnMainSync { activity.finish() }
         } finally {
             ProbeActivity.diagnoser = real
             instrumentation.removeMonitor(monitor)
+            instrumentation.runOnMainSync { GadgetApplication.visibleActivity.get()?.finish() }
+        }
+    }
+
+    /** Back from the battery dialog while a check is still running: no second check at once, and one more when it is done. */
+    @Test fun comingBackDuringACheckRunsExactlyOneMore() = withBatteryExemption(false) {
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        val gate = java.util.concurrent.Semaphore(0)
+        val real = ProbeActivity.diagnoser
+        ProbeActivity.diagnoser = { app -> runs.incrementAndGet(); gate.acquire(); real(app) }
+        val filter = android.content.IntentFilter(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            addDataScheme("package")
+        }
+        val monitor = instrumentation.addMonitor(filter, null, true)
+        try {
+            instrumentation.runOnMainSync {
+                context.startActivity(Intent(context, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            eventually { GadgetApplication.visibleActivity.get() is ProbeActivity }
+            val activity = GadgetApplication.visibleActivity.get()!!
+            fun resume() = instrumentation.runOnMainSync { instrumentation.callActivityOnResume(activity) }
+            eventually { runs.get() == 1 }
+            val button = tagged(activity, "probe_battery")!!
+            instrumentation.runOnMainSync { button.performClick() }
+            eventually { monitor.hits == 1 }
+            resume()   // back from the dialog, with the first check still waiting
+            Thread.sleep(500)
+            assertEquals("never two checks at once", 1, runs.get())
+            gate.release(2)
+            eventually(30000) { runs.get() == 2 && isEnabled(activity, "health_run_again") == true }
+            Thread.sleep(500)
+            assertEquals("exactly one more", 2, runs.get())
+        } finally {
+            gate.release(10)
+            ProbeActivity.diagnoser = real
+            instrumentation.removeMonitor(monitor)
+            instrumentation.runOnMainSync { GadgetApplication.visibleActivity.get()?.finish() }
         }
     }
 
@@ -401,6 +437,17 @@ class ParityDeviceTest {
                 }
                 assertEquals(2, sent.size)
             }
+            // A vendor page that exists but is closed to other apps is the same as one that is missing.
+            withBatteryExemption(false) {
+                val sent = mutableListOf<Intent>()
+                instrumentation.runOnMainSync {
+                    Startup.openBatterySettings(activity) { sent.add(it); throw SecurityException() }
+                }
+                assertEquals(2, sent.size)
+                instrumentation.runOnMainSync {
+                    Startup.openSettings(activity, Intent(android.provider.Settings.ACTION_SETTINGS)) { throw SecurityException() }
+                }
+            }
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
@@ -433,6 +480,40 @@ class ParityDeviceTest {
             onMain { pair.hideStartButton() }
             assertTrue(focused("pair_token_input"))
             onMain { pair.showStartButton() }
+            assertTrue(focused("pair_token_input"))
+        }
+    }
+
+    /** Paired, and Cancel has the focus: OK must start the service, not close the screen, and the button must be on screen. */
+    @Test fun afterPairingTheFocusGoesToTheButtonThatStartsTheService() {
+        org.junit.Assume.assumeTrue("focus follows the D-pad only on a TV", Hardware.isTv(context))
+        androidx.test.core.app.ActivityScenario.launch<PairActivity>(Intent(context, PairActivity::class.java)).use { scenario ->
+            var screen: PairActivity? = null
+            scenario.onActivity { screen = it }
+            val pair = screen!!
+            fun onMain(body: () -> Unit) = instrumentation.runOnMainSync(body)
+            fun view(tag: String) = pair.window.decorView.findViewWithTag<View>(tag)!!
+            fun focused(tag: String): Boolean { var has = false; onMain { has = view(tag).hasFocus() }; return has }
+            fun span(tag: String): Pair<Int, Int> {
+                var r = 0 to 0
+                onMain { val v = view(tag); val at = IntArray(2); v.getLocationInWindow(at); r = at[1] to at[1] + v.height }
+                return r
+            }
+
+            // The order of a pairing: Open setup hides, the pairing ends with the button, then Open setup returns.
+            onMain { view("pair_start").requestFocus() }
+            onMain { pair.hideStartButton() }
+            assertTrue(focused("pair_cancel"))
+            onMain { pair.showContinueButton(); pair.showStartButton() }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(500)
+            assertTrue("the button that starts the service should have the focus", focused("pair_continue"))
+            val area = span("pair_scroll"); val button = span("pair_continue")
+            assertTrue("it must be on screen: area=$area button=$button", button.first >= area.first && button.second <= area.second)
+
+            // A user who moved on keeps their place.
+            onMain { view("pair_token_input").requestFocus() }
+            onMain { pair.showContinueButton() }
             assertTrue(focused("pair_token_input"))
         }
     }

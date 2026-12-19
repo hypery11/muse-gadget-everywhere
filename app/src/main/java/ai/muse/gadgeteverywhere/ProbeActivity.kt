@@ -36,6 +36,8 @@ class ProbeActivity : Activity() {
     private lateinit var healthNote: TextView
     @Volatile private var lastReport = ""
     private var checking = false
+    /** The battery answer changed while a check was running: one more follows it. */
+    private var again = false
     /** The battery page was opened from here; coming back, the rows are read again. */
     private var askedAboutBattery = false
     private lateinit var againButton: android.widget.Button
@@ -123,11 +125,12 @@ class ProbeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // The answer may have changed in the system's dialog. Not on every resume, and never a second check at once.
+        // The answer may have changed in the system's dialog. Not on every resume, and never a second check at once:
+        // one that is running already may have read the old answer, so it is followed by one more.
         if (askedAboutBattery) {
             askedAboutBattery = false
             runProbe()
-            runHealthCheck()
+            if (checking) again = true else runHealthCheck()
         }
     }
 
@@ -158,6 +161,7 @@ class ProbeActivity : Activity() {
 
     private fun showHealth(outcome: Any) {
         checking = false
+        if (again) { again = false; runHealthCheck(); return }
         healthRows.removeAllViews()
         val result = outcome as? JSONObject
         if (result == null) {

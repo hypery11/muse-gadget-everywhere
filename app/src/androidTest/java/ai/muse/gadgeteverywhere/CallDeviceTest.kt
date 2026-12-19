@@ -2063,6 +2063,21 @@ class CallDeviceTest {
         } }
     }
 
+    /** Back is pressed on a card that is gone before it is let go: the release belongs to the card, and the call goes on. */
+    @Test fun aCardThatGoesBeforeBackIsReleasedTakesTheReleaseWithIt() = withCard { _, current, engine ->
+        val screen = current()
+        fun key(action: Int) = instrumentation.sendKeySync(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_BACK))
+        key(android.view.KeyEvent.ACTION_DOWN)
+        muse("screen.clear")
+        eventually { !shown(screen, "call_card") }
+        key(android.view.KeyEvent.ACTION_UP)
+        stays(700, "the call and its screen stay") { GadgetApplication.visibleActivity.get() === screen && CallSession.state == "listening" && engine.audio!!.isActive() }
+        // The next Back has no card and no press of its own to answer for: it leaves the screen as it always did.
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        eventually(3000) { CallSession.state == "ended" }
+        assertEquals("left_screen", CallSession.endReason)
+    }
+
     @Test fun homeUnderACardStillHangsUp() = withCard { _, current, engine ->
         val screen = current()
         pressHome()

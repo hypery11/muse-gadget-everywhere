@@ -265,6 +265,14 @@ class BluetoothNameDeviceTest {
         assertEquals("Living room", radio.name)
     }
 
+    /** The same, and the adapter made capitals of what was asked for. */
+    @Test fun aNameInCapitalsNobodySawStillGoesBack() {
+        record.edit().putString("own", "Living room").putString("lent", LENT).commit()
+        val radio = pretend(LENT.uppercase())
+        assertTrue(BluetoothName.giveBackNow())
+        assertEquals("Living room", radio.name)
+    }
+
     @Test fun aNameTheAdapterRewroteStillGoesBack() {
         val radio = pretend("LIVING ROOM") { it.uppercase() }
         assertTrue(BluetoothName.lend(LENT))
