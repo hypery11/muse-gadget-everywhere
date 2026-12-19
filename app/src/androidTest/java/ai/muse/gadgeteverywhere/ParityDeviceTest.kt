@@ -288,14 +288,16 @@ class ParityDeviceTest {
     private fun shellOutput(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
         instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
 
-    /** Runs [body] with this app on (or off) the battery exemption list, and takes it off the list again afterwards. */
+    /** Runs [body] with this app on (or off) the battery exemption list, and puts the list back as it was found. */
     private fun <T> withBatteryExemption(exempt: Boolean, body: () -> T): T {
         val power = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-        shellOutput("dumpsys deviceidle whitelist ${if (exempt) "+" else "-"}${context.packageName}")
+        fun set(on: Boolean) { shellOutput("dumpsys deviceidle whitelist ${if (on) "+" else "-"}${context.packageName}") }
+        val before = power.isIgnoringBatteryOptimizations(context.packageName)
+        set(exempt)
         try {
             assertEquals(exempt, power.isIgnoringBatteryOptimizations(context.packageName))
             return body()
-        } finally { shellOutput("dumpsys deviceidle whitelist -${context.packageName}") }
+        } finally { set(before) }
     }
 
     @Test fun batterySettingsAskAboutThisApp() = withBatteryExemption(false) {
@@ -316,6 +318,53 @@ class ParityDeviceTest {
         } finally {
             instrumentation.removeMonitor(monitor)
             instrumentation.runOnMainSync { GadgetApplication.visibleActivity.get()?.finish() }
+        }
+    }
+
+    @Test fun diagnosticsFollowTheBatteryStateWhenYouComeBackFromItsButton() = withBatteryExemption(false) {
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        val real = ProbeActivity.diagnoser
+        ProbeActivity.diagnoser = { app -> runs.incrementAndGet(); real(app) }
+        val filter = android.content.IntentFilter(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            addDataScheme("package")
+        }
+        val monitor = instrumentation.addMonitor(filter, null, true)
+        try {
+            instrumentation.runOnMainSync {
+                context.startActivity(Intent(context, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            eventually { GadgetApplication.visibleActivity.get() is ProbeActivity }
+            val activity = GadgetApplication.visibleActivity.get()!!
+            fun rows(): List<String> { var all = emptyList<String>(); instrumentation.runOnMainSync { all = texts(activity.window.decorView) }; return all }
+            fun resume() = instrumentation.runOnMainSync { instrumentation.callActivityOnResume(activity) }
+            val limited = context.getString(R.string.doctor_battery_limited)
+            val free = context.getString(R.string.doctor_battery_free)
+            eventually(30000) { isEnabled(activity, "health_run_again") == true && rows().any { it.startsWith(limited) } }
+            assertEquals(1, runs.get())
+
+            // Coming back to the screen by itself is not a reason to look again.
+            resume()
+            Thread.sleep(500)
+            assertEquals(1, runs.get())
+
+            val button = tagged(activity, "probe_battery")!!
+            instrumentation.runOnMainSync { button.performClick() }
+            eventually { monitor.hits == 1 }
+            shellOutput("dumpsys deviceidle whitelist +${context.packageName}")   // the user pressed Allow
+            resume()
+            eventually(30000) { rows().any { it.startsWith(free) } && isEnabled(activity, "health_run_again") == true }
+            assertFalse(rows().any { it.startsWith(limited) })
+            assertEquals(2, runs.get())
+            assertTrue("the battery row of the prerequisites card must follow too: ${rows()}", rows().zipWithNext().any { it == "battery unrestricted" to "true" })
+
+            // Only once per press.
+            resume()
+            Thread.sleep(500)
+            assertEquals(2, runs.get())
+            instrumentation.runOnMainSync { activity.finish() }
+        } finally {
+            ProbeActivity.diagnoser = real
+            instrumentation.removeMonitor(monitor)
         }
     }
 
@@ -385,6 +434,43 @@ class ParityDeviceTest {
             assertTrue(focused("pair_token_input"))
             onMain { pair.showStartButton() }
             assertTrue(focused("pair_token_input"))
+        }
+    }
+
+    /** After Open setup the status text grows by several lines; it and the focused Cancel must stay on a TV screen. */
+    @Test fun setupTextAndCancelStayOnTheTvScreen() {
+        org.junit.Assume.assumeTrue("focus follows the D-pad only on a TV", Hardware.isTv(context))
+        val longName = "MuseGadget-" + "Living room TV on the second floor ".repeat(3).trim()
+        for (text in listOf(
+            context.getString(R.string.pair_setup_open, "MuseGadget-1a2b3c"),
+            context.getString(R.string.pair_setup_rename, "MuseGadget-1a2b3c", longName),
+        )) {
+            androidx.test.core.app.ActivityScenario.launch<PairActivity>(Intent(context, PairActivity::class.java)).use { scenario ->
+                var screen: PairActivity? = null
+                scenario.onActivity { screen = it }
+                val pair = screen!!
+                fun onMain(body: () -> Unit) = instrumentation.runOnMainSync(body)
+                onMain { pair.window.decorView.findViewWithTag<View>("pair_start").requestFocus() }
+                onMain { pair.hideStartButton(); pair.setStatus(text) }
+                instrumentation.waitForIdleSync()
+                Thread.sleep(500)
+                // [top, bottom] on the screen of the scroll area, the status text and Cancel.
+                fun span(tag: String): Pair<Int, Int> {
+                    var r = 0 to 0
+                    onMain {
+                        val v = pair.window.decorView.findViewWithTag<View>(tag)
+                        val at = IntArray(2); v.getLocationInWindow(at); r = at[1] to at[1] + v.height
+                    }
+                    return r
+                }
+                val area = span("pair_scroll"); val status = span("pair_status"); val cancel = span("pair_cancel")
+                val where = "area=$area status=$status cancel=$cancel for \"${text.take(20)}\""
+                assertTrue("the text must start on screen: $where", status.first >= area.first && status.first < area.second)
+                if (cancel.second - status.first <= area.second - area.first) {
+                    assertTrue("the whole text must be on screen: $where", status.second <= area.second)
+                    assertTrue("Cancel must be on screen: $where", cancel.second <= area.second)
+                }
+            }
         }
     }
 

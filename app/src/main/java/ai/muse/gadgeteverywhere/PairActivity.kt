@@ -29,6 +29,7 @@ class PairActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val (scroll, content) = Ui.screenFrame(this)
+        scroll.tag = "pair_scroll"
 
         content.addView(
             Ui.twoToneTitle(
@@ -91,6 +92,7 @@ class PairActivity : Activity() {
             ).apply { topMargin = Ui.run { this@PairActivity.dp(12) } }
         }
         status = Ui.bodyText(this).apply {
+            tag = "pair_status"
             text = getString(R.string.pair_ready)
         }
         statusCard.addView(status)
@@ -163,7 +165,7 @@ class PairActivity : Activity() {
         else status.text = getString(R.string.pair_retry_permissions)
     }
 
-    private fun setStatus(text: String) {
+    internal fun setStatus(text: String) {
         runOnUiThread { if (!closed) status.text = text }
     }
 

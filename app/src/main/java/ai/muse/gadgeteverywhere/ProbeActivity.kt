@@ -36,6 +36,8 @@ class ProbeActivity : Activity() {
     private lateinit var healthNote: TextView
     @Volatile private var lastReport = ""
     private var checking = false
+    /** The battery page was opened from here; coming back, the rows are read again. */
+    private var askedAboutBattery = false
     private lateinit var againButton: android.widget.Button
     private lateinit var saveButton: android.widget.Button
     private var shareButton: android.widget.Button? = null
@@ -117,6 +119,16 @@ class ProbeActivity : Activity() {
         healthCard.addView(healthRows)
         healthCard.addView(healthNote)
         healthCard.addView(Ui.actions(this, *buttons.toTypedArray()))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The answer may have changed in the system's dialog. Not on every resume, and never a second check at once.
+        if (askedAboutBattery) {
+            askedAboutBattery = false
+            runProbe()
+            runHealthCheck()
+        }
     }
 
     /** Run again waits for a running check; Save and Share wait for a report. Disabled buttons are skipped by the D-pad. */
@@ -273,6 +285,7 @@ class ProbeActivity : Activity() {
             setOnClickListener {
                 // OEM task killers murder background services; the exemption
                 // is the user's call, we just put the question to them.
+                askedAboutBattery = true
                 Startup.openBatterySettings(this@ProbeActivity)
             }
         }
