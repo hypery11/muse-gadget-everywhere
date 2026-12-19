@@ -1897,7 +1897,7 @@ class WakeDeviceTest {
         val file = quietFile("long.wav", seconds = 8)
         assertTrue(command("media.play", JSONObject().put("url", file)).getBoolean("ok"))
         assertFalse("paused before the first sound", WakeWord.isListening())
-        assertEquals(WakeWord.Sign.PAUSED, WakeWord.sign())
+        eventually(1000, "the sign changes once the microphone is closed") { WakeWord.sign() == WakeWord.Sign.PAUSED }
         eventually { mediaState() == "playing" }
         stays(1500, "as long as it plays") { !WakeWord.isListening() && wake.runs.get() == 1 }
         val paused = SystemClock.elapsedRealtime()
