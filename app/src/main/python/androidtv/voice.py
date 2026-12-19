@@ -320,13 +320,15 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
             # Pairing, proxy and state dir are the running service's: a call needs it connected and registered.
             service.with_session(_nothing, CONNECTED_CHECK_S)
         except Exception:
-            return _failed(NOT_CONNECTED)
+            return _hung_up() or _failed(NOT_CONNECTED)
         audio = make_audio()
         reason = asyncio.run(_call(audio, realtime, listener, options, video=video() if video else None))
         log.info("voice call ended: %s", reason)
         return json.dumps({"ok": True, "reason": reason})
     except _EndNotConfirmed as exc:
-        return _failed(error_text(exc))   # also after a hang-up: Muse may still hold the call open (D57)
+        # D57: the call failed by itself and Muse may still hold it open, so a hang-up since then doesn't hide it. A call
+        # that the hang-up itself cancelled doesn't come here: it says hung_up, confirmed or not.
+        return _failed(error_text(exc))
     except (asyncio.CancelledError, Exception) as exc:
         # After a hang-up any other failure only says what it met first: Kotlin closes the audio at once, and
         # Python 3.11's wait_for can swallow the cancel as the step it waits for fails by itself.
@@ -380,6 +382,12 @@ def _hang_up_requested() -> bool:
         return _hangup
 
 
+def _stop_if_hung_up() -> None:
+    """For after a wait_for: Python 3.11's can swallow a hang-up's cancel. A wake call has its own (wake._call_made)."""
+    if _hang_up_requested():
+        raise asyncio.CancelledError
+
+
 async def _call(audio, realtime: bool, listener, options: dict, *, video=None) -> str:
     global _loop, _task
     with _lock:
@@ -418,6 +426,7 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
             pairing["access_token"], api_root(pairing.get("api_url_v2", "")))), FETCH_TIMEOUT_S)
     except asyncio.TimeoutError:
         raise _NoVm from None
+    _stop_if_hung_up()
     if status != 200:
         raise _NoVm
     vm = select_vm(vms, pairing.get("preferred_vm_id"))
@@ -449,6 +458,7 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
                              idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"])
         if on_call is not None:
             on_call(call)
+        _stop_if_hung_up()   # before Muse hears of the call
         # The live audio is passed whole so upstream sees its backlog; a WAV file has none and goes as upstream's CLI sends it.
         own_source = source is None
         if own_source:
@@ -548,8 +558,6 @@ async def _run_video(call, source, audio, realtime: bool):
     ends that with the shielded clean-up), a hang-up cancels the task, once; after that the audio ends the call
     (``AndroidAudio.frames`` raises) and this waits for the clean-up, which upstream bounds by its cleanup_timeout.
     """
-    if _hang_up_requested():   # a hang-up that wait_for swallowed before the call: send no JOIN at all
-        raise asyncio.CancelledError
     task = asyncio.ensure_future(call.run(source, audio, realtime_input=realtime))
     cancelled = False
     while not task.done():

@@ -25,6 +25,8 @@ class VoiceActivity : Activity(), RecognitionListener {
     private var listening = false
     /** Listen was pressed while a call was still ending, and goes on by itself once that is over. */
     private var waiting = false
+    /** After that, or at once without a call: Hey Muse is letting go of the microphone. */
+    private var starting = false
     private val callChanged: () -> Unit = { if (!callEnding()) { awaitCallEnd(false); startListening() } }
 
     override fun onCreate(state: Bundle?) {
@@ -50,12 +52,12 @@ class VoiceActivity : Activity(), RecognitionListener {
         }
         content.addView(transcript)
         content.addView(Ui.primaryButton(this, getString(R.string.voice_listen)).apply { setOnClickListener { startListening() } })
-        content.addView(Ui.secondaryButton(this, getString(R.string.voice_stop)).apply { setOnClickListener { if (waiting) giveUpWaiting() else recognizer?.stopListening() } })
+        content.addView(Ui.secondaryButton(this, getString(R.string.voice_stop)).apply { setOnClickListener { if (waiting || starting) giveUpStart() else recognizer?.stopListening() } })
         content.addView(Ui.primaryButton(this, getString(R.string.voice_send)).apply {
             setOnClickListener {
                 val text = transcript.text.toString().trim()
                 if (text.isNotEmpty()) {
-                    giveUpWaiting()
+                    giveUpStart()
                     isEnabled = false
                     status.setText(R.string.chat_answering)
                     ChatClient.send(this@VoiceActivity, text, null, null) { result ->
@@ -69,7 +71,7 @@ class VoiceActivity : Activity(), RecognitionListener {
         })
         content.addView(Ui.secondaryButton(this, getString(R.string.voice_local_action)).apply {
             setOnClickListener {
-                giveUpWaiting()
+                giveUpStart()
                 val text = transcript.text.toString().trim().lowercase()
                 val action = mapOf("pause" to "pause", "暫停" to "pause", "resume" to "resume", "繼續" to "resume", "stop" to "stop", "停止" to "stop")[text]
                 if (action != null) LocalClient.execute(this@VoiceActivity, "media.control", JSONObject().put("action", action)) { status.text = it.toString(2) }
@@ -87,7 +89,9 @@ class VoiceActivity : Activity(), RecognitionListener {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText(R.string.voice_unavailable); return }
+        starting = true
         WakeWord.pause(WakeWord.SPEECH_SCREEN) { free ->
+            starting = false
             if (listening) return@pause
             // One may have begun while the microphone was being freed.
             if (busyWithCall()) Unit else if (free) recognize() else status.setText(R.string.chat_voice_mic_failed)
@@ -109,11 +113,13 @@ class VoiceActivity : Activity(), RecognitionListener {
         waiting = wait
         if (wait) CallSession.observe(callChanged) else CallSession.unobserve(callChanged)
     }
-    /** Nothing may start by itself after the user did something else, and the line must not promise it. */
-    private fun giveUpWaiting() {
-        if (!waiting) return
+    /** Listen was pressed and the microphone is not open yet: once the user did something else it must not open by itself, nor the line promise it. */
+    private fun giveUpStart() {
+        if (!waiting && !starting) return
         awaitCallEnd(false)
-        status.text = ready
+        starting = false
+        WakeWord.resume(WakeWord.SPEECH_SCREEN)   // and what waits for the microphone is dropped
+        if (status.text.toString() == getString(R.string.voice_call_ending)) status.text = ready
     }
     private fun recognize() {
         try {
@@ -134,7 +140,7 @@ class VoiceActivity : Activity(), RecognitionListener {
         if (code == 1 && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
         else status.setText(R.string.voice_permission)
     }
-    /** The recognizer is done with the microphone. Leaving the screen also gives up a start that still waits for it. */
+    /** The recognizer is done with the microphone. */
     private fun ended() { listening = false; WakeWord.resume(WakeWord.SPEECH_SCREEN) }
     override fun onResults(results: Bundle) {
         ended()
@@ -149,7 +155,8 @@ class VoiceActivity : Activity(), RecognitionListener {
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(type: Int, params: Bundle?) {}
-    override fun onPause() { giveUpWaiting(); super.onPause() }
-    override fun onStop() { recognizer?.cancel(); ended(); super.onStop() }
+    override fun onPause() { giveUpStart(); super.onPause() }
+    /** Gives up again, because a press can still arrive between the two. */
+    override fun onStop() { giveUpStart(); recognizer?.cancel(); ended(); super.onStop() }
     override fun onDestroy() { recognizer?.destroy(); super.onDestroy() }
 }

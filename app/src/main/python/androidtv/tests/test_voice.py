@@ -313,20 +313,57 @@ def test_a_lookup_that_takes_too_long_is_given_up(world, slow_lookup, monkeypatc
     assert slow_lookup.uncaught == []
 
 
-def test_a_lookup_that_fails_after_a_hang_up_says_hung_up(world, monkeypatch):
-    # Python 3.11's wait_for can swallow the cancel of a hang-up that arrives as the lookup ends.
-    def fails(token, root):
+def lost_hang_up(outcome):
+    """A lookup that ends with ``outcome`` as the user hangs up: Python 3.11's wait_for can swallow that cancel."""
+    def lookup(token, root):
         with voice._lock:
             voice._hangup = True
-        return [], 500
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+    return lookup
 
-    monkeypatch.setattr(voice, "fetch_vms_with_status", fails)
+
+@pytest.mark.parametrize("outcome", [([], 500), TimeoutError()], ids=["status", "timeout"])
+def test_a_lookup_that_fails_after_a_hang_up_says_hung_up(world, monkeypatch, outcome):
+    monkeypatch.setattr(voice, "fetch_vms_with_status", lost_hang_up(outcome))
     out = json.loads(voice.start(Bridge(), Listener(), "{}"))
     assert out == {"ok": True, "reason": "hung_up"}
     assert world.sessions == []
 
 
-def test_an_end_that_was_not_confirmed_is_a_failure_also_after_a_hang_up(world):
+def test_a_lookup_that_succeeds_after_a_hang_up_connects_to_nothing(world, monkeypatch):
+    monkeypatch.setattr(voice, "fetch_vms_with_status", lost_hang_up((VMS, 200)))
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": True, "reason": "hung_up"}
+    assert world.sessions == []
+
+
+def test_a_hang_up_swallowed_in_the_transport_wait_starts_no_call(world, monkeypatch):
+    async def wait_transport_ready(self, timeout):
+        async def inner():
+            await asyncio.sleep(0)
+            assert voice.hang_up()   # lands as the inner await finishes: wait_for returns, the cancel is gone
+
+        await asyncio.wait_for(inner(), 5)
+
+    monkeypatch.setattr(FakeSession, "wait_transport_ready", wait_transport_ready)
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert not any(hasattr(call, "source") for call in world.calls)   # never run, so Muse hears of no call
+    assert out == {"ok": True, "reason": "hung_up"}
+
+
+def test_a_hang_up_during_a_connection_check_that_fails_says_hung_up(world, monkeypatch):
+    def not_connected(fn, timeout):
+        assert voice.hang_up()
+        raise ConnectionError("Not connected to Muse")
+
+    monkeypatch.setattr(service, "with_session", not_connected)
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": True, "reason": "hung_up"}
+
+
+def test_a_failed_call_whose_end_was_not_confirmed_stays_failed_after_a_hang_up(world):
     async def behaviour(call):
         call.ready.set()
         with voice._lock:
