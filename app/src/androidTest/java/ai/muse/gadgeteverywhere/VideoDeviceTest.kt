@@ -904,6 +904,34 @@ class VideoDeviceTest {
         assertEquals(2, silent.opened.get())
     }
 
+    /** Nothing was shown before either failure, so only the new surface tells that the second one is another problem. */
+    @Test fun aFailureOnAnEarlierSurfaceDoesNotCountOnTheNext() {
+        val clip = TestVideo.clip()
+        var now = 1_000L
+        val watched = Watched().apply { silent = true }
+        val video = video(watched) { now }
+        video.attach(screen().surface)
+        video.writeUnit(clip.units[0])
+        waitFor("a decoder on the first surface") { watched.taken.size == 1 }
+        watched.fail(retry = true)
+        waitFor("it is gone") { watched.live == 0 }
+
+        val second = screen()
+        onMain { video.attach(second.surface) }
+        now += 60_000
+        video.writeUnit(clip.units[0])
+        waitFor("a decoder on the second surface") { watched.taken.size == 2 }
+        watched.fail(retry = true)
+        waitFor("it is gone, too") { watched.live == 0 }
+        watched.settle()
+        assertFalse(video.stopped)
+        watched.silent = false
+        playUntilRendered(video, clip, 5)
+        assertEquals("a new one on the same surface", 3, watched.opened.get())
+        waitFor("a picture") { second.pictures.get() > 0 }
+        assertFalse(video.stopped)
+    }
+
     /** With the real decoder: nothing but asking for the next one would ever happen. */
     @Test fun aKeyframeThatNeverFitsStopsVideo() {
         val clip = TestVideo.clip()

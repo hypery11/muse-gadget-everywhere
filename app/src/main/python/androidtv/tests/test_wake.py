@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import sys
@@ -21,7 +22,7 @@ from musegadget.voice_audio import WavAudio  # noqa: E402
 from musegadget.wakeword_input import WakeWordBacklogError, WakeWordInput  # noqa: E402
 
 from androidtv import service, voice, wake  # noqa: E402
-from test_voice import FakeCall, Listener as PlainListener, waits, world  # noqa: E402,F401  (the fixtures)
+from test_voice import FakeCall, Listener as PlainListener, slow_lookup, waits, world  # noqa: E402,F401  (the fixtures)
 
 NOISE = bytes(1920)
 WAKE = bytes([7]) * 1920
@@ -379,6 +380,75 @@ def test_a_hang_up_between_the_wake_and_the_call_task_ends_the_call(rig):
     assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
     assert rig.bridge.begin_calls == rig.bridge.end_calls == 0   # the call task never ran
     rig.stop_and_join()
+
+
+def test_a_hang_up_during_the_vm_lookup_ends_the_call_at_once(rig, slow_lookup, caplog):
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert slow_lookup.asked.wait(3)
+    began = time.monotonic()
+    assert voice.hang_up() is True
+    rig.wait_for(rig.saw("listening", 2))
+    assert time.monotonic() - began < 1
+    assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
+    assert not any(e["type"] == "call_failed" for e in rig.listener.events)
+    assert rig.world.sessions == [] and rig.bridge.end_calls == 1
+    slow_lookup.finish()   # while it listens again: nobody hears the answer, and nothing complains
+    assert wake.listening() is True
+    assert rig.stop_and_join() == STOPPED
+    gc.collect()
+    assert slow_lookup.uncaught == []
+    assert [r for r in caplog.records if r.name == "asyncio"] == []
+    assert "abc123" not in caplog.text
+
+
+def test_a_stop_during_the_vm_lookup_returns_at_once(rig, slow_lookup):
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert slow_lookup.asked.wait(3)
+    began = time.monotonic()
+    assert wake.stop() is True
+    assert rig.join() == STOPPED
+    assert time.monotonic() - began < 1
+    slow_lookup.finish()
+    assert slow_lookup.uncaught == []
+
+
+def test_a_lookup_that_fails_after_a_hang_up_says_hung_up(rig, monkeypatch):
+    # Python 3.11's wait_for can swallow the cancel of a hang-up that arrives as the lookup ends.
+    def fails(token, root):
+        with wake._lock:
+            wake._hung = True
+        return [], 500
+
+    monkeypatch.setattr(voice, "fetch_vms_with_status", fails)
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    rig.wait_for(rig.saw("listening", 2))
+    assert {"type": "call_ended", "reason": "hung_up"} in rig.listener.events
+    assert not any(e["type"] == "call_failed" for e in rig.listener.events)
+    assert rig.world.sessions == []
+    assert wake.listening() is True
+    assert rig.stop_and_join() == STOPPED
+
+
+def test_an_end_that_was_not_confirmed_is_a_failure_also_after_a_hang_up(rig):
+    async def behaviour(call):
+        call.ready.set()
+        call.world.entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            call.cleanup_error = OSError("end-call failed")
+            raise
+
+    rig.world.behaviour = behaviour
+    rig.start().wait_for(rig.saw("listening"))
+    rig.trigger()
+    assert rig.world.entered.wait(3)
+    assert voice.hang_up() is True
+    assert rig.join() == {"ok": False, "error": "OSError"}
+    assert rig.listener.events[-1] == {"type": "call_failed", "error": "The call failed (OSError)"}
 
 
 def test_stop_while_listening_returns_stopped_and_closes_the_detector(rig):

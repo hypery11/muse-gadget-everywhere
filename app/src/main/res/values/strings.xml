@@ -123,6 +123,7 @@
     <string name="voice_unavailable">Speech recognition is unavailable. Install or configure a speech engine.</string>
     <string name="voice_recording">Listening…</string>
     <string name="voice_in_call">You\'re on a call with Muse. Hang up first.</string>
+    <string name="voice_call_ending">The call is ending…</string>
     <string name="voice_permission">Microphone access was not granted.</string>
     <string name="voice_review">Review the transcript, then choose an action.</string>
     <string name="voice_error">Speech recognition ended with error %1$d. You can try again.</string>

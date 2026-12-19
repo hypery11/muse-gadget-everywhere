@@ -464,6 +464,7 @@ class CallVideo internal constructor(
         if (to !== showing) {
             if (decoder != null) { releaseDecoder(); queue.needsKeyframe = true }
             showing = to
+            lastRetry = null // What failed on the surface before this one says nothing about a decoder on this one.
         }
         // When the target changes meanwhile, the rest is for the next step: no decoder may start on a surface that is going away.
         while (target === to) {

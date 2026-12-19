@@ -156,6 +156,8 @@ class WakeDeviceTest {
         const val NEEDS_PERMISSION = "Hey Muse needs microphone permission."
         const val NEEDS_SERVICE = "Hey Muse listens only while the service runs. Start the service on Home."
         const val CALL_FIRST = "You're on a call with Muse. Hang up first."
+        const val CALL_ENDING = "The call is ending…"
+        const val RECORDING = "Listening…"
         const val DISCLOSURE = "Hey Muse is experimental. In the SDK's own tests it heard 71 to 80 of 100 synthetic voices, and woke by " +
             "mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven't been measured. Each wake starts a call " +
             "that sends audio to Muse, beginning with the last second before it. A call that hears no speech in its first 5 seconds ends. " +
@@ -1593,6 +1595,105 @@ class WakeDeviceTest {
             CallSession.hangUp()
             eventually(what = "nobody keeps it paused") { WakeWord.isListening() }
         }
+    }
+
+    /** The speech screen's line before anything is pressed. */
+    private val ready by lazy {
+        context.getString(if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) R.string.voice_local_ready else R.string.voice_engine_online)
+    }
+
+    private fun findLine(view: View, text: String): TextView? {
+        if (view is TextView && view.text.toString() == text) return view
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findLine(view.getChildAt(i), text)?.let { return it }
+        return null
+    }
+
+    /** The speech screen in front, and a call that was hung up and that Python is still ending at Muse. [body] also gets all that the screen's line says. */
+    private fun whileACallEnds(body: (ActivityScenario<VoiceActivity>, VoiceActivity, List<String>) -> Unit) {
+        wake.ending = CountDownLatch(1)
+        CallActivity.closeMs = 300   // on a TV the call's own screen is in front until then
+        startService()
+        withActivity(VoiceActivity::class.java) { scenario, current ->
+            val screen = current()
+            val said = CopyOnWriteArrayList<String>()
+            onMain {
+                findLine(screen.window.decorView, ready)!!.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable) { said += s.toString() }
+                })
+                WakeWord.setEnabled(context, true)
+            }
+            eventually { WakeWord.isListening() }
+            wakeUp()
+            CallSession.hangUp()
+            eventually(10000, "the speech screen is in front") { inFront() === screen && wake.hangUps.get() >= 1 }
+            assertTrue("the call is not over", CallSession.isActive())
+            body(scenario, screen, said)
+        }
+    }
+
+    /** Muse takes a moment to end a call, and until then the microphone is the call's. */
+    @Test fun listenWaitsForACallThatIsEnding() {
+        assumeTrue("needs a speech recognizer", SpeechRecognizer.isRecognitionAvailable(context))
+        whileACallEnds { _, screen, said ->
+            listen(screen); listen(screen)
+            stays(500, "it says so, and waits") { said.distinct() == listOf(CALL_ENDING) && wake.stops.get() == 0 }
+            wake.ending!!.countDown()
+            eventually(2000, "it begins by itself") { RECORDING in said }
+            stays(1000, "once") { said.count { it == RECORDING } == 1 }
+            onMain { screen.finish() }
+            eventually(what = "nobody keeps it paused") { WakeWord.isListening() }
+        }
+    }
+
+    /** Listen was pressed and waits; after [act] the line says [line], and the end of the call starts nothing. */
+    private fun nothingStartsAfter(line: String, act: (ActivityScenario<VoiceActivity>, VoiceActivity) -> Unit) = whileACallEnds { scenario, screen, said ->
+        listen(screen)
+        assertEquals(listOf(CALL_ENDING), said.toList())
+        act(scenario, screen)
+        eventually(what = "the line is $line, not ${said.last()}") { said.last() == line }
+        wake.ending!!.countDown()
+        eventually { !CallSession.isActive() && WakeWord.isListening() }
+        stays(700, "nothing starts by itself") { said.last() == line && WakeWord.isListening() && wake.runs.get() == 1 }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)   // the test library takes 45 s to close a stopped screen
+    }
+
+    @Test fun leavingTheSpeechScreenEndsTheWaitForACall() =
+        nothingStartsAfter(ready) { scenario, _ -> scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED) }
+
+    /** As under a dialog of another app: still visible, but nobody could press Listen there. */
+    @Test fun coveringTheSpeechScreenEndsTheWaitForACall() =
+        nothingStartsAfter(ready) { scenario, _ -> scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED) }
+
+    @Test fun finishListeningEndsTheWaitForACall() =
+        nothingStartsAfter(ready) { _, screen -> onMain { findButton(screen.window.decorView, "Finish listening")!!.performClick() } }
+
+    @Test fun sendingATextEndsTheWaitForACall() =
+        nothingStartsAfter(context.getString(R.string.chat_no_reply)) { _, screen ->
+            onMain {
+                (findLine(screen.window.decorView, "") as android.widget.EditText).setText("[gadget test] hello")
+                findButton(screen.window.decorView, "Send to Muse")!!.performClick()
+            }
+        }
+
+    @Test fun aNewCallIsNotWaitedFor() = whileACallEnds { _, screen, said ->
+        listen(screen)
+        assertEquals(listOf(CALL_ENDING), said.toList())
+        val call = manualCalls()
+        // All on the main thread, so the screen hears of the end only when there is a new call.
+        val started = onMain {
+            wake.ending!!.countDown()
+            val end = SystemClock.elapsedRealtime() + 5000
+            while (CallSession.isActive() && SystemClock.elapsedRealtime() < end) Thread.sleep(5)
+            CallSession.start(context)
+        }
+        assertTrue("the new call", started)
+        eventually { said.last() == CALL_FIRST && call.runs.get() == 1 }
+        CallSession.hangUp()
+        eventually { !CallSession.isActive() && WakeWord.isListening() }
+        stays(700, "its end starts nothing either") { said.last() == CALL_FIRST && WakeWord.isListening() }
+        assertFalse(RECORDING in said)
     }
 
     @Test fun listenDoesNotStartDuringAWakeCall() {

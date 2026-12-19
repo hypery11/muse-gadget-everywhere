@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import sys
@@ -251,6 +252,91 @@ def test_hang_up_wins_over_the_audio_closing_at_the_same_time(world):
     assert voice.hang_up()
     thread.join(2)
     assert result["out"] == {"ok": True, "reason": "hung_up"}
+
+
+class SlowLookup:
+    """Muse's list of computers, which answers only when the test says so; ``fails`` is what it raises then."""
+
+    def __init__(self, monkeypatch, fails=None):
+        self.fails = fails
+        self.asked, self.answer = threading.Event(), threading.Event()
+        self.thread = None
+        self.uncaught = []
+        monkeypatch.setattr(voice, "fetch_vms_with_status", self)
+        monkeypatch.setattr(threading, "excepthook", self.uncaught.append)
+
+    def __call__(self, token, root):
+        self.thread = threading.current_thread()
+        self.asked.set()
+        self.answer.wait(10)
+        if self.fails is not None:
+            raise self.fails
+        return [dict(vm) for vm in VMS], 200
+
+    def finish(self):
+        """Answer, too late for anyone, and wait until the lookup's thread is done."""
+        self.answer.set()
+        self.thread.join(5)
+        assert not self.thread.is_alive()
+
+
+@pytest.fixture(params=[None, OSError("token=abc123")], ids=["answers", "fails"])
+def slow_lookup(request, monkeypatch):
+    lookup = SlowLookup(monkeypatch, request.param)
+    yield lookup
+    lookup.answer.set()
+
+
+def test_a_hang_up_during_the_vm_lookup_ends_the_call_at_once(world, slow_lookup, caplog):
+    thread, result = start_in_thread(Bridge())
+    assert slow_lookup.asked.wait(5)
+    began = time.monotonic()
+    assert voice.hang_up()
+    thread.join(5)
+    assert time.monotonic() - began < 1
+    assert result["out"] == {"ok": True, "reason": "hung_up"}
+    assert world.sessions == []
+    slow_lookup.finish()   # the call's loop is closed by now: nobody hears the answer, and nothing complains
+    gc.collect()           # asyncio reports an exception nobody looked at when its future goes
+    assert slow_lookup.uncaught == []
+    assert [r for r in caplog.records if r.name == "asyncio"] == []
+    assert "abc123" not in caplog.text
+
+
+def test_a_lookup_that_takes_too_long_is_given_up(world, slow_lookup, monkeypatch):
+    monkeypatch.setattr(voice, "FETCH_TIMEOUT_S", 0.1)
+    began = time.monotonic()
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert time.monotonic() - began < 1
+    assert out == {"ok": False, "error": voice.NO_VM}
+    slow_lookup.finish()
+    assert slow_lookup.uncaught == []
+
+
+def test_a_lookup_that_fails_after_a_hang_up_says_hung_up(world, monkeypatch):
+    # Python 3.11's wait_for can swallow the cancel of a hang-up that arrives as the lookup ends.
+    def fails(token, root):
+        with voice._lock:
+            voice._hangup = True
+        return [], 500
+
+    monkeypatch.setattr(voice, "fetch_vms_with_status", fails)
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": True, "reason": "hung_up"}
+    assert world.sessions == []
+
+
+def test_an_end_that_was_not_confirmed_is_a_failure_also_after_a_hang_up(world):
+    async def behaviour(call):
+        call.ready.set()
+        with voice._lock:
+            voice._hangup = True
+        call.cleanup_error = TimeoutError()
+        raise TimeoutError
+
+    world.behaviour = behaviour
+    out = json.loads(voice.start(Bridge(), Listener(), "{}"))
+    assert out == {"ok": False, "error": "The call failed (TimeoutError)"}
 
 
 def test_a_stopped_microphone_ends_the_call_with_its_message(world):

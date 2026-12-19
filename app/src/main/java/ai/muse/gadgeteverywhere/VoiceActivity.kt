@@ -20,7 +20,12 @@ class VoiceActivity : Activity(), RecognitionListener {
     private lateinit var transcript: EditText
     private lateinit var status: TextView
     private lateinit var offline: CheckBox
+    /** What [status] says before anything is pressed. */
+    private lateinit var ready: String
     private var listening = false
+    /** Listen was pressed while a call was still ending, and goes on by itself once that is over. */
+    private var waiting = false
+    private val callChanged: () -> Unit = { if (!callEnding()) { awaitCallEnd(false); startListening() } }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -35,7 +40,8 @@ class VoiceActivity : Activity(), RecognitionListener {
             isEnabled = localAvailable
         }
         content.addView(offline)
-        status = Ui.bodyText(this).apply { text = getString(if (localAvailable) R.string.voice_local_ready else R.string.voice_engine_online) }
+        ready = getString(if (localAvailable) R.string.voice_local_ready else R.string.voice_engine_online)
+        status = Ui.bodyText(this).apply { text = ready }
         content.addView(status)
         transcript = EditText(this).apply {
             hint = getString(R.string.voice_transcript)
@@ -44,11 +50,12 @@ class VoiceActivity : Activity(), RecognitionListener {
         }
         content.addView(transcript)
         content.addView(Ui.primaryButton(this, getString(R.string.voice_listen)).apply { setOnClickListener { startListening() } })
-        content.addView(Ui.secondaryButton(this, getString(R.string.voice_stop)).apply { setOnClickListener { recognizer?.stopListening() } })
+        content.addView(Ui.secondaryButton(this, getString(R.string.voice_stop)).apply { setOnClickListener { if (waiting) giveUpWaiting() else recognizer?.stopListening() } })
         content.addView(Ui.primaryButton(this, getString(R.string.voice_send)).apply {
             setOnClickListener {
                 val text = transcript.text.toString().trim()
                 if (text.isNotEmpty()) {
+                    giveUpWaiting()
                     isEnabled = false
                     status.setText(R.string.chat_answering)
                     ChatClient.send(this@VoiceActivity, text, null, null) { result ->
@@ -62,6 +69,7 @@ class VoiceActivity : Activity(), RecognitionListener {
         })
         content.addView(Ui.secondaryButton(this, getString(R.string.voice_local_action)).apply {
             setOnClickListener {
+                giveUpWaiting()
                 val text = transcript.text.toString().trim().lowercase()
                 val action = mapOf("pause" to "pause", "暫停" to "pause", "resume" to "resume", "繼續" to "resume", "stop" to "stop", "停止" to "stop")[text]
                 if (action != null) LocalClient.execute(this@VoiceActivity, "media.control", JSONObject().put("action", action)) { status.text = it.toString(2) }
@@ -86,8 +94,27 @@ class VoiceActivity : Activity(), RecognitionListener {
             if (!listening) WakeWord.resume(WakeWord.SPEECH_SCREEN)
         }
     }
-    /** A call has the microphone, and Android would take it away from the call. */
-    private fun busyWithCall(): Boolean = CallSession.isActive().also { if (it) status.setText(R.string.voice_in_call) }
+    /** A call has the microphone, and Android would take it away from the call. One that is only ending is waited for. */
+    private fun busyWithCall(): Boolean {
+        val ending = callEnding()
+        awaitCallEnd(ending)
+        if (!ending && !CallSession.isActive()) return false
+        status.setText(if (ending) R.string.voice_call_ending else R.string.voice_in_call)
+        return true
+    }
+    /** Hung up, but the engine is not done with it. */
+    private fun callEnding() = CallSession.isActive() && !CallSession.isLive()
+    private fun awaitCallEnd(wait: Boolean) {
+        if (wait == waiting) return
+        waiting = wait
+        if (wait) CallSession.observe(callChanged) else CallSession.unobserve(callChanged)
+    }
+    /** Nothing may start by itself after the user did something else, and the line must not promise it. */
+    private fun giveUpWaiting() {
+        if (!waiting) return
+        awaitCallEnd(false)
+        status.text = ready
+    }
     private fun recognize() {
         try {
             recognizer?.destroy()
@@ -122,6 +149,7 @@ class VoiceActivity : Activity(), RecognitionListener {
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(type: Int, params: Bundle?) {}
+    override fun onPause() { giveUpWaiting(); super.onPause() }
     override fun onStop() { recognizer?.cancel(); ended(); super.onStop() }
     override fun onDestroy() { recognizer?.destroy(); super.onDestroy() }
 }

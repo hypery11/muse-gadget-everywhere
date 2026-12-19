@@ -90,10 +90,10 @@ class AndroidAudio:
     """Upstream LiveAudio's interface over Kotlin's CallAudio (24 kHz PCM16LE mono, 40 ms frames).
 
     The call reads it as its source, not ``frames()`` alone, so upstream's VoiceCall sees ``backlog_bytes`` (the
-    contract wakeword_input uses): when capture has queued up it sends the backlog on the clock, a frame per 40 ms,
-    instead of a slow send pushing every later frame back and CallAudio's 320 ms queue dropping audio. A live
-    microphone with no backlog needs no pacing, so ``frames()`` alone keeps up too. The caller owns the CallAudio: a
-    call never closes it.
+    contract wakeword_input uses): it sends on a wall-clock schedule with at most one frame of credit, and queued
+    capture three times as fast until one frame is left, instead of a slow send pushing every later frame back and
+    CallAudio's 320 ms queue dropping audio. A live source without ``backlog_bytes`` isn't paced at all, so
+    ``frames()`` alone keeps up too. The caller owns the CallAudio: a call never closes it.
 
     ``poll_s`` is how long it waits when no frame is there yet; it may change while ``frames()`` runs.
     """
@@ -325,11 +325,12 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
         reason = asyncio.run(_call(audio, realtime, listener, options, video=video() if video else None))
         log.info("voice call ended: %s", reason)
         return json.dumps({"ok": True, "reason": reason})
-    except (asyncio.CancelledError, AudioStopped) as exc:
-        # Kotlin hangs up and then closes the audio at once: either may reach the call first.
+    except _EndNotConfirmed as exc:
+        return _failed(error_text(exc))   # also after a hang-up: Muse may still hold the call open (D57)
+    except (asyncio.CancelledError, Exception) as exc:
+        # After a hang-up any other failure only says what it met first: Kotlin closes the audio at once, and
+        # Python 3.11's wait_for can swallow the cancel as the step it waits for fails by itself.
         return _hung_up() or _failed(error_text(exc))
-    except Exception as exc:
-        return _failed(error_text(exc))
     finally:
         if owns_audio and audio is not None:
             try:
@@ -412,9 +413,9 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
     if node_id is None:
         raise _NotConnected
     try:
-        vms, status = await asyncio.wait_for(asyncio.to_thread(
-            fetch_vms_with_status, pairing["access_token"], api_root(pairing.get("api_url_v2", "")),
-        ), FETCH_TIMEOUT_S)
+        # Not asyncio.to_thread: asyncio.run waits for its threads, so a hang-up would wait for the answer.
+        vms, status = await asyncio.wait_for(_in_thread(lambda: fetch_vms_with_status(
+            pairing["access_token"], api_root(pairing.get("api_url_v2", "")))), FETCH_TIMEOUT_S)
     except asyncio.TimeoutError:
         raise _NoVm from None
     if status != 200:
@@ -496,6 +497,46 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
             if ready is not None and video is not None:
                 await asyncio.gather(ready, return_exceptions=True)   # it ends with the call
                 report.flush()
+
+
+async def _in_thread(fn, *, uninterruptible: bool = False):
+    """``fn()`` on its own daemon thread, so a slow call neither blocks the loop nor delays the run's end."""
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+
+    def deliver(outcome):
+        if future.done():
+            return
+        ok, value = outcome
+        if ok:
+            future.set_result(value)
+        else:
+            future.set_exception(value)
+
+    def work():
+        try:
+            outcome = (True, fn())
+        except Exception as exc:
+            outcome = (False, exc)
+        try:
+            loop.call_soon_threadsafe(deliver, outcome)
+        except RuntimeError:   # the loop closed: nobody waits
+            pass
+
+    threading.Thread(target=work, daemon=True).start()
+    if not uninterruptible:
+        return await future
+    cancelled = False
+    while not future.done():
+        try:
+            await asyncio.shield(future)
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:
+            break
+    if cancelled:
+        raise asyncio.CancelledError
+    return future.result()
 
 
 async def _run_video(call, source, audio, realtime: bool):

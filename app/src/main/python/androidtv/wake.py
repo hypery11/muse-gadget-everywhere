@@ -276,17 +276,12 @@ def _outcome(task, call, hung: bool, stop_event, listener, bridge):
     if unconfirmed is not None:
         _call_failed(listener, unconfirmed, f"The call failed ({type(unconfirmed).__name__})")
         return _failure(unconfirmed), False
-    if task.cancelled():
-        if hung:
-            return _call_ended(listener, "hung_up"), False
-        _call_failed(listener, asyncio.CancelledError())
-        return None, True
-    exc = task.exception()
+    exc = asyncio.CancelledError() if task.cancelled() else task.exception()
     if exc is None:
         return _call_ended(listener, task.result()), False
+    if hung:   # any other failure only says what the call met first, as in voice._run
+        return _call_ended(listener, "hung_up"), False
     if isinstance(exc, voice.AudioStopped):
-        if hung:   # Kotlin hangs up and then closes the audio at once
-            return _call_ended(listener, "hung_up"), False
         if bridge.isActive():   # only the call phase ended (the speaker lost its focus): capture goes on
             _call_failed(listener, exc, voice.CALL_AUDIO_STOPPED)
             return None, True
@@ -315,13 +310,13 @@ async def _call(source, wake_input, listener, options, state, stop_event) -> str
     # Not on the loop: capture keeps queueing meanwhile. Before beginCall, so a wake without a connection never
     # takes audio focus from the TV's media.
     try:
-        await _in_thread(lambda: service.with_session(voice._nothing, CONNECTED_CHECK_S))
+        await voice._in_thread(lambda: service.with_session(voice._nothing, CONNECTED_CHECK_S))
     except Exception:
         raise voice._NotConnected from None
     began = False
     try:
         began = True   # endCall follows every started beginCall, which is waited for even when cancelled
-        if not await _in_thread(source._bridge.beginCall, uninterruptible=True):
+        if not await voice._in_thread(source._bridge.beginCall, uninterruptible=True):
             raise _NoCallAudio
         call_options = {**voice.DEFAULT_OPTIONS, "full_duplex": options["full_duplex"]}
         return await voice._invoke(
@@ -344,43 +339,3 @@ def _call_made(call, state, stop_event) -> None:
         hung = _hung
     if hung or stop_event.is_set():
         raise asyncio.CancelledError
-
-
-async def _in_thread(fn, *, uninterruptible: bool = False):
-    """``fn()`` on its own daemon thread, so a slow call neither blocks the loop nor delays the run's end."""
-    loop = asyncio.get_running_loop()
-    future = loop.create_future()
-
-    def deliver(outcome):
-        if future.done():
-            return
-        ok, value = outcome
-        if ok:
-            future.set_result(value)
-        else:
-            future.set_exception(value)
-
-    def work():
-        try:
-            outcome = (True, fn())
-        except Exception as exc:
-            outcome = (False, exc)
-        try:
-            loop.call_soon_threadsafe(deliver, outcome)
-        except RuntimeError:   # the loop closed: nobody waits
-            pass
-
-    threading.Thread(target=work, daemon=True).start()
-    if not uninterruptible:
-        return await future
-    cancelled = False
-    while not future.done():
-        try:
-            await asyncio.shield(future)
-        except asyncio.CancelledError:
-            cancelled = True
-        except Exception:
-            break
-    if cancelled:
-        raise asyncio.CancelledError
-    return future.result()
