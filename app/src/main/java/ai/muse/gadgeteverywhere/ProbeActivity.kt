@@ -269,10 +269,11 @@ class ProbeActivity : Activity() {
             setOnClickListener { Startup.openOverlaySettings(this@ProbeActivity) }
         }
         val batteryButton = Ui.secondaryButton(this, getString(R.string.probe_battery)).apply {
+            tag = "probe_battery"
             setOnClickListener {
                 // OEM task killers murder background services; the exemption
-                // list is the user's call, we just deep-link to it.
-                Startup.openSettings(this@ProbeActivity, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                // is the user's call, we just put the question to them.
+                Startup.openBatterySettings(this@ProbeActivity)
             }
         }
         return Ui.actions(this, overlayButton, batteryButton)

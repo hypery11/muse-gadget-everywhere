@@ -287,7 +287,7 @@
     <string name="doctor_battery">Battery optimization</string>
     <string name="doctor_battery_free">The app is exempt from battery optimization.</string>
     <string name="doctor_battery_limited">The system may stop the service to save power.</string>
-    <string name="doctor_battery_next">Press Battery settings and exempt this app.</string>
+    <string name="doctor_battery_next">Press Battery settings and allow it. If this stays, open the app\'s battery page in the system settings and choose Unrestricted.</string>
     <string name="doctor_autostart">Start at boot</string>
     <string name="doctor_autostart_ready">The service starts again after a restart.</string>
     <string name="doctor_autostart_unpaired">The service starts at boot only after pairing.</string>

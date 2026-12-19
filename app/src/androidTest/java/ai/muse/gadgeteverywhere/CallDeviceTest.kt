@@ -537,6 +537,7 @@ class CallDeviceTest {
         CallSession.videoFactory = savedVideoFactory
         CallSession.videoCheck = savedVideoCheck
         Hardware.micOverride = null
+        Hardware.recognizerOverride = null
     }
 
     private fun eventually(millis: Long = 5000, check: () -> Boolean) {
@@ -1575,6 +1576,24 @@ class CallDeviceTest {
             val result = JSONObject(bridge.invoke("voice.listen", "{}"))
             assertFalse(result.toString(), result.optBoolean("ok", true))
         } finally { onMain { bridge.close() } }
+    }
+
+    @Test fun voiceListenSaysWhatIsMissing() {
+        instrumentation.runOnMainSync { GadgetService.stop(context) }
+        Thread.sleep(500)
+        val bridge = onMain { DeviceBridge(context) }
+        fun listen() = JSONObject(bridge.invoke("voice.listen", "{}"))
+        try {
+            Hardware.micOverride = false; Hardware.recognizerOverride = true
+            assertEquals("No microphone on this device", listen().getString("error"))
+            Hardware.micOverride = false; Hardware.recognizerOverride = false
+            assertEquals("No microphone on this device", listen().getString("error"))
+            Hardware.micOverride = true; Hardware.recognizerOverride = false
+            assertEquals("No speech recognizer on this device. Install or enable one, for example the Google app.", listen().getString("error"))
+        } finally {
+            Hardware.recognizerOverride = null
+            onMain { bridge.close() }
+        }
     }
 
     @Test fun settingsHasTheFullDuplexSwitch() {

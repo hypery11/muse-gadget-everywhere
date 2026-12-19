@@ -88,7 +88,7 @@ class VoiceActivity : Activity(), RecognitionListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText(R.string.voice_unavailable); return }
+        if (!Hardware.recognizerAvailable(this)) { status.setText(R.string.voice_unavailable); return }
         starting = true
         WakeWord.pause(WakeWord.SPEECH_SCREEN) { free ->
             starting = false

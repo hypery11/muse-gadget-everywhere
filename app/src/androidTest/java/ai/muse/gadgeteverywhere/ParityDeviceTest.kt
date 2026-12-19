@@ -285,6 +285,76 @@ class ParityDeviceTest {
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
+    private fun shellOutput(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    /** Runs [body] with this app on (or off) the battery exemption list, and takes it off the list again afterwards. */
+    private fun <T> withBatteryExemption(exempt: Boolean, body: () -> T): T {
+        val power = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        shellOutput("dumpsys deviceidle whitelist ${if (exempt) "+" else "-"}${context.packageName}")
+        try {
+            assertEquals(exempt, power.isIgnoringBatteryOptimizations(context.packageName))
+            return body()
+        } finally { shellOutput("dumpsys deviceidle whitelist -${context.packageName}") }
+    }
+
+    @Test fun batterySettingsAskAboutThisApp() = withBatteryExemption(false) {
+        // The filter holds the data too, so a hit means the request named this app and no other.
+        val filter = android.content.IntentFilter(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            addDataScheme("package"); addDataSchemeSpecificPart(context.packageName, android.os.PatternMatcher.PATTERN_LITERAL)
+        }
+        val monitor = instrumentation.addMonitor(filter, null, true)
+        try {
+            instrumentation.runOnMainSync {
+                context.startActivity(Intent(context, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            eventually { GadgetApplication.visibleActivity.get() is ProbeActivity }
+            val activity = GadgetApplication.visibleActivity.get()!!
+            val button = tagged(activity, "probe_battery")!!
+            instrumentation.runOnMainSync { button.performClick() }
+            eventually { monitor.hits == 1 }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            instrumentation.runOnMainSync { GadgetApplication.visibleActivity.get()?.finish() }
+        }
+    }
+
+    @Test fun batterySettingsFallBackToTheList() {
+        instrumentation.runOnMainSync {
+            context.startActivity(Intent(context, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        eventually { GadgetApplication.visibleActivity.get() is ProbeActivity }
+        val activity = GadgetApplication.visibleActivity.get()!!
+        try {
+            withBatteryExemption(false) {
+                val sent = mutableListOf<Intent>()
+                instrumentation.runOnMainSync {
+                    Startup.openBatterySettings(activity) { intent ->
+                        sent.add(intent)
+                        if (intent.action == android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            throw android.content.ActivityNotFoundException()
+                    }
+                }
+                assertEquals(listOf(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), sent.map { it.action })
+                assertEquals("package:${context.packageName}", sent[0].dataString)
+            }
+            withBatteryExemption(true) {
+                val sent = mutableListOf<Intent>()
+                instrumentation.runOnMainSync { Startup.openBatterySettings(activity) { sent.add(it) } }
+                assertEquals(listOf(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), sent.map { it.action })
+            }
+            // A device with neither page says so and carries on.
+            withBatteryExemption(false) {
+                val sent = mutableListOf<Intent>()
+                instrumentation.runOnMainSync {
+                    Startup.openBatterySettings(activity) { sent.add(it); throw android.content.ActivityNotFoundException() }
+                }
+                assertEquals(2, sent.size)
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
     @Test fun proxyExclusionsDropTheLeadingWildcard() {
         // Android writes *.example.com; no_proxy matches subdomains with .example.com.
         assertEquals(".example.com,localhost,10.0.0.1,*", ProxyEnv.noProxy(arrayOf("*.example.com", "localhost", "10.0.0.1", "*")))

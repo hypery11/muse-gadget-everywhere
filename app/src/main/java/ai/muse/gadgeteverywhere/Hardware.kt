@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.speech.SpeechRecognizer
 
 /** What this device really has. Some TV boxes declare a microphone they don't have. */
 object Hardware {
@@ -17,6 +18,13 @@ object Hardware {
 
     /** Tests only: pretend the microphone is present (true) or absent (false). */
     @Volatile var micOverride: Boolean? = null
+
+    /** Tests only: pretend a speech recognizer is installed (true) or not (false). */
+    @Volatile var recognizerOverride: Boolean? = null
+
+    /** The one place that asks Android whether any speech recognizer is installed. */
+    fun recognizerAvailable(context: Context): Boolean =
+        recognizerOverride ?: SpeechRecognizer.isRecognitionAvailable(context)
 
     /** The microphone feature, or an attached input; a stub built-in mic does not count. */
     fun micAvailable(context: Context): Boolean {

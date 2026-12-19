@@ -142,7 +142,7 @@ class DeviceBridge(context: Context) {
                 .put("native_media", true).put("speech", media.speechStatus())
                 .put("microphone", Hardware.micAvailable(app))
                 .put("microphone_permission", app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                .put("speech_recognizer", SpeechRecognizer.isRecognitionAvailable(app))
+                .put("speech_recognizer", Hardware.recognizerAvailable(app))
                 .put("on_device_speech", Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app))
                 .put("camera", pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
                 .put("camera_permission", app.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -188,7 +188,8 @@ class DeviceBridge(context: Context) {
         "speech.status" -> media.speechStatus()
         "speech.stop" -> media.stopSpeech()
         "voice.listen" -> {
-            require(Hardware.micAvailable(app) && SpeechRecognizer.isRecognitionAvailable(app)) { "No microphone or speech recognizer on this device" }
+            require(Hardware.micAvailable(app)) { "No microphone on this device" }
+            require(Hardware.recognizerAvailable(app)) { "No speech recognizer on this device. Install or enable one, for example the Google app." }
             open(VoiceActivity::class.java)
             JSONObject().put("state", "awaiting_user")
         }

@@ -1,6 +1,7 @@
 package ai.muse.gadgeteverywhere
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.system.Os
 import android.widget.Toast
@@ -37,12 +39,31 @@ object Startup {
         else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
 
     /**
+     * The battery exemption: ask Android directly, so one tap shows the "Allow" dialog for this app. Where a build
+     * has no such page, fall back to the whole list; and where it has neither, [openSettings] says so.
+     */
+    // Staying connected in the background is this app's main job, and the user's own tap on a button starts this.
+    @SuppressLint("BatteryLife")
+    fun openBatterySettings(activity: Activity, start: (Intent) -> Unit = activity::startActivity) {
+        val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!power.isIgnoringBatteryOptimizations(activity.packageName)) {
+            try {
+                start(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", activity.packageName, null)))
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Not on this build: the list below is the next best page.
+            }
+        }
+        openSettings(activity, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), start)
+    }
+
+    /**
      * Open a system settings page that may not exist on this build
      * (TVs often lack the battery-exemption list). Never crash: say so.
      */
-    fun openSettings(activity: Activity, intent: Intent) {
+    fun openSettings(activity: Activity, intent: Intent, start: (Intent) -> Unit = activity::startActivity) {
         try {
-            activity.startActivity(intent)
+            start(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.probe_settings_missing, Toast.LENGTH_LONG).show()
         }
