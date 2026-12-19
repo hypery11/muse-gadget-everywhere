@@ -355,6 +355,39 @@ class ParityDeviceTest {
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
+    /** The pairing screen on a TV: hiding "Open setup" must not throw the focus to the top of the screen. */
+    @Test fun openSetupHandsItsFocusToCancel() {
+        org.junit.Assume.assumeTrue("focus follows the D-pad only on a TV", Hardware.isTv(context))
+        androidx.test.core.app.ActivityScenario.launch<PairActivity>(Intent(context, PairActivity::class.java)).use { scenario ->
+            var screen: PairActivity? = null
+            scenario.onActivity { screen = it }
+            val pair = screen!!
+            fun onMain(body: () -> Unit) = instrumentation.runOnMainSync(body)
+            /** Main thread only. */
+            fun view(tag: String) = pair.window.decorView.findViewWithTag<View>(tag)!!
+            fun focused(tag: String): Boolean { var has = false; onMain { has = view(tag).hasFocus() }; return has }
+            fun visibility(tag: String): Int { var v = -1; onMain { v = view(tag).visibility }; return v }
+
+            // The start button had the focus: Cancel takes it, and it stays there when the start button returns.
+            onMain { view("pair_start").requestFocus() }
+            assertTrue(focused("pair_start"))
+            onMain { pair.hideStartButton() }
+            assertEquals(View.GONE, visibility("pair_start"))
+            assertTrue("Cancel should have the focus", focused("pair_cancel"))
+            onMain { pair.showStartButton() }
+            assertEquals(View.VISIBLE, visibility("pair_start"))
+            assertTrue("coming back must not take the focus", focused("pair_cancel"))
+
+            // A user who moved on keeps their place.
+            onMain { view("pair_token_input").requestFocus() }
+            assertTrue(focused("pair_token_input"))
+            onMain { pair.hideStartButton() }
+            assertTrue(focused("pair_token_input"))
+            onMain { pair.showStartButton() }
+            assertTrue(focused("pair_token_input"))
+        }
+    }
+
     @Test fun proxyExclusionsDropTheLeadingWildcard() {
         // Android writes *.example.com; no_proxy matches subdomains with .example.com.
         assertEquals(".example.com,localhost,10.0.0.1,*", ProxyEnv.noProxy(arrayOf("*.example.com", "localhost", "10.0.0.1", "*")))

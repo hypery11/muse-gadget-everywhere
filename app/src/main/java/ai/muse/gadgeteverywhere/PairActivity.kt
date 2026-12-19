@@ -62,6 +62,7 @@ class PairActivity : Activity() {
         content.addView(tokenCard)
         val input = Ui.field(this, getString(R.string.pair_token_input)).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            tag = "pair_token_input"
             if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
         tokenCard.addView(input)
@@ -96,9 +97,11 @@ class PairActivity : Activity() {
         content.addView(statusCard)
 
         startButton = Ui.primaryButton(this, getString(R.string.pair_open_setup)).apply {
+            tag = "pair_start"
             setOnClickListener { if (ensurePermissions()) startPairing() }
         }
         cancelButton = Ui.secondaryButton(this, getString(R.string.pair_cancel)).apply {
+            tag = "pair_cancel"
             setOnClickListener { finish() }
         }
         content.addView(Ui.actions(this, startButton, cancelButton))
@@ -187,9 +190,25 @@ class PairActivity : Activity() {
     private fun startPairing() {
         if (pairing) return
         pairing = true
-        startButton.visibility = View.GONE
+        hideStartButton()
         setStatus(getString(R.string.pair_starting))
         Thread({ runPairing() }, "pairing").start()
+    }
+
+    /**
+     * Main thread. Hiding a button that has the focus sends it to the top of the screen on a TV, and the status
+     * text below is then off screen: Cancel takes it instead. Someone who has moved on keeps their place.
+     */
+    internal fun hideStartButton() {
+        val hadFocus = startButton.hasFocus()
+        startButton.visibility = View.GONE
+        if (hadFocus) cancelButton.requestFocus()
+    }
+
+    /** Main thread. The button returns without taking the focus from where the user is; with none anywhere, it takes it. */
+    internal fun showStartButton() {
+        startButton.visibility = View.VISIBLE
+        if (currentFocus == null) startButton.requestFocus()
     }
 
     private fun runPairing() {
@@ -220,7 +239,7 @@ class PairActivity : Activity() {
             if (peripheralError != null) {
                 setStatus(getString(R.string.pair_cant_pair, peripheralError))
                 pairing = false
-                runOnUiThread { startButton.visibility = View.VISIBLE }
+                runOnUiThread { showStartButton() }
                 return
             }
             val transport = BleTransport().also { this.transport = it }
@@ -249,7 +268,7 @@ class PairActivity : Activity() {
             } catch (_: Exception) {
             }
             transport = null
-            runOnUiThread { if (!closed) startButton.visibility = View.VISIBLE }
+            runOnUiThread { if (!closed) showStartButton() }
         }
     }
 
