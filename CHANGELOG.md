@@ -12,8 +12,9 @@
 - On a TV, a card that Muse shows during a call comes up inside the call screen,
   and the call goes on. A small sign says that you are on a call. Another screen
   or app still ends the call.
-- Keep your pairing when the connection drops or the device restarts in the
-  middle of a token renewal. This comes with the Muse SDK of 18 December 2026.
+- A lost connection or a restart in the middle of a token renewal no longer
+  costs you the pairing, unless it happens twice in a row. This comes with the
+  Muse SDK of 18 December 2026.
 - Hang up while a call is still connecting, and it ends at once.
 - On the push-to-talk screen, press Listen while a call is still ending, and it
   waits for the call and then begins by itself.
