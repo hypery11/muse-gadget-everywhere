@@ -200,12 +200,14 @@ class RuntimeDeviceTest {
     @Test fun aCardDoesWhatItDidBefore() {
         org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
         start()
-        val bridge = requireNotNull(DeviceBridge.current)
         val workspace = File(context.filesDir, "workspace/validation").apply { mkdirs() }
         val picture = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         File(workspace, "card.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         picture.recycle()
-        fun events(): List<JSONObject> = JSONArray(bridge.drainEvents()).let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
+        // Where Muse reads them: the running service takes them from the bridge every second, so a test that did the same would race it.
+        fun events(type: String, job: String): List<JSONObject> = good("events.list").getJSONArray("events")
+            .let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
+            .filter { it.getString("type") == type && it.getJSONObject("data").optString("job_id") == job }
         fun status() = good("screen.status")
         fun findButton(view: android.view.View, label: String): android.widget.Button? {
             if (view is android.widget.Button && view.text.toString() == label) return view
@@ -214,7 +216,6 @@ class RuntimeDeviceTest {
         }
         try {
             good("screen.clear")
-            events()
             // Buttons and a workspace picture.
             val shown = good("screen.show", JSONObject().put("title", "Card").put("text", "Body").put("image", "validation/card.png")
                 .put("buttons", JSONArray().put(JSONObject().put("id", "yes").put("label", "Yes please")).put(JSONObject().put("id", "no").put("label", "No thanks"))))
@@ -224,11 +225,10 @@ class RuntimeDeviceTest {
             eventually { status().optString("image_state") == "rendered" }
             val activity = requireNotNull(GadgetApplication.visibleActivity.get())
             assertTrue(activity is DisplayActivity)
-            assertTrue(events().any { it.getString("type") == "screen.shown" && it.getJSONObject("data").getString("job_id") == job })
+            eventually { events("screen.shown", job).isNotEmpty() }
             instrumentation.runOnMainSync { requireNotNull(findButton(activity.window.decorView, "Yes please")).performClick() }
-            val action = events().single { it.getString("type") == "screen.action" }.getJSONObject("data")
-            assertEquals("yes", action.getString("id"))
-            assertEquals(job, action.getString("job_id"))
+            eventually { events("screen.action", job).isNotEmpty() }
+            assertEquals("yes", events("screen.action", job).single().getJSONObject("data").getString("id"))
             good("screen.clear")
             eventually { status().optString("state") == "hidden" }
 
@@ -249,11 +249,10 @@ class RuntimeDeviceTest {
             eventually { status().optString("state") == "hidden" }
 
             // A picture that cannot be fetched is reported, and the card stays.
-            events()
             val broken = good("screen.show", JSONObject().put("text", "No picture").put("image", "http://muse-card-test.invalid/x.png")).getString("job_id")
             eventually { status().optString("image_state") == "error" }
             assertEquals("rendered", status().getString("state"))
-            assertTrue(events().any { it.getString("type") == "screen.error" && it.getJSONObject("data").getString("job_id") == broken })
+            eventually { events("screen.error", broken).isNotEmpty() }
         } finally {
             command("screen.clear")
             File(workspace, "card.png").delete()
