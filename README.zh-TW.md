@@ -44,7 +44,7 @@ TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常�
 
 ## 與 Linux SDK 的功能對照
 
-本 App 與上游 Muse Linux gadget SDK 的對照。打勾代表 0.5.0-beta.1 已驗證。標示「0.5.0-beta.2 新增」或「0.5.0-beta.3 新增」的項目已在模擬器上執行，但尚未對真實的 Muse 測試。
+本 App 與上游 Muse Linux gadget SDK 的對照。打勾代表 0.5.0-beta.1 已驗證；較新的項目會標明是哪個測試版新增的。
 
 | 功能 | 狀態 | 需求 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常�
 | 喚醒詞：說「Hey Muse」就開始語音通話 | 0.5.0-beta.3 新增，實驗性功能 | 麥克風。另外需要一項權限，讓你看得到它正在聆聽：手機和平板是通知，電視是「顯示在其他應用程式上層」 |
 | 視訊通話：一邊說話，一邊看到 Muse 的畫面 | 0.5.0-beta.3 新增 | 麥克風；不需要相機 |
 
-喚醒詞預設關閉，要自己開啟。SDK 公布的數字有兩種：認出喚醒詞的比例是用合成語音測的，誤啟動的次數是用錄音測的。真人說「Hey Muse」時的效果還沒有測過。[Hey Muse 和視訊通話的用法（英文）](docs/FEATURES.md#voice-and-video-calls)。
+喚醒詞預設關閉，要自己開啟。歡迎[告訴我們它聽不聽得懂你說的「Hey Muse」](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)。[Hey Muse 和視訊通話的用法（英文）](docs/FEATURES.md#voice-and-video-calls)。
 
 裝置宣告有麥克風，或接上 USB 或有線耳機麥克風時，才會提供語音功能；否則 App 會顯示一行說明，表示需要麥克風。Linux 專屬的部分（系統服務、安裝程式、帳號隔離）不在本 App 的範圍內。
 

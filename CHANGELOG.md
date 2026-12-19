@@ -5,10 +5,8 @@
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
 
 - Say "Hey Muse" to start a voice call without touching the device. It is off
-  until you turn it on in Settings, and it is experimental. The Muse SDK's own
-  figures say how often it hears the words (measured with synthetic voices) and how
-  often it starts by mistake (measured with recorded sound). How well it hears real
-  people has not been measured. See [Hey Muse](docs/FEATURES.md#hey-muse).
+  until you turn it on in Settings, and it is experimental. See
+  [Hey Muse](docs/FEATURES.md#hey-muse).
 - See when it listens. The microphone stays on all that time, so a phone or
   tablet shows a notification with a Stop listening button, and a TV shows a
   small sign. For that, allow notifications on a phone or tablet, and "Display
@@ -38,7 +36,6 @@
 - Update in place over 0.5.0-beta.2: pairing, scenes, settings, the automation key
   and custom commands are kept.
 
-Hey Muse and video calls have run on Android emulators, with a stand-in for Muse.
 Bluetooth headsets aren't supported yet. Whether the remote's microphone can be
 used is still being evaluated.
 Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).

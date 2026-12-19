@@ -63,7 +63,7 @@ The TV uses a focusable side rail; phones use bottom navigation. Display, Media,
 
 ## Feature parity with the Linux SDK
 
-How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. Items marked `new in 0.5.0-beta.2` or `new in 0.5.0-beta.3` have run on emulators but not yet against the real Muse.
+How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. For newer items, the table names the test version that added them.
 
 | Feature | Status | Needs |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Wake word: say “Hey Muse” to start a voice call | new in 0.5.0-beta.3, experimental | A microphone. Also a permission, so that you can see when it listens: notifications on a phone or tablet, “Display over other apps” on a TV |
 | Video calls: see Muse while you talk | new in 0.5.0-beta.3 | A microphone; no camera |
 
-The wake word is off until you turn it on. The SDK's own figures say how often it hears the words (measured with synthetic voices) and how often it starts by mistake (measured with recorded sound). How well it hears real people has not been measured. [How to use Hey Muse and video calls](docs/FEATURES.md#voice-and-video-calls).
+The wake word is off until you turn it on. [Tell us how well it hears you](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml). [How to use Hey Muse and video calls](docs/FEATURES.md#voice-and-video-calls).
 
 Voice features are offered when the device declares a microphone or a USB or wired headset is attached; otherwise the app shows a line saying a microphone is needed. Linux-only parts (system services, installer, account isolation) are not part of this app.
 

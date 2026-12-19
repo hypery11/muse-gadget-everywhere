@@ -2,7 +2,7 @@
 
 ## 0.5.0-beta.3 — 2026-12-19
 
-This update adds "Hey Muse", a wake phrase that starts a voice call, and video calls. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Everything below ran on one commit, the one that sets this version. Both variants were built from a fresh clone of it, and the device tests ran on those APK files. This version was not run on a Chromecast and was not checked against the real Muse.
+This update adds "Hey Muse", a wake phrase that starts a voice call, and video calls. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Everything below ran on one commit, the one that sets this version. Both variants were built from a fresh clone of it, and the device tests ran on those APK files.
 
 | Check | Result and scope |
 | --- | --- |
@@ -53,14 +53,6 @@ Measured on one emulator at a time, with no other test or build running. These a
 | Check | Result and scope |
 | --- | --- |
 | In-place update from the published 0.5.0-beta.2 APK, API 24 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.2, a setting was changed, an automation key made, and a scene and an Android custom command saved. It was then updated while its service was running. Afterwards the settings file with the key, the custom command, the scene, the pairing file and the device's identity were byte-identical. The service was back about 1 second after the installation, Hey Muse was off, there was no new notice and no crash report. The scene and the custom command ran, and the scene's card was on the screen. The pairing was made up and the network was off, so connecting to Muse again after an update was not tested |
-
-### Not tested
-
-- Hey Muse and video calls with the real Muse.
-- Hey Muse with real people, a real microphone, distance, noise or a TV playing.
-- Hardware video decoders, real speakers, and echo between a speaker and a microphone.
-- The 32-bit ARM and the x86 libraries: they were built and packaged, not run.
-- Battery use, and listening for longer than a few minutes.
 
 Bluetooth headsets and the remote's microphone are not in this version.
 

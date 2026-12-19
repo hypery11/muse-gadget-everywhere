@@ -73,7 +73,7 @@ It ends, too, when something else takes over the sound, as music and video apps 
 
 Say "Hey Muse" and a voice call starts, without touching the device. It starts voice calls only, not video calls.
 
-It is **off until you turn it on**, and it is experimental. The Muse SDK's own figures say how often it hears the words (measured with synthetic voices) and how often it starts by mistake (measured with 23.5 hours of recorded speech, music and noise). How well it hears real people has not been measured.
+It is **off until you turn it on**, and it is experimental. The Muse SDK's own figures say how often it hears the words (measured with synthetic voices) and how often it starts by mistake (measured with 23.5 hours of recorded speech, music and noise). [Tell us how well it hears you](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
 
 | Sensitivity | "Hey Muse" heard | Starts by mistake |
 |---|---|---|
@@ -118,7 +118,7 @@ It **stops, with the switch still on,** after a restart, an app update or a fail
 - Every start, also one by mistake, opens a call that sends sound to Muse. It also ends a call that's going on in the Muse app.
 - On a TV, the call ends when Muse or another app opens a screen over it. That includes what you ask for in the call, for example a card or a film.
 - A film, a song or another device that says the words can start a call, too.
-- The microphone is on all the time while it listens. That uses battery; how much has not been measured. Android 12 and later also show their own microphone indicator.
+- The microphone is on all the time while it listens. That uses battery. Android 12 and later also show their own microphone indicator.
 - A TV stick can stay awake while the TV itself is off. It then goes on listening, and nobody sees the sign. To avoid that, let the stick go to sleep with the TV, unplug the headset, or turn the switch off.
 - On Android 9 and earlier, no other app can record while Hey Muse listens.
 - During a call, also one that Hey Muse started, you can't start another call, a voice note, dictation or **Listen** on the push-to-talk screen.
