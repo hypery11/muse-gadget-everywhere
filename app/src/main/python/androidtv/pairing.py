@@ -173,7 +173,7 @@ def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int
         # Before the phone can connect: the first answer decides what get_device_info says.
         system_network.start(FIRST_PROBE_WAIT_S)
         transport.attach_controller(controller)
-        log.info("setup open for %ds as %s", timeout_s, ident.ble_name)
+        log.info("setup open for %ds", timeout_s)
         controller.start()
         window.start()
         deadline = time.monotonic() + timeout_s

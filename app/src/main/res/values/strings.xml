@@ -19,7 +19,8 @@
     <string name="pair_no_peripheral">This Bluetooth chip can\'t advertise (no peripheral mode), so the Muse app can\'t see us.</string>
     <string name="pair_perm_revoked">Bluetooth permission revoked mid-flow (%1$s).</string>
     <string name="pair_cant_pair">Can\'t pair on this device:\n\n%1$s\n\nPairing needs a phone/tablet/TV whose Bluetooth chip supports peripheral mode.</string>
-    <string name="pair_setup_open">Setup open as:\n\n%1$s\n\nOn-air Bluetooth name: %2$s\n(apps can\'t rename it; if the Muse app can\'t find us, rename this device to %1$s in its Bluetooth or device-name settings, then reopen this screen.)\n\nIn the Muse app: Settings &gt; Devices &gt; Add Device.\n\nWaiting (10 min window)…</string>
+    <string name="pair_setup_open">Setup open as:\n\n%1$s\n\nIn the Muse app: Settings &gt; Devices &gt; Add Device.\n\nWaiting (10 min window)…</string>
+    <string name="pair_setup_rename">Setup is open, but this device is still called %2$s. The Muse app lists only names that begin with MuseGadget.\n\nRename this device to %1$s in its Bluetooth or device-name settings, then open setup again.</string>
     <string name="pair_paired">Paired. Start the service below to connect to Muse.</string>
     <string name="pair_window_closed">Window closed without pairing.</string>
 
@@ -240,7 +241,7 @@
     <string name="pair_step_token">1. Save your SDK token</string>
     <string name="pair_token_help">Get a token at gadgets.muse.ai → Settings → SDK tokens. It stays in this app’s private storage.</string>
     <string name="pair_step_phone">2. Pair from your phone</string>
-    <string name="pair_phone_help">Open setup below. In the Muse phone app, go to Settings → Devices → Add Device.</string>
+    <string name="pair_phone_help">Open setup below. In the Muse phone app, go to Settings → Devices → Add Device. While setup is open, this device\'s Bluetooth name changes to one the Muse app lists. It gets its own name back afterwards.</string>
     <string name="pair_start_controls">Start service &amp; open controls</string>
     <string name="pair_invalid_token">Invalid SDK token. Copy it again from gadgets.muse.ai.</string>
     <string name="pair_already">This device has a saved pairing. You can open controls; only pair again if the connection needs it.</string>

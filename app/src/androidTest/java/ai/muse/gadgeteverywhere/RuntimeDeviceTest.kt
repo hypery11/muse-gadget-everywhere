@@ -300,11 +300,14 @@ class RuntimeDeviceTest {
         org.junit.Assume.assumeTrue("BLE permissions not granted", Startup.missingBlePermissions(context).isEmpty())
         val manager = context.getSystemService(android.bluetooth.BluetoothManager::class.java)
         org.junit.Assume.assumeTrue("BLE advertising hardware unavailable", manager?.adapter?.isEnabled == true && manager.adapter.bluetoothLeAdvertiser != null)
-        repeat(2) {
-            val transport = BleTransport()
-            try { transport.open(context, "Muse validation"); assertTrue(transport.is_open()) }
-            finally { transport.shutdown() }
-            assertFalse(transport.is_open())
-        }
+        val own = manager.adapter.name
+        try {
+            repeat(2) {
+                val transport = BleTransport()
+                try { transport.open(context, "Muse validation"); assertTrue(transport.is_open()) }
+                finally { transport.shutdown() }
+                assertFalse(transport.is_open())
+            }
+        } finally { eventually { manager.adapter.name == own } }
     }
 }

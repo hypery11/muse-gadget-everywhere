@@ -46,7 +46,7 @@ Local actions require the running service. A job being accepted does not prove p
 2. Home → **Pair with Muse** → paste the token → **Save SDK token**. It stays in private app storage. Never include it in a screenshot or issue.
 3. Select **Open setup (10 min)** and allow nearby-device access when asked. Bluetooth must be on, and the hardware must support BLE peripheral mode.
 4. In the Muse phone app, open Settings → Devices, enable Developer mode if required, then Add Device.
-5. Select this device. The app shows both its Muse BLE name and the actual on-air Bluetooth name. On the tested Chromecast, the normal Chromecast name worked. If your phone app filters by name, rename the Android device to the shown `MuseGadget…` name and retry.
+5. Select the `MuseGadget…` name that this device shows. While setup is open, that is its Bluetooth name; afterwards it gets its own name back. If the Muse app doesn't list it, rename this device by hand to the `MuseGadget…` name, in Android's Bluetooth or device-name settings, and open setup again. You can change the name back after pairing.
 6. When paired, select **Start service & open controls**. Wait for **Connected to your Muse**.
 7. In a Muse chat, ask: “Show a welcome message on this device.” Specify the paired device’s name if you have several. Confirm the card on its screen.
 

@@ -17,6 +17,7 @@ class GadgetApplication : Application(), Application.ActivityLifecycleCallbacks 
         app = this
         registerActivityLifecycleCallbacks(this)
         VoiceNoteRecorder.sweep(this)
+        BluetoothName.giveBack()   // setup may have been open when the app last ended
     }
     override fun onActivityResumed(activity: Activity) {
         visibleActivity = WeakReference(activity)

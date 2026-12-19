@@ -227,8 +227,11 @@ class PairActivity : Activity() {
             if (closed) return
             transport.open(this, bleName)
             if (closed) { transport.shutdown(); return }
-            val recordName = transport.adapterName(this)
-            setStatus(getString(R.string.pair_setup_open, bleName, recordName))
+            val onAir = transport.adapterName(this)
+            setStatus(
+                if (transport.listed) getString(R.string.pair_setup_open, onAir)
+                else getString(R.string.pair_setup_rename, bleName, onAir),
+            )
             val paired = py.getModule("androidtv.pairing")
                 .callAttr("run_pairing", transport, filesDir, sdkToken, 600)
                 .toJava(Boolean::class.java)

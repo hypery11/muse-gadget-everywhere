@@ -59,6 +59,9 @@ class BleTransport {
     @Volatile private var notifyLatch: CountDownLatch? = null
     @Volatile private var lastNotifyStatus = BluetoothGatt.GATT_SUCCESS
     @Volatile private var opened = false
+    /** Whether the Muse app lists the name this advertises under; known once [open] has returned. */
+    @Volatile var listed = false
+        private set
 
     @Volatile private var closed = false
     private val serviceLatch = CountDownLatch(1)
@@ -214,23 +217,24 @@ class BleTransport {
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(true)
             .build()
+        // The scan response can only carry the adapter's own name, and the Muse
+        // app lists devices by name, so the adapter goes by bleName until shutdown.
+        listed = BluetoothName.lend(bleName, this)
+        check(!closed) { "setup was cancelled" }   // that can have taken seconds
         // Mirror BlueZ: service UUID in the packet, name + paired flag in the
-        // scan response. NOTE: apps cannot set a custom advertise name
-        // (setName needs BLUETOOTH_PRIVILEGED), so the record carries the
-        // adapter's name; the Muse app is expected to scan by service UUID.
-        // If it filters by name instead, rename the Chromecast to bleName.
+        // scan response. A name too long for it would make advertising fail.
         val data = AdvertiseData.Builder()
             .addServiceUuid(ParcelUuid(SERVICE_UUID))
             .setIncludeDeviceName(false)
             .setIncludeTxPowerLevel(false)
             .build()
         val scanResponse = AdvertiseData.Builder()
-            .setIncludeDeviceName(true)
+            .setIncludeDeviceName(adapter.name?.let { BluetoothName.fits(it) } == true)
             .addManufacturerData(PAIRED_FLAG_COMPANY_ID, byteArrayOf(0))
             .build()
         advertiser!!.startAdvertising(settings, data, scanResponse, advertiseCallback)
         check(advertiseLatch.await(5, TimeUnit.SECONDS) && advertiseStatus == 0 && !closed) { "BLE advertising failed ($advertiseStatus) or cancelled" }
-        Log.i(TAG, "advertising service for $bleName (record name is the adapter name)")
+        Log.i(TAG, "advertising the setup service")
         opened = true
         synchronized(BleTransport::class.java) {
             check(!closed) { "setup was cancelled" }
@@ -256,6 +260,7 @@ class BleTransport {
             advertiser?.stopAdvertising(advertiseCallback)
         } catch (_: Exception) {
         }
+        BluetoothName.giveBack(this)
         try {
             gattServer?.close()
         } catch (_: Exception) {
