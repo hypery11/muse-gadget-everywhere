@@ -1,5 +1,51 @@
 # Validation summary
 
+## 0.5.0-beta.4 — 2026-12-20
+
+This update makes the device's Bluetooth name one that the Muse app lists while pairing, shows Muse's cards inside a TV's call screen, pauses "Hey Muse" while the app plays music or video, and moves to the Muse SDK of 18 December 2026. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a fresh clone, and the device tests ran on those APK files. Afterwards only one test and this page changed.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,615 passed, 27 skipped, none failed |
+| Overlay tests alone | 350 passed |
+| Android unit tests (JVM) | 49 passed |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 43 warnings and 2 baseline warnings per variant |
+| Packaged files | Both CA lists passed; both native libraries are there for every ABI; the modern build's 152 native libraries met 16 KiB alignment; versionCode 10; the same signing certificate as the published 0.5.0-beta.3 |
+| Repository checks | Public-file policy, documentation links and 53 script tests passed; the workflow lint had no errors and five style notes on older lines; no credentials found in the published tree |
+
+### Device tests
+
+Each cell is passed / skipped. A "Failed" count is given only where tests failed. On each emulator the app was installed fresh, and then each class ran once, one after another.
+
+| Device | Build | Runtime | Parity | Calls | Video calls | Hey Muse | Bluetooth name | Native libraries | Cloud |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Emulator, API 24 (Android 7.0) | Universal | 8 / 5 | 82 / 21 | 77 / 18, 2 failed | 41 / 4 | 120 / 32 | 23 / 7 | 4 / 2 | 1 / 7 |
+| Emulator, API 34 TV | Universal | 8 / 5 | 91 / 12 | 92 / 5 | 43 / 2 | 140 / 12 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 | Universal | 8 / 5 | 85 / 18 | 83 / 14 | 42 / 3 | 130 / 22 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 with 16 KiB pages | Modern | 7 / 5, 1 failed | 85 / 18 | 83 / 14 | 42 / 3 | 130 / 22 | 29 / 1 | 6 / 0 | 1 / 7 |
+
+The failed runtime test on the 16 KiB emulator was a mistake in the test, `aCardDoesWhatItDidBefore`. It took a card's events from the same queue that the running service empties every second, and failed when the service was first. With that interval cut to 20 ms in a trial build, the old test failed five times out of five. It now reads the events with `events.list`, as Muse does, and passed five times out of five on the same trial build; it failed, as it should, on a build that left one event out. The app was built again together with the corrected test. For both variants its content was the same as that of the tested APK, except for the source files' time in the compiled Python files and the two checksums made from them. With that build the runtime class ran three times on each of the four emulators: 8 passed, 5 skipped, none failed, every time. The published APK files are the ones from the table.
+
+The two failed call tests on the API 24 emulator are the two that failed there in 0.5.0-beta.3, with the same numbers: `micCaptureDeliversFrames` ("frames 33", expected 15 to 30 in one second) and `voiceNoteRecordsAWavUnderTheCap` (a 44,844-byte recording, expected about 32,044). All emulators ran with a silent audio backend. On API 24 it delivers audio faster than real time, which these two tests reject; on the other three they passed. So recording at the right speed is still not shown on API 24 for the final code.
+
+The skips are by design:
+
+- Opt-in tests: 9 parity tests and 7 cloud tests against the real Muse (not run in this version), the TLS, Cast receiver and cloud runtime tests, the 2 live-proxy tests, the camera fixture test, and the one that leaves the device with a lent Bluetooth name for a test across two app starts.
+- The no-microphone check needs a device without a microphone.
+- Tests for a remote, the sign on a TV, the TV's call screen and the cards in it run only on a TV; tests for the notification, rotation or a call in the background run only on a phone or tablet.
+- On API 24, the tests of the call's audio-focus loss, its microphone service type, refused service types, see-through screens, HEIC photos and automation replies need a newer Android. Nine tests need a speech recognizer, which that image lacks. Six tests of the Bluetooth name need a device that can advertise, which that emulator can't. The two tests that let the engine hear "Hey Muse" need another voice than that image's own, which the wake word model does not recognize.
+- The BLE advertising test needs Bluetooth permissions, which a fresh installation does not have. After they were granted it ran by itself and passed on the API 34 TV, API 35 and 16 KiB emulators. The Bluetooth name class ran with the same permissions.
+
+What these tests use in place of the real thing: a stand-in for Muse; the emulators' own Bluetooth adapter, with nothing listening; speech from each device's text-to-speech engine instead of people; generated video clips, decoded by the emulators' own decoders. Whether the Muse app lists a device under its lent name needs a phone with the Muse app, and was not part of these tests. On API 24 the clips are written by hand, because that emulator's own H.264 encoder, which only the tests use, crashes.
+
+### Updates
+
+| Check | Result and scope |
+| --- | --- |
+| In-place update from the published 0.5.0-beta.3 APK, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.3, a setting was changed, an automation key made, and a scene and an Android custom command saved. It was then updated while its service was running. Afterwards the settings file with the key, the custom command, the scene, the pairing file and the device's identity were byte-identical. The service was back about 1 second after the installation, Hey Muse was off, and there was no crash report. The scene and the custom command ran. The pairing was made up and the network was off, so connecting to Muse again after an update was not tested |
+
+Bluetooth headsets and the remote's microphone are not in this version.
+
 ## 0.5.0-beta.3 — 2026-12-19
 
 This update adds "Hey Muse", a wake phrase that starts a voice call, and video calls. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Everything below ran on one commit, the one that sets this version. Both variants were built from a fresh clone of it, and the device tests ran on those APK files.
