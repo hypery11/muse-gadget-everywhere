@@ -48,8 +48,9 @@ Without `days`, an alarm rings once. There can be 50 alarms and timers.
 - The screen that comes up has **Stop** and **Snooze**, which rings again after 9 minutes. Back means snooze. On a TV, leaving the screen does, too. If nobody reacts, the sound stops after 10 minutes.
 - On a TV, the screen needs **Display over other apps**. Without it you only hear the alarm: open the app to stop it, or ask Muse to.
 - An alarm that comes during a call gives a short sound and rings when the call is over.
+- While an alarm or a call from Muse rings, nothing that Muse opens covers it. A card waits until it is over (`screen.show` then answers `waiting`); the player, the camera, voice input and other apps are refused.
 - After a restart, an app update or a change of the clock or the time zone, they are set again. An alarm is for the time that the device shows; a timer keeps running whatever the clock says.
-- If the device was off at the time, an alarm still rings up to 10 minutes late. After that it counts as missed; a phone or tablet then shows a notification.
+- If the device was off at the time, an alarm still rings up to 10 minutes late. After that it counts as missed: the alarm list shows it once, a phone or tablet shows a notification too, and Muse gets the event `alarm.missed` when **Forward device events to Muse** is on.
 - A phone or tablet with a screen lock has to be unlocked once after a restart before alarms ring. If you force-stop the app in Android's settings, they ring again only after you have opened it.
 
 ## Standby screen
@@ -111,7 +112,7 @@ It ends, too, when something else takes over the sound, as music and video apps 
 With `call.request`, Muse makes this device ring and shows its `reason` (up to 200 characters); `video: true` asks for a video call. That is all it can do: **the microphone stays off until somebody presses Answer.**
 
 - After 45 seconds it stops ringing. Muse then has to wait a minute before it can ring again, and 5 minutes if you declined.
-- It does not ring during a call or an alarm, while Do Not Disturb is on, without a microphone, or before the app may use it. Muse is told the reason and can write to you instead. If the device is on silent or vibrate, the call only shows.
+- It does not ring during a call or an alarm, while Do Not Disturb is on, without a microphone, or before somebody has made the first call from this device. Muse is told the reason and can write to you instead. If the device is on silent or vibrate, the call only shows.
 - On a TV, the screen needs **Display over other apps**, unless the app is open. Ringing can wake a TV that sleeps.
 - On a locked device, unlock it to see the reason and to answer, because whoever answers can ask Muse about you.
 - The result is an event: `call.answered`, `call.declined` or `call.missed`. Muse gets it by itself only if **Forward device events to Muse** is on.
