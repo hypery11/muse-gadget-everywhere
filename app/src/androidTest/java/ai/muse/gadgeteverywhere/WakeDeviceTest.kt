@@ -1901,13 +1901,20 @@ class WakeDeviceTest {
         val jobs = CopyOnWriteArrayList<String>()
         @Volatile var speaking = false
         @Volatile var refuses = false
+        /** Takes a text and does not begin with it yet, like an engine that has just started. */
+        @Volatile var late = false
+        /** Android has dropped it, as it does when the engine is updated: every question fails. */
+        @Volatile var gone = false
+        @Volatile var speaksTheLanguage = true
         /** Runs as the sound begins, before [speak] returns. */
         @Volatile var atFirstSound: () -> Unit = {}
         init { ready.onInit(SUCCESS) }
 
         override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int {
-            if (refuses) return ERROR
-            jobs += utteranceId; speaking = true
+            if (refuses || gone) return ERROR
+            jobs += utteranceId
+            if (late) return SUCCESS
+            speaking = true
             atFirstSound()
             return SUCCESS
         }
@@ -1915,7 +1922,8 @@ class WakeDeviceTest {
         override fun stop(): Int { speaking = false; return SUCCESS }
         override fun shutdown() {}
         override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int { this.listener = listener; return SUCCESS }
-        override fun isLanguageAvailable(locale: Locale?) = LANG_COUNTRY_AVAILABLE
+        override fun isLanguageAvailable(locale: Locale?) = if (gone || !speaksTheLanguage) LANG_NOT_SUPPORTED else LANG_COUNTRY_AVAILABLE
+        override fun getVoices(): Set<Voice>? = if (gone) null else emptySet()
         override fun setLanguage(locale: Locale?) = LANG_COUNTRY_AVAILABLE
         override fun setSpeechRate(rate: Float) = SUCCESS
         override fun getVoice(): Voice? = null
@@ -1971,6 +1979,67 @@ class WakeDeviceTest {
             assertFalse(speak().getBoolean("ok")); resumed("a text the engine refused")
             assertFalse("no text", speak(" ").getBoolean("ok"))
             stays(300, "a text that never came to the engine changes nothing") { wake.runs.get() == round && WakeWord.isListening() }
+        }
+    }
+
+    /** An engine that has just started takes a text, and for a while says that it does not speak. Then it does. */
+    @Test fun anEngineThatBeginsLateIsNotHeardEither() {
+        whileItCanSpeak { speech, _ ->
+            speech.late = true
+            assertTrue(speak().getBoolean("ok"))
+            Thread.sleep(2500)
+            speech.speaking = true; speech.listener.onStart(speech.jobs.single())
+            eventually(1000, "paused once it speaks") { !WakeWord.isListening() }
+            stays(2500, "as long as it speaks") { !WakeWord.isListening() }
+            speech.speaking = false; speech.listener.onDone(speech.jobs.single())
+            eventually(3000, "it listens again") { WakeWord.isListening() }
+            val runs = wake.runs.get()
+            speech.listener.onStart("a text from before")
+            stays(1500, "only the text that is being said counts") { WakeWord.isListening() && wake.runs.get() == runs }
+        }
+    }
+
+    /** Android drops an engine for good when it is updated or stopped by force. Nobody should have to restart the app for that. */
+    @Test fun anEngineThatWasUpdatedIsStartedAgain() {
+        val engines = CopyOnWriteArrayList<FakeSpeech>()
+        val starting = CopyOnWriteArrayList<TextToSpeech.OnInitListener>()
+        NativeMedia.speechEngine = { c, ready -> FakeSpeech(c) { if (engines.isEmpty()) ready.onInit(it) else starting += ready }.also { engines += it } }
+        whileListening { _, _ ->
+            engines[0].speaksTheLanguage = false
+            assertFalse("a language it does not have", speak().getBoolean("ok")); assertEquals("is no reason to start another", 1, engines.size)
+            engines[0].speaksTheLanguage = true
+            engines[0].gone = true
+            val said = speak("Good morning")
+            assertTrue("$said", said.getBoolean("ok"))
+            val job = said.getJSONObject("payload").getString("job_id")
+            assertEquals(2, engines.size); assertEquals("queued", speechStatus().getString("state"))
+            assertFalse("one at a time", speak("And another").getBoolean("ok"))
+            onMain { starting[0].onInit(TextToSpeech.SUCCESS) }
+            eventually(what = "it is said once the engine is ready") { engines[1].jobs.toList() == listOf(job) }
+            assertFalse(WakeWord.isListening())
+            engines[1].speaking = false; engines[1].listener.onDone(job)
+            assertEquals("completed", speechStatus().getString("state"))
+            eventually(3000, "it listens again") { WakeWord.isListening() }
+
+            engines[1].gone = true
+            assertTrue(speak().getBoolean("ok")); assertTrue(command("speech.stop").getBoolean("ok"))
+            onMain { starting[1].onInit(TextToSpeech.SUCCESS) }
+            stays(500, "stopped before it was ready") { engines[2].jobs.isEmpty() && WakeWord.isListening() }
+
+            engines[2].gone = true
+            assertTrue(speak().getBoolean("ok"))
+            onMain { starting[2].onInit(TextToSpeech.ERROR) }
+            eventually(what = "it does not start") { speechStatus().getString("state") == "unavailable" }
+            assertFalse("not yet", speak().getBoolean("ok"))
+            onMain { starting[3].onInit(TextToSpeech.SUCCESS) }   // asked for by the text that was refused
+            assertTrue("later it does", speak().getBoolean("ok")); assertEquals(1, engines[4].jobs.size)
+            engines[4].speaking = false
+
+            engines[4].gone = true
+            NativeMedia.speechEngine = { c, ready -> FakeSpeech(c) { ready.onInit(TextToSpeech.ERROR) } }   // no engine is left
+            val lost = speak().getJSONObject("payload").getString("job_id")
+            eventually(what = "Muse is told") { lost in com.chaquo.python.Python.getInstance().getModule("androidtv.service").callAttr("invoke", "events.list", "{}").toString() }
+            assertEquals("unavailable", speechStatus().getString("state"))
         }
     }
 
@@ -2037,18 +2106,26 @@ class WakeDeviceTest {
         assumeTrue("no text-to-speech engine with an English voice here", answer.getBoolean("ok"))
     }
 
+    /** The runs so far. An engine that takes long to begin is listened to until it does. */
+    private fun pausedOnceItSpeaks(): Int {
+        eventually(60_000, "it speaks") { speechStatus().getString("state") == "speaking" }
+        eventually(1000, "paused once it speaks") { !WakeWord.isListening() }
+        return wake.runs.get()
+    }
+
     /** The device's own engine says that it speaks for as long as the sound lasts. */
     @Test fun listeningIsPausedForAsLongAsTheRealEngineSpeaks() {
         whileListening { _, _ ->
             speakForReal("One two three four five six seven eight nine ten.")
+            val runs = pausedOnceItSpeaks()
             val started = SystemClock.elapsedRealtime()
-            while (speechStatus().getString("state") in listOf("queued", "speaking") && SystemClock.elapsedRealtime() - started < 30_000) {
-                assertFalse("it listens while it speaks, after ${SystemClock.elapsedRealtime() - started} ms", WakeWord.isListening() || wake.runs.get() > 1)
+            while (speechStatus().getString("state") == "speaking" && SystemClock.elapsedRealtime() - started < 30_000) {
+                assertFalse("it listens while it speaks, after ${SystemClock.elapsedRealtime() - started} ms", WakeWord.isListening() || wake.runs.get() > runs)
                 Thread.sleep(20)
             }
             assertEquals("completed", speechStatus().getString("state"))
             assertTrue("it has really spoken", SystemClock.elapsedRealtime() - started > 1500)
-            eventually(3000) { wake.runs.get() == 2 && WakeWord.isListening() }
+            eventually(3000) { wake.runs.get() == runs + 1 && WakeWord.isListening() }
         }
     }
 
@@ -2056,11 +2133,20 @@ class WakeDeviceTest {
         whileListening { _, _ ->
             // Far longer than this test. In words: an engine can need a minute to work out how 200 numbers are read.
             speakForReal("One two three four five six seven eight nine ten. ".repeat(10).trim())
-            eventually(60_000, "it speaks") { speechStatus().getString("state") == "speaking" }
-            stays(1500, "paused") { !WakeWord.isListening() && wake.runs.get() == 1 }
+            val runs = pausedOnceItSpeaks()
+            stays(1500, "paused") { !WakeWord.isListening() && wake.runs.get() == runs }
             shell("am force-stop ${speechStatus().getString("engine")}")
-            eventually(5000, "it listens again") { wake.runs.get() == 2 && WakeWord.isListening() }
+            eventually(5000, "it listens again") { wake.runs.get() == runs + 1 && WakeWord.isListening() }
             assertEquals("the engine told nothing", "speaking", speechStatus().getString("state"))
+            // Android has dropped the engine now, as it does after an update of it. A text is lost when the engine ends in the middle
+            // of it, and the store may be updating it right now: what counts is that a later one is said.
+            val end = SystemClock.elapsedRealtime() + 150_000
+            do {
+                command("speech.say", JSONObject().put("text", "One two three.").put("language", "en-US"))
+                val next = SystemClock.elapsedRealtime() + 45_000
+                while (speechStatus().getString("state") != "completed" && SystemClock.elapsedRealtime() < next) Thread.sleep(200)
+            } while (speechStatus().getString("state") != "completed" && SystemClock.elapsedRealtime() < end)
+            assertEquals("it speaks again", "completed", speechStatus().getString("state"))
         }
     }
 

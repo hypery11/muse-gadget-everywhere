@@ -20,6 +20,10 @@
 - When Muse refuses a call, the app now says so, and offers push-to-talk or a
   voice note instead. Calls may not be turned on for every account yet.
 - After such a refusal, Hey Muse goes on listening. Before, it stopped.
+- Muse can speak again after the device's speech engine was updated. Before, it
+  stayed silent until the app's service was started again.
+- Hey Muse no longer listens while Muse speaks when the speech engine takes long
+  to begin.
 - With a remote, the settings, voice and camera pages now open with something
   selected. Before, the whole page was lit up until you pressed a key.
 - Chat history and file uploads are ready for the new addresses that the Muse

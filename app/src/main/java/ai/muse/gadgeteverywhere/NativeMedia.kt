@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -33,6 +34,8 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
     @Volatile private var speechState = "initializing"
     @Volatile private var speechJob = ""
     private val main = Handler(Looper.getMainLooper())
+    /** What to do once an engine that had to be started again is ready, or has failed. */
+    @Volatile private var waiting: (() -> Unit)? = null
     private var silentChecks = 0
     /**
      * Hey Muse listens again once nothing is being said. This asks the engine and waits for no callback, so there is one way out
@@ -44,6 +47,13 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
             silentChecks = if (tts?.isSpeaking == true) 0 else silentChecks + 1
             if (silentChecks < 2) main.postDelayed(this, SPEECH_CHECK_MS) else WakeWord.resume(WakeWord.SPEECH)
         }
+    }
+
+    /** An engine that has just started can take a text and say for a while that it does not speak, so this is asked for again at the first sound. */
+    private fun pauseWhileItSpeaks() {
+        WakeWord.pause(WakeWord.SPEECH)
+        silentChecks = 0
+        main.removeCallbacks(speechWatch); main.postDelayed(speechWatch, SPEECH_CHECK_MS)
     }
 
     private val mediaResume = Runnable { WakeWord.resume(WakeWord.MEDIA) }
@@ -78,12 +88,25 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
                 emit("media.error", JSONObject().put("job_id", mediaJob).put("error", mediaError))
             }
         })
-        tts = speechEngine(context) { code ->
+        startEngine()
+    }
+
+    /** Also again: Android drops an engine for good when it is updated or stopped by force. One that only crashed comes back by itself. */
+    private fun startEngine() {
+        try { tts?.shutdown() } catch (e: RuntimeException) { Log.w("NativeMedia", "speech engine: ${e.javaClass.simpleName}") }
+        speechReady = false
+        speechState = if (waiting != null) "queued" else "initializing"
+        tts = speechEngine(context) { code ->   // can come before this returns
             speechReady = code == TextToSpeech.SUCCESS
-            speechState = if (speechReady) "ready" else "unavailable"
+            speechState = if (!speechReady) "unavailable" else if (waiting != null) "queued" else "ready"
+            waiting?.let { next -> main.post { if (waiting === next) { waiting = null; next() } } }
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String) { if (id == speechJob) { speechState = "speaking"; GadgetService.playbackActive(true, "speech") } }
+            override fun onStart(id: String) {
+                if (id != speechJob) return
+                speechState = "speaking"; GadgetService.playbackActive(true, "speech")
+                main.post { if (id == speechJob) pauseWhileItSpeaks() }
+            }
             override fun onDone(id: String) {
                 if (id == speechJob) { speechState = "completed"; GadgetService.playbackActive(false, "speech") }
                 emit("speech.completed", JSONObject().put("job_id", id))
@@ -168,22 +191,41 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         .put("volume", player.volume.toDouble()).put("error", mediaError ?: JSONObject.NULL)
 
     fun speak(params: JSONObject): JSONObject {
+        if (speechState == "unavailable") startEngine()   // for the next text, if this one comes too early
         require(speechReady) { "TTS engine unavailable or still initializing; install a voice in Android settings" }
         val text = params.getString("text")
         require(text.isNotBlank() && text.length <= TextToSpeech.getMaxSpeechInputLength()) { "speech text is empty or too long" }
         val locale = Locale.forLanguageTag(params.optString("language", Locale.getDefault().toLanguageTag()))
-        require((tts?.isLanguageAvailable(locale) ?: -1) >= TextToSpeech.LANG_AVAILABLE) { "requested TTS language is unavailable" }
         val rate = params.optDouble("rate", 1.0)
         require(rate.isFinite() && rate in 0.5..2.0) { "rate must be 0.5..2.0" }
+        val job = UUID.randomUUID().toString()
+        if (hasLanguage(locale) || tts?.voices != null) { say(job, text, locale, rate); return speechStatus() }
+        // Not even a list of voices: the engine is gone, not the language.
+        speechJob = job
+        waiting = {
+            try {
+                require(speechReady) { "TTS engine did not start" }
+                say(job, text, locale, rate)
+            } catch (e: IllegalArgumentException) {
+                Log.w("NativeMedia", "after a new start of the speech engine: ${e.message}")
+                speechState = if (speechReady) "error" else "unavailable"
+                emit("speech.error", JSONObject().put("job_id", job))
+            }
+        }
+        startEngine()
+        return speechStatus()
+    }
+
+    private fun hasLanguage(locale: Locale) = (tts?.isLanguageAvailable(locale) ?: -1) >= TextToSpeech.LANG_AVAILABLE
+
+    private fun say(job: String, text: String, locale: Locale, rate: Double) {
+        require(hasLanguage(locale)) { "requested TTS language is unavailable" }
         tts?.language = locale
         tts?.setSpeechRate(rate.toFloat())
-        speechJob = UUID.randomUUID().toString()
+        speechJob = job
         speechState = "queued"
-        WakeWord.pause(WakeWord.SPEECH)   // before the first sound
-        silentChecks = 0
-        main.removeCallbacks(speechWatch); main.postDelayed(speechWatch, SPEECH_CHECK_MS)
-        require(tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, speechJob) == TextToSpeech.SUCCESS) { "TTS rejected the utterance" }
-        return speechStatus()
+        pauseWhileItSpeaks()   // before the first sound
+        require(tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, job) == TextToSpeech.SUCCESS) { "TTS rejected the utterance" }
     }
 
     fun speechStatus(): JSONObject = JSONObject().put("ready", speechReady).put("state", speechState)
@@ -191,6 +233,7 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
         .put("language", tts?.voice?.locale?.toLanguageTag() ?: JSONObject.NULL)
 
     fun stopSpeech(): JSONObject {
+        waiting = null
         tts?.stop()
         speechState = "stopped"
         GadgetService.playbackActive(false, "speech")
@@ -198,6 +241,8 @@ class NativeMedia(private val context: Context, private val emit: (String, JSONO
     }
 
     fun close() {
+        waiting = null
+        speechJob = ""   // a first sound that comes now pauses nothing
         tts?.stop()
         tts?.shutdown()
         main.removeCallbacks(speechWatch)
