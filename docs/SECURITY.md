@@ -16,6 +16,8 @@ The app uses the microphone only:
 - during a voice or video call. If a call goes on after you leave its screen, a notification shows it and has a **Hang up** button. On a TV, and where that notification can't be seen, the call ends instead. When Muse shows a card during a call on a TV, the call screen stays under it, and a small sign on the card says that you are on a call;
 - while [Hey Muse](FEATURES.md#hey-muse) listens.
 
+**Muse can ring this device, but not open its microphone.** When it [asks for a call](FEATURES.md#when-muse-calls-you), the call starts only when a person presses **Answer**. The screen can come up while somebody is pressing keys for something else, so presses in its first second don't count, the remote's focus is on **Decline**, and another app's window over the button does not pass a touch on. The notification's **Answer** carries a secret that is made for that one call, so no command or other app can stand in for the press. Trusted developer mode is the exception here, too.
+
 Hey Muse is the only one that keeps the microphone on while nobody uses the device. So it has rules of its own:
 
 - **It is off until you turn it on** in Settings, where a notice first says what it does.
@@ -23,10 +25,14 @@ Hey Muse is the only one that keeps the microphone on while nobody uses the devi
 - **Nothing is sent before the words are heard.** The sound is checked on the device, and it is not saved or logged. Once the words are heard, a call starts. It begins with the last second before that moment, which holds the words themselves.
 - **Only a person at the device can start it.** Muse can open this app's screens with a command, so an open screen does not prove that anybody is there. That is why, after a restart, an update or a failure, opening the app is not enough: it waits until you touch the screen, press a key or tap its own notice. No command from Muse can do that, and none can turn the switch on. Trusted developer mode is the exception to every such rule, because its shell has the app's own rights.
 
-Two things these rules don't prevent:
+Two things the rules for Hey Muse don't prevent:
 
 - While it listens, any sound with the words in it can start a call with nobody there: a film or song in another app, media cast to another device, a TV programme, or another device. What the app itself says with `speech.say`, and the music or video that it plays, can't.
 - A TV stick that stays awake while the TV is off goes on listening, and nobody sees the sign. [How to avoid that](FEATURES.md#good-to-know).
+
+## What other people can see
+
+The [standby screen](FEATURES.md#standby-screen) shows Muse's latest card, for up to 12 hours, to everybody in the room. It is kept in memory only, not stored. You can turn that off in Settings. An alarm shows its name on a locked phone; a call from Muse does not show its reason there.
 
 ## Why each permission is present
 
@@ -34,9 +40,10 @@ Two things these rules don't prevent:
 - Bluetooth advertise/connect permissions are used only for the setup peripheral. GATT startup waits for service and advertising callbacks, binds writes/notifications/MTU to one setup peer, limits queued packets, rejects prepared writes and cleans partial startup. BLE cryptography and framing remain upstream. While setup is open, nearby Bluetooth devices can see `MuseGadget` and the last 6 characters of the device ID, because that is the device's Bluetooth name for that time.
 - Foreground-service permissions describe what the running service does: the long-running Muse connection, actual media/speech playback, and the microphone during a call or while Hey Muse is on. The notification reports observed connection state. Android's notification permission controls whether you see it; on a phone or tablet, Hey Muse and calls in the background need that.
 - Camera and record-audio permissions are optional hardware capabilities, requested when you first use them. The camera never runs in the background. The microphone does so only for a call or for Hey Muse, and [always with a visible sign](#when-the-microphone-is-on). Camera, autofocus and microphone features are declared optional so TVs remain installable.
-- Overlay access is a user-granted exemption allowing remotely requested screens/app launches when the app is in the background. On a TV, it also shows the Hey Muse sign and opens the call screen after the words. It is not used to read another app's screen or inject input. Apart from Hey Muse on a TV, foreground use does not require it.
+- Exact alarms (`USE_EXACT_ALARM`, and `SCHEDULE_EXACT_ALARM` up to Android 12) let alarms and timers ring at their minute. Full-screen notifications show an alarm or a call from Muse on a locked phone. The wake lock keeps the device awake while it rings.
+- Overlay access is a user-granted exemption allowing remotely requested screens/app launches when the app is in the background. On a TV, it also shows the Hey Muse sign, opens the call screen after the words, and shows alarms and calls from Muse. It is not used to read another app's screen or inject input. Apart from Hey Muse on a TV, foreground use does not require it.
 - Ignore-battery-optimizations is used only when you press **Battery settings** in Diagnostics & setup: it lets Android show its own Allow dialog for this app, so the connection isn't stopped to save power. The app never asks by itself.
-- Boot-completed permits restarting an already paired connection. The boot receiver starts neither native media playback nor the microphone.
+- Boot-completed permits restarting an already paired connection. The boot receiver starts neither native media playback nor the microphone. A second receiver sets the alarms again.
 
 Cleartext HTTP is enabled for explicitly chosen LAN media/Home Assistant endpoints. This is a functional tradeoff, not certificate bypass: HTTPS continues to validate certificates, media redirects cannot downgrade HTTPS, and HA redirects are refused. Prefer HTTPS and MQTT TLS on networks you do not control.
 

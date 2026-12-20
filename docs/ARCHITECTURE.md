@@ -32,6 +32,9 @@ Pairing and cloud transport run through the unchanged SDK. `GadgetService` owns 
 | Native hardware bridge | [DeviceBridge.kt](../app/src/main/java/ai/muse/gadgeteverywhere/DeviceBridge.kt) |
 | Voice and video calls | [CallSession.kt](../app/src/main/java/ai/muse/gadgeteverywhere/CallSession.kt), [voice.py](../app/src/main/python/androidtv/voice.py) |
 | Hey Muse: when it may listen, and the call it starts | [WakeWord.kt](../app/src/main/java/ai/muse/gadgeteverywhere/WakeWord.kt), [wake.py](../app/src/main/python/androidtv/wake.py) |
+| A call that Muse asks for | [IncomingCall.kt](../app/src/main/java/ai/muse/gadgeteverywhere/IncomingCall.kt) |
+| Alarms and timers, which work without the service | [Alarms.kt](../app/src/main/java/ai/muse/gadgeteverywhere/Alarms.kt), [Ringer.kt](../app/src/main/java/ai/muse/gadgeteverywhere/Ringer.kt) |
+| Standby screen and screen saver | [Standby.kt](../app/src/main/java/ai/muse/gadgeteverywhere/Standby.kt) |
 | Scenes, delivery queue and audit | [events.py](../app/src/main/python/androidtv/events.py) |
 | App-owned files and limits | [workspace.py](../app/src/main/python/androidtv/workspace.py) |
 | Home Assistant / MQTT | [integrations.py](../app/src/main/python/androidtv/integrations.py) |

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0-beta.5 — 2026-12-20
+
+**Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**
+
+- Set alarms and timers, yourself under **Home → Alarms and timers** or by asking
+  Muse. They ring on the device itself, also without a network and while the
+  service is stopped, and they are set again after a restart, an update or a
+  change of the time zone. See
+  [Alarms and timers](docs/FEATURES.md#alarms-and-timers).
+- Turn the device into a clock when nobody uses it: time, date, next alarm and
+  Muse's latest card. Open it under **Home → Standby screen**, or choose **Muse
+  standby** as Android's screen saver.
+- Muse can call you. The device rings and shows why; the microphone stays off
+  until you press **Answer**. You can turn these calls off under **Settings →
+  Voice calls**.
+- Let Muse show a card or speak at a set time, every day or on some weekdays.
+  Until now a saved scene could only repeat at an interval.
+- When Muse refuses a call, the app now says so, and offers push-to-talk or a
+  voice note instead. Calls may not be turned on for every account yet.
+- After such a refusal, Hey Muse goes on listening. Before, it stopped.
+- Chat history and file uploads are ready for the new addresses that the Muse
+  SDK is moving to.
+- Update in place over 0.5.0-beta.4: pairing, scenes, settings, the automation key
+  and custom commands are kept.
+
+The app asks for three new permissions, which Android grants by itself: exact
+alarms, showing an alarm or a call on a locked screen, and staying awake while
+it rings.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0-beta.4 — 2026-12-20
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

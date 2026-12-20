@@ -54,7 +54,7 @@ For ADB-only setup, the legacy `muse_token.txt` import in the app’s external `
 
 ## Optional Android permissions
 
-**Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches and, on a TV, Hey Muse. **Battery settings** asks Android to let this app run in the background (an Allow dialog on most phones); where there is no such dialog it opens the system's battery list instead. That can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
+**Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches and, on a TV, Hey Muse, the screen of an alarm and calls from Muse. **Battery settings** asks Android to let this app run in the background (an Allow dialog on most phones); where there is no such dialog it opens the system's battery list instead. That can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
 
 Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Test version 0.5.0-beta.3 adds [Hey Muse](FEATURES.md#hey-muse), which listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving a change there stops the service; return Home and start it again.
 
@@ -70,6 +70,8 @@ Camera and microphone permission are requested in their visible flows. Capture r
 | Media URL fails | Use a direct playable media URL or workspace file, not a webpage URL; inspect Check playback |
 | Background app launch blocked | Grant overlay access under Diagnostics & setup |
 | Cast video is black in screenshots | Some receivers use a hardware overlay; film the physical TV for video evidence |
+| Call ends at once with "Muse refused the call (HTTP 404)" | Muse did not open the call; calls may not be turned on for your account yet. Use push-to-talk or a voice note. [More](FEATURES.md#voice-and-video-calls) |
+| An alarm sounds, but nothing shows | Open the app to stop it. On a TV, grant overlay access under Diagnostics & setup |
 | Hey Muse stopped after a restart or an update | Open the app and touch the screen or press a key. [More about Hey Muse](FEATURES.md#when-it-pauses-or-stops) |
 | Camera/voice unavailable | This hardware may not have a camera, microphone or speech recognizer. Check Device capabilities |
 

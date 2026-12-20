@@ -58,6 +58,8 @@ internal, so look at them first when a bump fails:
 | `config._SDK_TOKEN` | `pairing.py` | Validates a pasted token |
 | `config.owner_lock` | `env.py` | Converts a pairing from 0.1 to 0.3 |
 | `VideoCall`, `VoiceCall`'s clean-up fields and `speech_timeout` | `voice.py`, `wake.py` | Video calls, confirmed call ends, and calls nobody speaks in |
+| `VoiceCall`'s and `VideoCall`'s arguments, `streaming.HTTPStatusError`, the text of `video_call.CallRejected` | `voice.py` | Passes the device only to an SDK that takes it, and tells a refused call from other failures |
+| `/chat/history` and `/fs/upload`, with `/api/gadget/*` once those are gone | `chat.py` | Chat history and file upload, before and after upstream's move |
 | `wakeword`, `wakeword_input`, `rtc.opus` | `wake.py`, `natives.py` | Hey Muse, and whether both features work here |
 | `linux/wakeword/build.sh` | `scripts/build_native.py` | Same sources and flags for the Android library; a test compares them |
 | `pair._SystemNetwork`, `pair.FIRST_PROBE_WAIT_S` | `pairing.py` | The network check setup reads, answered from a cache so `get_device_info` isn't held up |
