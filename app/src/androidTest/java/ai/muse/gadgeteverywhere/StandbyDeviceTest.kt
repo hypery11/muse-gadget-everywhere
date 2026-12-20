@@ -132,19 +132,21 @@ class StandbyDeviceTest {
     private fun dreaming(block: () -> Unit) {
         org.junit.Assume.assumeTrue("needs adb root", shell("id -u").trim() == "0")
         val names = listOf("screensaver_enabled", "screensaver_components")
+        val asksByCommand = "start-dreaming" in shell("cmd dreams help")
         val saved = names.map { shell("settings get secure $it").trim() }
         try {
             shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")   // as the app asks for on a TV
             shell("settings put secure ${names[0]} 1"); shell("settings put secure ${names[1]} ${ComponentName(context, StandbyDream::class.java).flattenToString()}")
             shell("input keyevent KEYCODE_HOME")
             eventually("no screen of the app") { GadgetApplication.visibleActivity.get() == null }
-            shell("cmd dreams start-dreaming")
+            // Android 7 has no command for it, only the screen that a launcher's shortcut opens.
+            shell(if (asksByCommand) "cmd dreams start-dreaming" else "am start -n com.android.systemui/.Somnambulator")
             eventually("the screen saver") { shell("dumpsys power").contains("mWakefulness=Dreaming") && shell("dumpsys dreams").contains("StandbyDream") }
             block()
             eventually("the display is awake again") { shell("dumpsys power").contains("mWakefulness=Awake") }
         } finally {
             onMain { Ringer.stop(); IncomingCall.decline() }
-            shell("cmd dreams stop-dreaming"); shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
+            shell(if (asksByCommand) "cmd dreams stop-dreaming" else "input keyevent KEYCODE_WAKEUP"); shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
             names.zip(saved).forEach { (name, value) -> shell(if (value == "null") "settings delete secure $name" else "settings put secure $name $value") }
         }
     }
