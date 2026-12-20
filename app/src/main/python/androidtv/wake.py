@@ -270,13 +270,18 @@ def _outcome(task, call, hung: bool, stop_event, listener, bridge):
     if stop_event.is_set():
         voice._emit(listener, {"type": "call_ended", "reason": "stopped"})
         return STOPPED, False
+    exc = asyncio.CancelledError() if task.cancelled() else task.exception()
+    if isinstance(exc, voice.CallRefused):   # there never was a call, so nothing can still be open: listen again
+        if hung:
+            return _call_ended(listener, "hung_up"), False
+        _call_failed(listener, exc)
+        return None, True
     # A call whose end-call was not confirmed may still be open: no second call after it. (cleanup_cancelled
     # alone is not that: upstream sets it when a hang-up reaches a clean-up that then completes.)
     unconfirmed = getattr(call, "cleanup_error", None)
     if unconfirmed is not None:
         _call_failed(listener, unconfirmed, f"The call failed ({type(unconfirmed).__name__})")
         return _failure(unconfirmed), False
-    exc = asyncio.CancelledError() if task.cancelled() else task.exception()
     if exc is None:
         return _call_ended(listener, task.result()), False
     if hung:   # any other failure only says what the call met first, as in voice._run
@@ -301,7 +306,8 @@ def _call_failed(listener, exc: BaseException, text: str | None = None) -> None:
     log.warning("hey muse: call failed (%s)", type(exc).__name__)
     if text is None:
         text = NO_CALL_AUDIO if isinstance(exc, _NoCallAudio) else voice.error_text(exc)
-    voice._emit(listener, {"type": "call_failed", "error": text})
+    code = voice.error_code(exc)
+    voice._emit(listener, {"type": "call_failed", "error": text, **({"code": code} if code else {})})
 
 
 async def _call(source, wake_input, listener, options, state, stop_event) -> str:

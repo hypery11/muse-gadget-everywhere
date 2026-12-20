@@ -269,6 +269,61 @@ def test_history_id_is_carried_only_when_it_is_a_non_empty_string(monkeypatch):
         {"role": "user", "text": "d", "id": "m9"}, {"role": "assistant", "text": "e", "id": "m10"}]}
 
 
+class MovedSession(FakeSession):
+    """A Muse whose old routes answer [old]; what it has moved to answers [new]."""
+
+    def __init__(self, old, new):
+        super().__init__(None)
+        self.old, self.new = old, new
+
+    async def request(self, method, path, body=b"", **kw):
+        self.calls.append((method, path, body, kw))
+        return self.new if path.startswith("/api/gadget/") else self.old
+
+
+GONE = {"ok": False, "status": 404, "response": None}
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_history_goes_to_the_gadget_api_once_the_old_route_is_gone(monkeypatch, status):
+    rows = {"messages": [{"role": "user", "text": "hi"}]}
+    s = MovedSession({"ok": False, "status": status, "response": None}, {"ok": True, "status": 200, "response": rows})
+    patch_session(monkeypatch, s)
+    assert chat.history(200) == {"ok": True, "messages": [{"role": "user", "text": "hi"}]}
+    assert [c[:2] for c in s.calls] == [("GET", "/chat/history?limit=200"),
+                                        ("GET", "/api/gadget/chat/history?limit=50")]   # its pages hold 50
+    assert "service" not in s.calls[0][3] and s.calls[1][3]["service"] == "gadget"
+
+
+def test_history_stays_on_a_route_that_answers(monkeypatch):
+    s = MovedSession({"ok": False, "status": 403, "response": None}, {"ok": True, "status": 200, "response": []})
+    patch_session(monkeypatch, s)
+    assert chat.history()["status"] == 403
+    assert len(s.calls) == 1
+
+
+def test_history_reports_the_first_refusal_when_neither_route_is_there(monkeypatch):
+    s = MovedSession(GONE, {"ok": False, "status": 403, "response": None})
+    patch_session(monkeypatch, s)
+    assert chat.history() == {"ok": False, "status": 404, "error": "History isn't available to this device"}
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_upload_goes_to_the_gadget_api_once_the_old_route_is_gone(monkeypatch, overwrite):
+    s = MovedSession(GONE, {"ok": True, "status": 200, "response": {}})
+    patch_session(monkeypatch, s)
+    assert chat.upload("a b.txt", b"data", "text/plain", overwrite) == {"ok": True, "path": "gadget-data/a_b.txt"}
+    method, path, body, kw = s.calls[1]
+    assert (method, body, kw["service"]) == ("PUT", b"data", "gadget")   # the bytes themselves, no form
+    assert path == ("/api/gadget/files?path=gadget-data%2Fa_b.txt&create_parent=true"
+                    + ("&overwrite=true" if overwrite else ""))
+
+
+def test_upload_over_the_gadget_api_still_tells_an_existing_file(monkeypatch):
+    patch_session(monkeypatch, MovedSession(GONE, {"ok": False, "status": 409, "response": None}))
+    assert chat.upload("a.txt", b"data", "text/plain")["error"] == chat.EXISTS
+
+
 def _captured_row(role, text, seq, content=None, ready=True):
     """One chat_events row in the shape a real Muse returned (key names and types; values are made up)."""
     context = {"chat_id": "chat-1", "chat_kind": "main", "delivery_channel": "app", "device_id": "dev-1",
@@ -322,11 +377,16 @@ class VoiceSession:
     def __init__(self):
         self.bodies = []
 
-    async def _post_chat(self, body):
-        self.bodies.append(body)
+    async def _post_chat(self, *args, **kwargs):
+        self.bodies.append(next(a for a in args if isinstance(a, dict)))
         return {"ok": True, "status": 200}
 
-    send_voice = __import__("musegadget.link_client", fromlist=["LinkSession"]).LinkSession.send_voice
+    def __getattr__(self, name):
+        """Upstream splits its sending into private steps, and renames them: all but the posting itself is the SDK's."""
+        from musegadget.link_client import LinkSession
+        if name.startswith("_post") and name != "_post_with_items":
+            return self._post_chat
+        return getattr(LinkSession, name).__get__(self)
 
 
 class VoiceService:

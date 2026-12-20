@@ -11,9 +11,11 @@ Nothing here logs audio, transcripts, tokens or node ids: failures are logged an
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import math
+import re
 import threading
 
 # natives applies the library-location hooks, so it must come before upstream's rtc modules load.
@@ -23,6 +25,7 @@ from musegadget import __version__, config, identity, server_hosts
 from musegadget.link_client import DeviceDescription, LinkSession
 from musegadget.muse_api import FETCH_TIMEOUT_S, api_root, fetch_vms_with_status, vm_session_id
 from musegadget.service import select_vm
+from musegadget.streaming import HTTPStatusError
 from musegadget.voice_audio import WavAudio
 from musegadget.voice_call import (FRAME_BYTES, TRANSPORT_READY_TIMEOUT_S, PlaybackFlushed, ResponseStarted,
                                    TranscriptDelta, TranscriptDone, VoiceCall, Working, positive_seconds)
@@ -48,6 +51,10 @@ MIC_STOPPED = "Microphone stopped"
 CALL_AUDIO_STOPPED = "Call audio stopped"   # the speaker went; the microphone did not
 BAD_OPTIONS = "Invalid call options"
 NO_VIDEO = "Video calls aren't available on this device"
+# "may": Meta has not said why, but many devices get this from accounts whose own app shows no call button either.
+REFUSED = "Muse refused the call (HTTP {}). Calls may not be turned on for your account yet."
+CALLS_REFUSED = "calls_refused"             # the code beside that text, for the screens
+REFUSED_STATUSES = frozenset({403, 404})
 VIDEO_EVENT_S = 1.0   # the video event goes at most this often
 FRAME_POLL_S = 0.01   # how often a call looks for the next captured frame (they come every 40 ms)
 
@@ -78,12 +85,46 @@ class _NoVm(Exception):
     pass
 
 
+class CallRefused(Exception):
+    """Muse answered the request for a call with HTTP 403 or 404: there never was a call."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
 class _EndNotConfirmed(Exception):
     """The call's end-call was not confirmed: Muse may still hold it open (D57). Carries the cleanup failure."""
 
     def __init__(self, cause: BaseException) -> None:
         super().__init__(type(cause).__name__)
         self.cause = cause
+
+
+_VIDEO_REFUSAL = re.compile(r"(?!end-call).* failed \(HTTP (\d{3})\)")   # upstream's CallRejected has only this text
+
+
+def _refused_status(exc: BaseException, video: bool) -> int | None:
+    """The status with which Muse refused to open this call, or None when it failed in another way."""
+    status = None
+    if isinstance(exc, HTTPStatusError):
+        status = exc.status
+    elif video:
+        from musegadget.video_call import CallRejected
+        match = _VIDEO_REFUSAL.fullmatch(str(exc)) if isinstance(exc, CallRejected) else None
+        status = int(match[1]) if match else None
+    return status if status in REFUSED_STATUSES else None
+
+
+def call_arguments(call_type, node_id: str, **rest) -> dict:
+    """The arguments for ``call_type``. A newer SDK takes the device and the chat from the connection and refuses to be
+    told them, so those two go only where they are still taken; anything else that is refused has to fail."""
+    arguments = {"device_id": node_id, "thread_id": None, **rest}
+    parameters = inspect.signature(call_type).parameters
+    if any(p.kind is p.VAR_KEYWORD for p in parameters.values()):
+        return arguments
+    return {name: value for name, value in arguments.items()
+            if name not in ("device_id", "thread_id") or name in parameters}
 
 
 class AndroidAudio:
@@ -332,7 +373,7 @@ def _run(make_audio, owns_audio: bool, realtime: bool, listener, options_json: s
     except (asyncio.CancelledError, Exception) as exc:
         # After a hang-up any other failure only says what it met first: Kotlin closes the audio at once, and
         # Python 3.11's wait_for can swallow the cancel as the step it waits for fails by itself.
-        return _hung_up() or _failed(error_text(exc))
+        return _hung_up() or _failed(error_text(exc), error_code(exc))
     finally:
         if owns_audio and audio is not None:
             try:
@@ -351,12 +392,19 @@ def error_text(exc: BaseException) -> str:
         return NOT_CONNECTED
     if isinstance(exc, _NoVm):
         return NO_VM
+    if isinstance(exc, CallRefused):
+        return REFUSED.format(exc.status)
     if isinstance(exc, _EndNotConfirmed):
         return f"The call failed ({type(exc.cause).__name__})"
     if isinstance(exc, asyncio.TimeoutError):
         return NO_PICKUP
     # Exception text from network and device libraries may carry credentials or call content.
     return f"The call failed ({type(exc).__name__})"
+
+
+def error_code(exc: BaseException) -> str | None:
+    """What the screens go by, beside the text; most failures have none."""
+    return CALLS_REFUSED if isinstance(exc, CallRefused) else None
 
 
 async def _nothing(session) -> None:
@@ -372,9 +420,9 @@ def _hung_up() -> str | None:
     return json.dumps({"ok": True, "reason": "hung_up"})
 
 
-def _failed(error: str) -> str:
+def _failed(error: str, code: str | None = None) -> str:
     log.warning("voice call: %s", error)
-    return json.dumps({"ok": False, "error": error})
+    return json.dumps({"ok": False, "error": error, **({"code": code} if code else {})})
 
 
 def _hang_up_requested() -> bool:
@@ -448,10 +496,10 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
         if video is None:
-            call = VoiceCall(session, device_id=node_id, thread_id=None,
-                             half_duplex=not options["full_duplex"], mic_threshold=0,
-                             idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
-                             on_event=lambda event: _forward(listener, event), **(call_extra or {}))
+            call = VoiceCall(session, **call_arguments(
+                VoiceCall, node_id, half_duplex=not options["full_duplex"], mic_threshold=0,
+                idle_timeout=options["idle_timeout"], overall_timeout=options["overall_timeout"],
+                on_event=lambda event: _forward(listener, event), **(call_extra or {})))
         else:
             call = _load_video_call()(session, device_id=node_id, video_output=video,
                              half_duplex=not options["full_duplex"],
@@ -484,6 +532,10 @@ async def _invoke(audio, realtime: bool, listener, options: dict, *, source=None
                 raise
             return "capture_backlog"
         except Exception as exc:
+            status = _refused_status(exc, video is not None)
+            if status is not None:
+                # Upstream ends even a call that was never admitted, and is refused again. That leaves nothing open.
+                raise CallRefused(status) from None
             # D57: a call whose end could not be confirmed failed, whatever else went wrong with it.
             unconfirmed = getattr(call, "cleanup_error", None)
             if unconfirmed is not None and not isinstance(exc, _EndNotConfirmed):

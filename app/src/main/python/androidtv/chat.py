@@ -13,6 +13,7 @@ import re
 import socket
 import threading
 import uuid
+from urllib.parse import urlencode
 
 from musegadget import config
 from musegadget.link_client import MAX_IMAGE_BYTES, MAX_VOICE_BYTES
@@ -194,12 +195,22 @@ def parse_history(response) -> list[dict]:
     return messages
 
 
+# The old routes are still the ones that answer; upstream is moving to these (its PR 879) without keeping the old.
+MOVED = frozenset({404, 410})
+GADGET_HISTORY_PAGE = 50
+
+
 def history(limit: int = 20) -> dict:
     limit = max(1, min(int(limit), 200))
 
     async def call(session):
-        return await session.request("GET", f"/chat/history?limit={limit}",
-                                     headers=session._http_headers())
+        reply = await session.request("GET", f"/chat/history?limit={limit}",
+                                      headers=session._http_headers())
+        if reply.get("status") not in MOVED:
+            return reply
+        newer = await session.request("GET", f"/api/gadget/chat/history?limit={min(limit, GADGET_HISTORY_PAGE)}",
+                                      headers=session._http_headers(), service="gadget")
+        return newer if newer.get("ok") else reply
 
     try:
         reply = service.with_session(call, 30)
@@ -262,9 +273,15 @@ def upload(name: str, data: bytes, mime: str, overwrite: bool = False) -> dict:
 
     async def call(session):
         from musegadget.link_client import Header
-        return await session.request(
+        reply = await session.request(
             "POST", "/fs/upload", body, timeout=120,
             headers=session._http_headers([Header("Content-Type", content_type)]))
+        if reply.get("status") not in MOVED:
+            return reply
+        query = {"path": path, "create_parent": "true", **({"overwrite": "true"} if overwrite else {})}
+        return await session.request(
+            "PUT", "/api/gadget/files?" + urlencode(query), data, timeout=120, service="gadget",
+            headers=session._http_headers([Header("Content-Type", _clean_mime(mime))]))
 
     try:
         reply = service.with_session(call, 130)

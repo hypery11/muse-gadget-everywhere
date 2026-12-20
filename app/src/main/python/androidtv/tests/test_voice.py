@@ -659,7 +659,7 @@ def frames_dropped(capture, source, send_s, seconds, monkeypatch):
     loop = _VirtualLoop(clock)
 
     async def run():
-        call = VoiceCall(object(), device_id=NODE_ID)
+        call = VoiceCall(object(), **voice.call_arguments(VoiceCall, NODE_ID))
 
         async def send(event):
             clock.now += send_s
