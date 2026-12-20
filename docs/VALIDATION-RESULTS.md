@@ -1,5 +1,57 @@
 # Validation summary
 
+## 0.5.0-beta.5 — 2026-12-21
+
+This update adds alarms and timers, a standby screen, calls from Muse that ring until someone answers, and scenes at a set time of day. When Muse refuses a call, the app now says so, and Hey Muse goes on listening. Muse can speak again after the device's speech engine was updated. With a remote, the settings, voice and camera pages now open with something selected. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a clean checkout, and the device tests ran on those APK files. Afterwards only this page and the changelog's date changed.
+
+| Check | Result and scope |
+| --- | --- |
+| Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,654 passed, 27 skipped, none failed |
+| Overlay tests alone | 389 passed; 390 passed with the SDK code of an open pull request that moves the chat history and upload addresses |
+| Android unit tests (JVM) | 64 passed |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 47 warnings and 2 baseline warnings per variant |
+| Packaged files | Both CA lists passed; both native libraries are there for every ABI; the modern build's 152 native libraries met 16 KiB alignment; versionCode 11; the same signing certificate as the published 0.5.0-beta.4 |
+| Repository checks | Public-file policy, documentation links and 53 script tests passed; no credentials found in the published tree |
+| Broken on purpose | The safeguards of alarms, calls from Muse and the standby screen were taken out one at a time, and the tests noticed every one but one. The exception is the rule that an alarm or call screen counts as left only after it had the focus: the tests also pass without it on these emulators, so it is a precaution and not a tested behavior |
+
+### Device tests
+
+Each cell is passed / skipped. A "Failed" count is given only where tests failed. On each emulator the app was installed fresh, and then each class ran once, one after another. The Play Store was turned off meanwhile, because its updates had ended the speech engine in the middle of a test.
+
+| Device | Build | Runtime | Parity | Alarms | Calls | Calls from Muse | Video calls | Hey Muse | Standby | Bluetooth name | Native libraries | Cloud |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Emulator, API 24 (Android 7.0) | Universal | 9 / 6 | 82 / 22 | 25 / 0 | 82 / 18, 1 failed | 17 / 0 | 41 / 4 | 122 / 32 | 10 / 0 | 23 / 7 | 4 / 2 | 1 / 7 |
+| Emulator, API 34 TV | Universal | 11 / 4 | 92 / 12 | 25 / 0 | 96 / 5 | 17 / 0 | 43 / 2 | 142 / 12 | 8 / 2 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 | Universal | 11 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 17 / 0 | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 with 16 KiB pages | Modern | 11 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 17 / 0 | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
+
+The one failure is `voiceNoteRecordsAWavUnderTheCap` on API 24, as in 0.5.0-beta.2 to 0.5.0-beta.4: in one second it recorded 38,444 bytes instead of about 32,044, and the same in three repeats. That emulator's microphone delivers sound faster than real time. The code that records is the same as in 0.5.0-beta.4.
+
+These checks found four mistakes, which were corrected before this build. The tests for each fail on a build without the correction and pass on this one.
+
+- With a remote, the settings, voice, camera and alarms pages opened with the focus on the page itself, so all of it was lit up and nothing was selected. Three of these pages have been like that in earlier versions.
+- The first correction of that made the keyboard open by itself on a TV.
+- Once the device's speech engine had been updated or stopped by force, Muse could not speak until the app's service was started again. Earlier versions do that too. On the API 35 emulator this was seen with the real engine, after it was installed again over itself as an update does, and after a forced stop. Now the engine is started again and the text is said then. In the device tests Muse spoke again after a forced stop of the real engine on all four emulators. A text is still lost when the engine ends while it is being said.
+- A speech engine that has just started can take more than a second before it begins. Hey Muse then listened again while Muse spoke. Earlier versions do that too.
+
+The skips are by design:
+
+- The opt-in tests, the no-microphone check, and the tests that run only on a TV or only on a phone or tablet are the same as in 0.5.0-beta.4.
+- The two tests of an alarm and a call from Muse over the screen saver need a rooted image, which the TV image is not. So on a TV this is not shown.
+- On API 24, the tests that need a newer Android, a speech recognizer, a Bluetooth adapter that can advertise or another voice are the same as in 0.5.0-beta.4. New among them is the check that the app's Python follows the device's time zone: that image has no command to change the zone.
+
+On the API 35 emulator with a PIN set, three more tests ran on this build: an alarm rings and can be stopped over the lock screen, and a call from Muse can be answered only after the PIN, with and without the permission to display over other apps. All three passed in each of three runs. The alarm test waits up to a minute for the alarm's screen. Right after an emulator had started, Android took 12 to 17 seconds to show it, longer than the 15 seconds this test first allowed. They are not part of the app's test files. The TV image has no lock screen.
+
+What these tests use in place of the real thing: a stand-in for Muse; the emulators' own Bluetooth adapter, with nothing listening; speech from each device's text-to-speech engine instead of people; generated video clips, decoded by the emulators' own decoders; in the tests about missed alarms, a time given to the app instead of a night's wait. Whether Muse itself sets an alarm or calls the device when asked needs an account, and was not part of these tests.
+
+### Updates
+
+| Check | Result and scope |
+| --- | --- |
+| In-place update from the published 0.5.0-beta.4 APK, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.4, two settings were changed and two scenes saved, one of them repeating at an interval. After the update the app's 8 settings and data files were byte-identical, the settings and both scenes were there, and the first scene ran. A scene for a set time could be saved and a timer set; that they go off is shown by the device tests and not here. There was no crash report. Nothing was paired and the network was off, so connecting to Muse again after an update was not tested |
+
+Bluetooth headsets and the remote's microphone are not in this version.
+
 ## 0.5.0-beta.4 — 2026-12-20
 
 This update makes the device's Bluetooth name one that the Muse app lists while pairing, shows Muse's cards inside a TV's call screen, pauses "Hey Muse" while the app plays music or video, and moves to the Muse SDK of 18 December 2026. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a fresh clone, and the device tests ran on those APK files. Afterwards only one test and this page changed.
