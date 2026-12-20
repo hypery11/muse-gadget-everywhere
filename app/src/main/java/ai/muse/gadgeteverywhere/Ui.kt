@@ -227,6 +227,8 @@ object Ui {
         val scroll = view.apply {
             setBackgroundColor(context.brand(R.color.bg))
             addView(center)
+            // While a long text is scrolled with a remote the page has the focus. Android would light up all of it.
+            if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         }
         // Short screens (pair) sit centered instead of hugging the top;
         // tall screens that scroll keep their top anchor untouched.
@@ -239,6 +241,9 @@ object Ui {
                         val pad = spare / 2
                         center.setPadding(0, pad, 0, pad)
                     }
+                    // With a remote the page opens with the focus on itself and nothing to press, unless the screen chose a place.
+                    val focused = scroll.rootView.findFocus()
+                    if (!scroll.isInTouchMode && (focused == null || focused === scroll)) center.requestFocus()
                 }
             },
         )

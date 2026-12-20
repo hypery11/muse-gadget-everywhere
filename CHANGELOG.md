@@ -20,6 +20,8 @@
 - When Muse refuses a call, the app now says so, and offers push-to-talk or a
   voice note instead. Calls may not be turned on for every account yet.
 - After such a refusal, Hey Muse goes on listening. Before, it stopped.
+- With a remote, the settings, voice and camera pages now open with something
+  selected. Before, the whole page was lit up until you pressed a key.
 - Chat history and file uploads are ready for the new addresses that the Muse
   SDK is moving to.
 - Update in place over 0.5.0-beta.4: pairing, scenes, settings, the automation key

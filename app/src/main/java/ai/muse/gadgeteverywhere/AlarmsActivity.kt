@@ -15,6 +15,8 @@ import ai.muse.gadgeteverywhere.Ui.dp
 class AlarmsActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var line: TextView
+    private lateinit var name: EditText
+    private var deletes = emptyList<View>()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -31,7 +33,7 @@ class AlarmsActivity : Activity() {
             content.addView(edit)
             return edit
         }
-        val name = field(R.string.alarms_label, InputType.TYPE_CLASS_TEXT, "alarms_label")
+        name = field(R.string.alarms_label, InputType.TYPE_CLASS_TEXT, "alarms_label")
         content.addView(Ui.sectionTitle(this, getString(R.string.alarms_add)))
         val time = field(R.string.alarms_time, InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME, "alarms_time")
         val names = java.text.DateFormatSymbols.getInstance().shortWeekdays
@@ -52,6 +54,8 @@ class AlarmsActivity : Activity() {
             }
         })
         setContentView(scroll)
+        // Not on the first Delete, where one press too many of the remote's OK key costs an alarm. By touch nothing needs the focus.
+        scroll.post { if (!scroll.isInTouchMode) name.requestFocus() }
     }
 
     private fun attempt(set: () -> Alarm) {
@@ -71,6 +75,7 @@ class AlarmsActivity : Activity() {
     }
 
     private fun refresh() {
+        val focused = deletes.indexOfFirst { it.isFocused }
         list.removeAllViews()
         for (alarm in Alarms.missed(this)) list.addView(Ui.bodyText(this, 15f).apply {
             tag = "alarms_missed"
@@ -79,7 +84,7 @@ class AlarmsActivity : Activity() {
         })
         val alarms = Alarms.all(this)
         if (alarms.isEmpty()) list.addView(Ui.bodyText(this).apply { setText(R.string.alarms_none) })
-        for (alarm in alarms) {
+        deletes = alarms.map { alarm ->
             val title = alarm.label.ifEmpty { getString(if (alarm.isTimer) R.string.alarms_timer_name else R.string.alarm_title) }
             val card = Ui.card(this)
             card.addView(Ui.bodyText(this, 18f).apply { text = title })
@@ -87,13 +92,17 @@ class AlarmsActivity : Activity() {
                 text = if (alarm.days.isEmpty()) whenIt(alarm) else getString(R.string.alarms_repeats, whenIt(alarm), onDays(alarm.days))
                 setTextColor(getColor(R.color.ink_dim))
             })
-            card.addView(Ui.secondaryButton(this, getString(R.string.alarms_delete)).apply {
+            val delete = Ui.secondaryButton(this, getString(R.string.alarms_delete)).apply {
                 tag = "alarms_delete"
                 contentDescription = getString(R.string.alarms_delete_one, title)
                 setOnClickListener { Alarms.delete(context, alarm.id); refresh() }
-            })
+            }
+            card.addView(delete)
             list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            delete
         }
+        // The button with the focus is gone now: go on at the same place.
+        if (focused >= 0) (deletes.getOrNull(focused) ?: deletes.lastOrNull() ?: name).requestFocus()
     }
 
     override fun onResume() { super.onResume(); refresh() }

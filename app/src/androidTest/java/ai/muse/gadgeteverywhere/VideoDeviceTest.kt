@@ -936,7 +936,9 @@ class VideoDeviceTest {
     @Test fun aKeyframeThatNeverFitsStopsVideo() {
         val clip = TestVideo.clip()
         val sets = H264.parameterSets(clip.units[0])!!
-        val huge = sets.sps + sets.pps + ByteArray(16 * 1024 * 1024).also { it[3] = 1; it[4] = 0x65 }
+        // Made in one piece: an app on Android 7 may have 48 MB in all.
+        val head = sets.sps + sets.pps + byteArrayOf(0, 0, 0, 1, 0x65)
+        val huge = head.copyOf(head.size + 16 * 1024 * 1024)
         val watched = Watched()
         val video = video(watched)
         video.attach(screen().surface)

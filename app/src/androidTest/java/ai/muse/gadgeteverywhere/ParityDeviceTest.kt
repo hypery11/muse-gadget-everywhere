@@ -1714,6 +1714,17 @@ class ParityDeviceTest {
         }
     }
 
+    @Test fun tvNoPageOpensTheKeyboardAtStart() {
+        tvOnly()
+        for (page in listOf(AlarmsActivity::class.java, SettingsActivity::class.java, CameraActivity::class.java, VoiceActivity::class.java))
+            androidx.test.core.app.ActivityScenario.launch<android.app.Activity>(Intent(context, page)).use { scenario ->
+                var activity: android.app.Activity? = null
+                scenario.onActivity { activity = it }
+                settledWithFocus(activity!!)
+                assertFalse("${page.simpleName}: the keyboard opened by itself", imeShown())
+            }
+    }
+
     @Test fun tvChatKeyboardStaysClosedAtStart() {
         tvOnly()
         val old = ChatClient.sender

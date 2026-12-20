@@ -51,7 +51,8 @@ class VoiceActivity : Activity(), RecognitionListener {
             setHintTextColor(getColor(R.color.ink_dim))
         }
         content.addView(transcript)
-        content.addView(Ui.primaryButton(this, getString(R.string.voice_listen)).apply { setOnClickListener { startListening() } })
+        val listen = Ui.primaryButton(this, getString(R.string.voice_listen)).apply { setOnClickListener { startListening() } }
+        content.addView(listen)
         content.addView(Ui.secondaryButton(this, getString(R.string.voice_stop)).apply { setOnClickListener { if (waiting || starting) giveUpStart() else recognizer?.stopListening() } })
         content.addView(Ui.primaryButton(this, getString(R.string.voice_send)).apply {
             setOnClickListener {
@@ -81,6 +82,7 @@ class VoiceActivity : Activity(), RecognitionListener {
             }
         })
         setContentView(scroll)
+        listen.requestFocus()   // with a remote; the text field above it is for corrections
     }
     private fun startListening() {
         if (listening || busyWithCall()) return

@@ -97,18 +97,18 @@
         <activity
             android:name=".PairActivity"
             android:exported="false" />
-        <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="stateHidden" />
         <activity android:name=".LicensesActivity" android:exported="false" />
         <activity android:name=".ProbeActivity" android:exported="false" />
         <activity android:name=".DisplayActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".CallActivity" android:exported="false" android:launchMode="singleTop" />
-        <activity android:name=".VoiceActivity" android:exported="false" />
+        <activity android:name=".VoiceActivity" android:exported="false" android:windowSoftInputMode="stateHidden" />
         <activity android:name=".CameraActivity" android:exported="false" />
         <service
             android:name=".GadgetService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaPlayback|microphone" />
-        <activity android:name=".AlarmsActivity" android:exported="false" />
+        <activity android:name=".AlarmsActivity" android:exported="false" android:windowSoftInputMode="stateHidden" />
         <activity
             android:name=".IncomingCallActivity"
             android:exported="false"

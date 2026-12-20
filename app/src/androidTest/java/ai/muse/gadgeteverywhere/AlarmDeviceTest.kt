@@ -369,6 +369,26 @@ class AlarmDeviceTest {
         assertTrue("one that rings is not lost for that", onMain { Alarms.all(context) }.any { it.label == "Tea" })
     }
 
+    @Test fun withARemoteThePageAlwaysHasAPlaceToGoOn() = withApp {
+        for (label in listOf("One", "Two")) onMain { Alarms.setTimer(context, 3600, label) }
+        val before = GadgetApplication.visibleActivity.get()!!
+        onMain { before.startActivity(Intent(before, AlarmsActivity::class.java)) }
+        eventually("the page") { GadgetApplication.visibleActivity.get().let { it != null && it !== before && it.hasWindowFocus() } }
+        val page = GadgetApplication.visibleActivity.get()!!
+        fun focus() = onMain { page.currentFocus?.tag }
+        fun deletes() = onMain {
+            val list = page.window.decorView.findViewWithTag<android.view.ViewGroup>("alarms_list")
+            (0 until list.childCount).mapNotNull { list.getChildAt(it).findViewWithTag<View>("alarms_delete") }
+        }
+        assertEquals(2, deletes().size)
+        eventually("not on a Delete, where one press too many costs an alarm") { focus() == "alarms_label" }
+        deletes().first().let { first -> onMain { assertTrue(first.requestFocus()); first.performClick() } }
+        assertEquals("on the other one", listOf(true), deletes().map { onMain { it.isFocused } })
+        deletes().single().let { last -> onMain { last.performClick() } }
+        assertEquals("nothing is left to delete", "alarms_label", focus())
+        onMain { page.finish() }
+    }
+
     @Test fun thePageSetsListsAndDeletes() {
         ActivityScenario.launch<Activity>(Intent(context, AlarmsActivity::class.java)).use { scenario ->
             fun <T> page(block: (View) -> T): T { var out: T? = null; scenario.onActivity { out = block(it.window.decorView) }; return out!! }

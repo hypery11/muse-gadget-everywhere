@@ -49,6 +49,29 @@ class RuntimeDeviceTest {
         eventually { GadgetApplication.visibleActivity.get()?.let { screenClass.isInstance(it) && !it.isFinishing } == true }
         return requireNotNull(GadgetApplication.visibleActivity.get())
     }
+    /** Otherwise Android gives the focus to the page itself, which lights up all of it and leaves nothing to press. */
+    @Test fun aPageOpenedWithARemoteHasSomethingToPress() {
+        fun <T> onMain(block: () -> T): T { var result: Result<T>? = null; instrumentation.runOnMainSync { result = runCatching(block) }; return result!!.getOrThrow() }
+        val first = openScreen(AlarmsActivity::class.java)
+        eventually { onMain { first.hasWindowFocus() } }
+        instrumentation.setInTouchMode(false)   // Android takes it only from the app in front
+        for (page in listOf(SettingsActivity::class.java, VoiceActivity::class.java, CameraActivity::class.java, AlarmsActivity::class.java)) {
+            onMain { GadgetApplication.visibleActivity.get()!!.startActivity(Intent(first, page)) }
+            eventually { onMain { GadgetApplication.visibleActivity.get().let { it !== first && page.isInstance(it) && it!!.hasWindowFocus() } } }
+            val screen = GadgetApplication.visibleActivity.get()!!
+            val end = SystemClock.elapsedRealtime() + 5000
+            fun focused() = onMain { screen.currentFocus }
+            while (SystemClock.elapsedRealtime() < end && focused().let { it == null || it is android.widget.ScrollView }) Thread.sleep(50)
+            val focus = focused()
+            assertTrue("${page.simpleName}: the focus is on $focus", focus is android.widget.Button || focus is android.widget.EditText)
+            val around = generateSequence(focus!!.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().first()
+            if (android.os.Build.VERSION.SDK_INT >= 26) assertFalse("${page.simpleName} is lit up while it scrolls", around.defaultFocusHighlightEnabled)
+            onMain { screen.finish() }
+            eventually { onMain { GadgetApplication.visibleActivity.get() === first && first.hasWindowFocus() } }
+        }
+        onMain { first.finish() }
+    }
+
     private fun start() {
         Startup.ensurePython(context)
         // Regression tests never rotate or revoke a real account's tokens.
