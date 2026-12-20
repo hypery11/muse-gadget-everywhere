@@ -191,6 +191,7 @@ class ControlActivity : Activity() {
         content.addView(Ui.sectionTitle(this, getString(R.string.home_try)))
         content.addView(text(R.string.home_try_help))
         content.addView(action(R.string.home_try_card, command = false) { selectPage(1) })
+        content.addView(action(R.string.alarms_title, command = false) { startActivity(Intent(this, AlarmsActivity::class.java)) }.apply { tag = "open_alarms" })
         content.addView(Ui.sectionTitle(this, getString(R.string.home_cloud)))
         content.addView(text(R.string.home_cloud_help))
     }

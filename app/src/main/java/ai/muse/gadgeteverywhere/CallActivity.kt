@@ -70,6 +70,8 @@ class CallActivity : Activity(), MuseScreen {
     private var attached: CallVideo? = null
     /** In Call's place when there is no microphone. */
     private lateinit var needsMic: TextView
+    /** Another way to talk to Muse, after it refused the call. */
+    private lateinit var fallback: Button
     /** [Hardware.micAvailable], read when the screen starts and whenever an audio device comes or goes. */
     private var mic = true
     private val handler = Handler(Looper.getMainLooper())
@@ -163,6 +165,16 @@ class CallActivity : Activity(), MuseScreen {
             visibility = View.GONE
         }
         content.addView(needsMic)
+        val speech = Hardware.recognizerAvailable(this)
+        fallback = Ui.secondaryButton(this, getString(if (speech) R.string.call_fallback_talk else R.string.call_fallback_note)).apply {
+            tag = "call_fallback"
+            visibility = View.GONE
+            setOnClickListener {
+                startActivity(if (speech) Intent(context, VoiceActivity::class.java)
+                              else Intent(context, ControlActivity::class.java).putExtra("page", 5))
+            }
+        }
+        content.addView(fallback)
         dial.id = View.generateViewId(); hangUp.id = View.generateViewId(); transcriptScroll.id = View.generateViewId()
         // Natural D-pad directions: the buttons sit side by side under the transcript.
         dial.nextFocusUpId = transcriptScroll.id; hangUp.nextFocusUpId = transcriptScroll.id
@@ -280,7 +292,7 @@ class CallActivity : Activity(), MuseScreen {
     private fun closeAfterTheCall() {
         handler.removeCallbacks(close)
         if (!byWake || kept || card.isUp || CallSession.state != "ended") return
-        val end = maxOf(CallSession.endedAt, shownAt) + if (CallSession.endReason == "error") errorCloseMs else closeMs
+        val end = maxOf(CallSession.endedAt, shownAt) + when (CallSession.endReason) { "refused" -> refusedCloseMs; "error" -> errorCloseMs; else -> closeMs }
         handler.postDelayed(close, maxOf(0, end - SystemClock.elapsedRealtime()))
     }
 
@@ -309,6 +321,7 @@ class CallActivity : Activity(), MuseScreen {
         }
         message.text = text
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        fallback.visibility = if (state == "ended" && CallSession.endReason == "refused") View.VISIBLE else View.GONE
         val shown = CallSession.transcript
         val label = shown.ifEmpty { getString(R.string.call_transcript_empty) }
         if (transcriptView.text.toString() != label) {
@@ -471,6 +484,8 @@ class CallActivity : Activity(), MuseScreen {
         /** How long a screen that a wake opened stays after its call, and when it shows an error. */
         @Volatile internal var closeMs = 3000L
         @Volatile internal var errorCloseMs = 6000L
+        /** There is a reason to read and a button to reach. */
+        @Volatile internal var refusedCloseMs = 15_000L
 
         /** Opens the screen for a wake; a device test replaces it, as if the system did not show it. */
         @Volatile internal var openScreen: (Context, Intent) -> Unit = { app, intent -> app.startActivity(intent) }

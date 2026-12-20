@@ -86,6 +86,8 @@ object WakeWord {
     const val SPEECH = "speech"
     /** What the app plays ([NativeMedia]): a file or a stream can have the words in it. */
     const val MEDIA = "media"
+    /** A ringing alarm or call ([Ringer]): its sound is loud and close to the microphone. */
+    const val RINGING = "ringing"
     internal const val NOTICE_EXTRA = "notice"
 
     private const val TAG = "WakeWord"
@@ -462,7 +464,7 @@ object WakeWord {
                     if (!source.inCall) source.outdated = true   // another call came first, so this one has to end: with its run
                 }
                 "call_ended" -> endCallLocked(source, event.optString("reason"), null)
-                "call_failed" -> endCallLocked(source, null, event.optString("error"))
+                "call_failed" -> endCallLocked(source, null, event.optString("error"), event.optString("code"))
                 else -> { if (!source.inCall) return; ofCall = true }
             }
         }
@@ -471,10 +473,10 @@ object WakeWord {
     }
 
     /** With [lock] held. The run's call is over, if it has one. */
-    private fun endCallLocked(run: Run, reason: String?, error: String?) {
+    private fun endCallLocked(run: Run, reason: String?, error: String?, code: String? = null) {
         if (!run.inCall) return
         run.inCall = false
-        CallSession.endWakeCall(reason, error)
+        CallSession.endWakeCall(reason, error, code)
     }
 
     private fun options(): String {

@@ -381,4 +381,27 @@
     <string name="call_end_service_stopped">Call ended because the service stopped</string>
     <string name="call_start_service_hint">Start the service first.</string>
     <string name="call_audio_failed">Couldn\'t start the microphone or speaker</string>
+
+    <string name="call_fallback_talk">Push to talk instead</string>
+    <string name="call_fallback_note">Send a voice note instead</string>
+    <string name="alarm_title">Alarm</string>
+    <string name="alarm_ringing">Ringing now</string>
+    <string name="alarm_channel">Alarms and timers</string>
+    <string name="alarm_stop">Stop</string>
+    <string name="alarm_snooze">Snooze 9 minutes</string>
+    <string name="alarm_after_call">%1$s: rings when the call is over</string>
+    <string name="alarms_title">Alarms and timers</string>
+    <string name="alarms_help">They ring on this device, also without a network and while the service is stopped. Muse can set them too.</string>
+    <string name="alarms_none">Nothing is set.</string>
+    <string name="alarms_label">Name (optional)</string>
+    <string name="alarms_time">Time, such as 07:30</string>
+    <string name="alarms_add">Add an alarm</string>
+    <string name="alarms_timer">Start a timer</string>
+    <string name="alarms_timer_name">Timer</string>
+    <string name="alarms_minutes">Minutes</string>
+    <string name="alarms_bad_minutes">Enter 1 to 10080 minutes.</string>
+    <string name="alarms_set">Rings %1$s</string>
+    <string name="alarms_repeats">%1$s, and again every week</string>
+    <string name="alarms_delete">Delete</string>
+    <string name="alarms_delete_one">Delete %1$s</string>
 </resources>

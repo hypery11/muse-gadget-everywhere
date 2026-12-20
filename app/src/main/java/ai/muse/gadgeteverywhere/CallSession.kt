@@ -90,7 +90,7 @@ object CallSession {
 
     @Volatile var state: String = "idle"; private set
     @Volatile var endMessage: String? = null; private set
-    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, media_lost, no_speech, capture_backlog, a local reason from [hangUp], no_mic (start refused), or "error". */
+    /** hung_up, remote_end, remote_stop, idle_timeout, overall_timeout, media_lost, no_speech, capture_backlog, a local reason from [hangUp], no_mic (start refused), "refused" (Muse takes no call from this account or device), or "error". */
     @Volatile var endReason: String? = null; private set
     @Volatile var transcript: String = ""; private set
     /** Who started this call, or the last one: [MANUAL] or [WAKE]. */
@@ -216,11 +216,11 @@ object CallSession {
     /** One event of the call that Hey Muse started. Without such a call it does nothing. */
     fun onEngineEvent(json: String) { handle(json, wakeToken() ?: return) }
 
-    /** The engine is done with the call that Hey Muse started: [error] when it failed, otherwise [reason]. Only the first end counts. */
-    fun endWakeCall(reason: String?, error: String?) {
+    /** The engine is done with the call that Hey Muse started: [error] when it failed, with its [code] if it has one, otherwise [reason]. Only the first end counts. */
+    fun endWakeCall(reason: String?, error: String?, code: String? = null) {
         val token = wakeToken() ?: return
         val app = synchronized(lock) { appContext } ?: return
-        finish(app, if (error != null) JSONObject().put("ok", false).put("error", error) else JSONObject().put("ok", true).put("reason", reason), token)
+        finish(app, if (error != null) JSONObject().put("ok", false).put("error", error).put("code", code) else JSONObject().put("ok", true).put("reason", reason), token)
     }
 
     private fun wakeToken(): Int? = synchronized(lock) { if (runActive && origin == WAKE) generation else null }
@@ -315,7 +315,7 @@ object CallSession {
                 message = messageFor(app, reason)
             } else {
                 val error = ErrorText.safe(app, result?.optString("error"))
-                reason = "error"
+                reason = if (result?.optString("code") == "calls_refused") "refused" else "error"
                 message = if (error == "Not connected to Muse") "$error. ${app.getString(R.string.call_start_service_hint)}" else error
             }
             endReason = reason

@@ -151,13 +151,13 @@ object ErrorText {
         "Video calls aren't available on this device",
         "Invalid call options",
     )
-    private val uploadRefused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)""")
+    private val refused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)|Muse refused the call \(HTTP \d{3}\)\. Calls may not be turned on for your account yet\.""")
 
     fun safe(context: Context, raw: String?): String {
         val text = raw?.trim().orEmpty()
         return when {
             text.isEmpty() -> GENERIC
-            text in known || uploadRefused.matches(text) -> text
+            text in known || refused.matches(text) -> text
             text == context.getString(R.string.call_audio_failed) || text == context.getString(R.string.chat_call_needs_mic) -> text
             else -> {
                 // Only the class name inside the parentheses is logged, never the text around it.

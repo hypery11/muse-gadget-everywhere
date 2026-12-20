@@ -198,9 +198,26 @@ class DeviceBridge(context: Context) {
             open(CameraActivity::class.java)
             JSONObject().put("state", "awaiting_user")
         }
+        "alarm.set" -> alarmSet(Alarms.setAlarm(app, params.getString("time"), strings(params.optJSONArray("days")), params.optString("label")))
+        "timer.set" -> alarmSet(Alarms.setTimer(app, params.getInt("seconds"), params.optString("label")))
+        "alarm.list" -> {
+            val now = Alarms.now()
+            JSONObject().put("alarms", JSONArray(Alarms.all(app).map { it.described(now) })).put("timezone", java.util.TimeZone.getDefault().id)
+                .put("ringing", JSONArray(Ringer.ringing.map { it.described(now) }))
+        }
+        "alarm.delete" -> JSONObject().put("deleted", Alarms.delete(app, params.getString("id")))
+        "alarm.stop" -> JSONObject().put("stopped", Ringer.stop())
         "intent.send" -> sendIntent(params)
         else -> error("unsupported native command")
     }
+
+    private fun strings(array: JSONArray?): List<String> = (0 until (array?.length() ?: 0)).map {
+        requireNotNull(array!!.get(it) as? String) { "days must be mon, tue, wed, thu, fri, sat or sun" }
+    }
+
+    /** What Muse may promise: when it rings, and what will be missing then. */
+    private fun alarmSet(alarm: Alarm): JSONObject = alarm.described(Alarms.now()).put("timezone", java.util.TimeZone.getDefault().id)
+        .put("exact", Alarms.exact(app)).put("screen", if (Hardware.isTv(app)) Settings.canDrawOverlays(app) else GadgetService.notificationsVisible(app) || Settings.canDrawOverlays(app))
 
     /** Developer mode only, and only on behalf of an Android custom command. Never logs data or extras. */
     private fun sendIntent(params: JSONObject): JSONObject {

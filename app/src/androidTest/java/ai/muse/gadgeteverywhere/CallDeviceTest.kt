@@ -1260,6 +1260,75 @@ class CallDeviceTest {
         assertEquals("Something went wrong", CallSession.endMessage)
     }
 
+    @Test fun anAlarmDuringACallWaitsForItsEnd() {
+        val engine = FakeEngine(); useFake(engine)
+        val alarm = Alarm("during-a-call", "Tea", null, 0, emptySet(), 0)
+        withActivity(CallActivity::class.java) { _, current ->
+            assertTrue(CallSession.start(context))
+            eventually { engine.runs.get() == 1 }
+            onMain { Ringer.ring(context, alarm) }
+            Thread.sleep(700)   // a sound that took the call's place would have ended it by now
+            assertTrue("the call goes on", CallSession.isLive())
+            assertTrue("the call screen stays", current() is CallActivity)
+            assertTrue(onMain { Ringer.ringing.isEmpty() && Ringer.held.size == 1 })
+            onMain { CallSession.hangUp() }
+            eventually { onMain { Ringer.ringing.singleOrNull()?.label == "Tea" } }
+            onMain { Ringer.stop() }
+            eventually { GadgetApplication.visibleActivity.get() !is AlarmActivity }
+        }
+    }
+
+    // ---- A call that Muse refuses ----
+
+    private val refusedText = "Muse refused the call (HTTP 404). Calls may not be turned on for your account yet."
+
+    /** Ends every call at once with [error], and with [code] beside it as Python gives it. */
+    private fun useRefusing(error: String, code: String?) {
+        useFake(FakeEngine())
+        CallSession.engine = object : CallEngine {
+            override fun run(audio: CallAudio, listener: CallListener, optionsJson: String): JSONObject =
+                JSONObject().put("ok", false).put("error", error).apply { code?.let { put("code", it) } }
+            override fun runVideo(audio: CallAudio, video: CallVideo, listener: CallListener, optionsJson: String) = run(audio, listener, optionsJson)
+            override fun hangUp() = false
+        }
+    }
+
+    @Test fun aRefusedCallSaysWhyAndOffersAnotherWay() {
+        useRefusing(refusedText, "calls_refused")
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually(30000) { CallSession.state == "ended" }
+            assertEquals("refused", CallSession.endReason)
+            eventually { textOf(current(), "call_message") == refusedText }
+            assertTrue("another way to talk to Muse", shown(current(), "call_fallback"))
+            assertTrue("a later try is allowed", enabled(current(), "call_dial"))
+        }
+    }
+
+    @Test fun theOtherWayOpensWhatThisDeviceCanDo() {
+        useRefusing(refusedText, "calls_refused")
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually(30000) { CallSession.state == "ended" }
+            eventually { shown(current(), "call_fallback") }
+            click(current(), "call_fallback")
+            val expected = if (Hardware.recognizerAvailable(context)) VoiceActivity::class.java else ControlActivity::class.java
+            eventually { expected.isInstance(GadgetApplication.visibleActivity.get()) }
+            instrumentation.runOnMainSync { GadgetApplication.visibleActivity.get()?.finish() }
+        }
+    }
+
+    @Test fun anotherFailureOffersNoOtherWay() {
+        useRefusing("Muse didn't pick up in time", null)
+        withActivity(CallActivity::class.java) { _, current ->
+            click(current(), "call_dial")
+            eventually(30000) { CallSession.state == "ended" }
+            assertEquals("error", CallSession.endReason)
+            eventually { textOf(current(), "call_message") == "Muse didn't pick up in time" }
+            assertFalse(shown(current(), "call_fallback"))
+        }
+    }
+
     // ---- The calls that Hey Muse starts, as the session sees them; WakeDeviceTest has the whole way. ----
 
     /** A TV opens its call screen for a wake call; these tests are about the session alone. */
