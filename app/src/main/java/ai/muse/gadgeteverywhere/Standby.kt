@@ -103,7 +103,7 @@ class StandbyView(context: Context) : FrameLayout(context) {
         }
         set(alarm, Alarms.next(context)?.let {
             val time = DateUtils.formatDateTime(context, it.at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
-            listOf(time, it.label).filter { part -> part.isNotEmpty() }.joinToString(" · ")
+            context.getString(R.string.standby_next, listOf(time, it.label).filter { part -> part.isNotEmpty() }.joinToString(" · "))
         })
         set(connection, context.getString(GadgetService.stateLabel(DeviceBridge.current?.connection?.optString("state") ?: GadgetService.lastState)))
         microphone.visibility = if (WakeWord.sign() == WakeWord.Sign.LISTENING) View.VISIBLE else View.GONE

@@ -80,6 +80,26 @@ class RuntimeDeviceTest {
 
     @Test fun packagedSdkStartsWithAPairingFromAnEarlierRelease() = packagedPython("check_sdk_start", context.filesDir.absolutePath)
 
+    /** Rules for a time of day run on Python's clock, which has to be the device's, also after the owner has moved. */
+    @Test fun packagedClockFollowsTheDevicesTimeZone() {
+        Startup.ensurePython(context)
+        val clock = Python.getInstance().getModule("time")
+        fun python() = clock.callAttr("localtime", 1_800_000_000).asList().slice(0..4).map { it.toInt() }
+        fun android() = java.util.Calendar.getInstance().apply { timeInMillis = 1_800_000_000_000 }.let {
+            listOf(it.get(java.util.Calendar.YEAR), it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.DAY_OF_MONTH), it.get(java.util.Calendar.HOUR_OF_DAY), it.get(java.util.Calendar.MINUTE)) }
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+        assertEquals(android(), python())
+        val before = java.util.TimeZone.getDefault().id
+        val other = if (before == "America/New_York") "Asia/Taipei" else "America/New_York"
+        try {
+            shell("cmd alarm set-timezone $other")
+            val end = SystemClock.elapsedRealtime() + 5000
+            while (java.util.TimeZone.getDefault().id != other && SystemClock.elapsedRealtime() < end) Thread.sleep(100)
+            org.junit.Assume.assumeTrue("this Android has no command for it", java.util.TimeZone.getDefault().id == other)
+            assertEquals(android(), python())
+        } finally { shell("cmd alarm set-timezone $before") }
+    }
+
     @Test fun packagedTrustStoreExcludesCompromisedRoot() = packagedPython("check_trust_store")
 
     @Test fun packagedTrustStoreReachesHostWhenExplicitlyRequested() {

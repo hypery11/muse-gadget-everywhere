@@ -414,6 +414,7 @@
     <string name="incoming_decline">Decline</string>
     <string name="incoming_block">Don\'t let Muse call this device</string>
     <string name="standby_name">Muse standby</string>
+    <string name="standby_next">Next alarm: %1$s</string>
     <string name="standby_open">Standby screen</string>
     <string name="standby_no_card">Don\'t keep Muse\'s last card on the standby screen</string>
 </resources>
