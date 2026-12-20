@@ -2054,8 +2054,9 @@ class WakeDeviceTest {
 
     @Test fun listeningResumesWhenTheRealEngineIsKilled() {
         whileListening { _, _ ->
-            speakForReal((1..200).joinToString(" "))   // far longer than this test
-            eventually(20_000, "it speaks") { speechStatus().getString("state") == "speaking" }
+            // Far longer than this test. In words: an engine can need a minute to work out how 200 numbers are read.
+            speakForReal("One two three four five six seven eight nine ten. ".repeat(10).trim())
+            eventually(60_000, "it speaks") { speechStatus().getString("state") == "speaking" }
             stays(1500, "paused") { !WakeWord.isListening() && wake.runs.get() == 1 }
             shell("am force-stop ${speechStatus().getString("engine")}")
             eventually(5000, "it listens again") { wake.runs.get() == 2 && WakeWord.isListening() }
