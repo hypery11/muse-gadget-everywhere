@@ -401,7 +401,9 @@
     <string name="alarms_minutes">Minutes</string>
     <string name="alarms_bad_minutes">Enter 1 to 10080 minutes.</string>
     <string name="alarms_set">Rings %1$s</string>
-    <string name="alarms_repeats">%1$s, and again every week</string>
+    <string name="alarms_repeats">%1$s. Repeats: %2$s</string>
+    <string name="alarms_every_day">every day</string>
+    <string name="alarms_missed">Missed while this device was off: %1$s</string>
     <string name="alarms_delete">Delete</string>
     <string name="alarms_delete_one">Delete %1$s</string>
 
@@ -409,12 +411,13 @@
     <string name="incoming_channel">Calls from Muse</string>
     <string name="incoming_title">Muse is calling</string>
     <string name="incoming_help">The microphone stays off until you answer.</string>
-    <string name="incoming_locked">Unlock to see why, or answer.</string>
+    <string name="incoming_locked">Unlock this device to see why and to answer.</string>
     <string name="incoming_answer">Answer</string>
     <string name="incoming_decline">Decline</string>
     <string name="incoming_block">Don\'t let Muse call this device</string>
     <string name="standby_name">Muse standby</string>
     <string name="standby_next">Next alarm: %1$s</string>
+    <string name="standby_call">On a call with Muse: the microphone is on</string>
     <string name="standby_open">Standby screen</string>
     <string name="standby_no_card">Don\'t keep Muse\'s last card on the standby screen</string>
 </resources>

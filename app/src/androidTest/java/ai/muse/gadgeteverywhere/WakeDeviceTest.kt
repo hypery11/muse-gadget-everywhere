@@ -216,7 +216,7 @@ class WakeDeviceTest {
         disclosureSeen(true)
         Hardware.micOverride = true
         CallSession.permissionCheck = { true }
-        GadgetService.notificationCheck = { true }
+        GadgetService.notificationCheck = { _, _ -> true }
         ChatClient.sender = Sender(); onMain { ChatModel.reset() }
         WakeWord.engine = wake
         WakeWord.audioFactory = { app -> CallAudio(app, WavCapture(silence())).also { captures += it } }
@@ -653,7 +653,7 @@ class WakeDeviceTest {
 
     @Test fun phoneNeedsAVisibleNotificationToTurnOn() {
         assumeFalse("a TV shows a sign instead", isTv)
-        GadgetService.notificationCheck = { false }
+        GadgetService.notificationCheck = { _, _ -> false }
         withActivity(SettingsActivity::class.java) { _, current ->
             eventually { shown(current(), "wake_word") }
             assertEquals(NEEDS_NOTIFICATIONS, text(current(), "wake_line"))
@@ -667,7 +667,7 @@ class WakeDeviceTest {
     /** The system's own page for this app's notifications, or before Android 8 the one with everything about the app. */
     @Test fun theNotificationLineHasAButtonToTheSettings() {
         assumeFalse("a TV shows a sign instead", isTv)
-        GadgetService.notificationCheck = { false }
+        GadgetService.notificationCheck = { _, _ -> false }
         val page = if (Build.VERSION.SDK_INT >= 26) IntentFilter("android.settings.APP_NOTIFICATION_SETTINGS")
             else IntentFilter("android.settings.APPLICATION_DETAILS_SETTINGS").apply { addDataScheme("package") }
         val asked = Instrumentation.ActivityMonitor(page, null, false)
@@ -684,7 +684,7 @@ class WakeDeviceTest {
                     }
                 }
                 assertTrue("it asked for that page", asked.hits > 0)
-                GadgetService.notificationCheck = { true }
+                GadgetService.notificationCheck = { _, _ -> true }
                 shell("input keyevent KEYCODE_BACK")
                 eventually(10000, "back on the screen") { inFront() === screen }
                 eventually { !shown(screen, "wake_line") && !shown(screen, "wake_notifications") }
@@ -943,7 +943,7 @@ class WakeDeviceTest {
         assumeFalse("a TV shows a sign instead", isTv)
         WakeWord.watchMs = 100
         whileListening { _, _ ->
-            GadgetService.notificationCheck = { false }
+            GadgetService.notificationCheck = { _, _ -> false }
             eventually(3000) { !captures.single().isActive() && !WakeWord.isArmed() }
             assertTrue(WakeWord.enabled(context))
         }

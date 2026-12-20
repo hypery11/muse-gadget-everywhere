@@ -56,8 +56,8 @@ class StandbyView(context: Context) : FrameLayout(context) {
     }
     private val alarm = line("standby_alarm", 18f, R.color.ink_dim, 1)
     private val connection = line("standby_connection", 14f, R.color.ink_dim, 1)
-    /** A screensaver can cover the sign that a TV shows while Hey Muse listens, so it is here as well. */
-    private val microphone = line("standby_microphone", 16f, R.color.accent, 1).apply { setText(R.string.wake_listening) }
+    /** This hides the notification, and a screen saver also the sign that a TV shows while Hey Muse listens, so an open microphone is told here. */
+    private val microphone = line("standby_microphone", 16f, R.color.accent, 1)
     private val title = line("standby_title", 20f, R.color.ink, 1)
     private val body = line("standby_text", 18f, R.color.ink, 4)
     private val observer: () -> Unit = { refresh() }
@@ -93,21 +93,26 @@ class StandbyView(context: Context) : FrameLayout(context) {
         place()
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); WakeWord.observe(observer); tick.run() }
-    override fun onDetachedFromWindow() { removeCallbacks(tick); WakeWord.unobserve(observer); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); WakeWord.observe(observer); CallSession.observe(observer); tick.run() }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); WakeWord.unobserve(observer); CallSession.unobserve(observer); super.onDetachedFromWindow() }
 
     internal fun refresh() {
         fun set(view: TextView, text: String?) {
             if (view.text.toString() != text.orEmpty()) view.text = text.orEmpty()
             view.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
+        val locked = Hardware.isLocked(context)   // as a screen saver it also shows then, to anybody
         set(alarm, Alarms.next(context)?.let {
             val time = DateUtils.formatDateTime(context, it.at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
-            context.getString(R.string.standby_next, listOf(time, it.label).filter { part -> part.isNotEmpty() }.joinToString(" · "))
+            context.getString(R.string.standby_next, listOf(time, if (locked) "" else it.label).filter { part -> part.isNotEmpty() }.joinToString(" · "))
         })
         set(connection, context.getString(GadgetService.stateLabel(DeviceBridge.current?.connection?.optString("state") ?: GadgetService.lastState)))
-        microphone.visibility = if (WakeWord.sign() == WakeWord.Sign.LISTENING) View.VISIBLE else View.GONE
-        val card = LastCard.current(context)
+        set(microphone, when {
+            CallSession.isLive() -> context.getString(R.string.standby_call)
+            WakeWord.sign() == WakeWord.Sign.LISTENING -> context.getString(R.string.wake_listening)
+            else -> null
+        })
+        val card = if (locked) null else LastCard.current(context)
         set(title, card?.title); set(body, card?.text)
         place()
     }

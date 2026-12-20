@@ -59,6 +59,23 @@ class StandbyDeviceTest {
         }
     }
 
+    @Test fun aLockedDeviceKeepsTheCardAndTheAlarmsNameToItself() {
+        card("""{"title":"Today","text":"Rain from three"}""")
+        onMain { Alarms.setAlarm(context, "07:30", emptyList(), "Clinic") }
+        Hardware.lockedOverride = true
+        try {
+            onMain {
+                val view = StandbyView(context).apply { refresh() }
+                fun shown(tag: String) = view.findViewWithTag<TextView>(tag).takeIf { it.visibility == View.VISIBLE }?.text?.toString()
+                assertNull(shown("standby_title")); assertNull(shown("standby_text"))
+                assertTrue(shown("standby_alarm")!!.contains("30")); assertTrue(!shown("standby_alarm")!!.contains("Clinic"))
+                Hardware.lockedOverride = false
+                view.refresh()
+                assertEquals("Rain from three", shown("standby_text"))
+            }
+        } finally { Hardware.lockedOverride = null }
+    }
+
     @Test fun aLongCardAndEveryPlaceStayOnTheScreen() {
         card(JSONObject().put("title", "T ".repeat(150)).put("text", "word ".repeat(4000)).toString())
         onMain { Alarms.setAlarm(context, "07:30", emptyList(), "x".repeat(100)) }
@@ -113,19 +130,22 @@ class StandbyDeviceTest {
 
     /** With this app's screen saver on and no screen of the app in front. Android starts one on request only for root. */
     private fun dreaming(block: () -> Unit) {
-        val saver = "settings put secure screensaver_"
-        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")   // as the app asks for on a TV
-        shell("${saver}enabled 1"); shell("${saver}components ${ComponentName(context, StandbyDream::class.java).flattenToString()}")
-        shell("input keyevent KEYCODE_HOME")
-        eventually("no screen of the app") { GadgetApplication.visibleActivity.get() == null }
-        org.junit.Assume.assumeFalse("needs adb root", shell("cmd dreams start-dreaming").contains("root") || shell("id -u").trim() != "0")
+        org.junit.Assume.assumeTrue("needs adb root", shell("id -u").trim() == "0")
+        val names = listOf("screensaver_enabled", "screensaver_components")
+        val saved = names.map { shell("settings get secure $it").trim() }
         try {
+            shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")   // as the app asks for on a TV
+            shell("settings put secure ${names[0]} 1"); shell("settings put secure ${names[1]} ${ComponentName(context, StandbyDream::class.java).flattenToString()}")
+            shell("input keyevent KEYCODE_HOME")
+            eventually("no screen of the app") { GadgetApplication.visibleActivity.get() == null }
+            shell("cmd dreams start-dreaming")
             eventually("the screen saver") { shell("dumpsys power").contains("mWakefulness=Dreaming") && shell("dumpsys dreams").contains("StandbyDream") }
             block()
             eventually("the display is awake again") { shell("dumpsys power").contains("mWakefulness=Awake") }
         } finally {
             onMain { Ringer.stop(); IncomingCall.decline() }
             shell("cmd dreams stop-dreaming"); shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
+            names.zip(saved).forEach { (name, value) -> shell(if (value == "null") "settings delete secure $name" else "settings put secure $name $value") }
         }
     }
 
@@ -136,6 +156,8 @@ class StandbyDeviceTest {
 
     @Test fun aCallFromMuseComesUpOverTheScreenSaver() {
         val permission = CallSession.permissionCheck
+        val calls = context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE)
+        calls.edit().putBoolean(CallActivity.NOTICE_KEY, true).commit()
         Hardware.micOverride = true; CallSession.permissionCheck = { true }
         try {
             dreaming {

@@ -63,7 +63,7 @@ adb shell settings put secure screensaver_components ai.muse.gadgeteverywhere/ai
 adb shell settings put secure screensaver_enabled 1
 ```
 
-A card stays for 12 hours at most, or as long as its `ttl_s` says. `screen.clear` removes it. Only its title and text are shown, and it is kept only in memory. If other people see the screen, you can switch on **Don't keep Muse's last card on the standby screen** under **Settings → Events & advanced access**.
+A card stays for 12 hours at most, or as long as its `ttl_s` says. `screen.clear` removes it. Only its title and text are shown, it is kept only in memory, and a locked device hides it. If other people see the screen, you can switch on **Don't keep Muse's last card on the standby screen** under **Settings → Events & advanced access**.
 
 ## Cast receivers and installed apps
 
@@ -113,7 +113,7 @@ With `call.request`, Muse makes this device ring and shows its `reason` (up to 2
 - After 45 seconds it stops ringing. Muse then has to wait a minute before it can ring again, and 5 minutes if you declined.
 - It does not ring during a call or an alarm, while Do Not Disturb is on, without a microphone, or before the app may use it. Muse is told the reason and can write to you instead. If the device is on silent or vibrate, the call only shows.
 - On a TV, the screen needs **Display over other apps**, unless the app is open. Ringing can wake a TV that sleeps.
-- On a locked phone, the reason is hidden until you unlock it. You can answer without.
+- On a locked device, unlock it to see the reason and to answer, because whoever answers can ask Muse about you.
 - The result is an event: `call.answered`, `call.declined` or `call.missed`. Muse gets it by itself only if **Forward device events to Muse** is on.
 - You can turn this off: **Device → Settings → Voice calls → Don't let Muse call this device**.
 

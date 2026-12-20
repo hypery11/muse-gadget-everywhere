@@ -23,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 object IncomingCall {
     /** In the settings: the owner does not want these calls. */
     const val BLOCKED = "muse_calls_off"
-    private const val CHANNEL = "calls"
+    internal const val CHANNEL = "calls"
     private const val NOTIFICATION_ID = 5
 
     @Volatile internal var ringMs = 45_000L
@@ -44,6 +44,7 @@ object IncomingCall {
     private val handler = Handler(Looper.getMainLooper())
     private val observers = CopyOnWriteArrayList<() -> Unit>()
     private var sound: RingSound? = null
+    private var awake: StayAwake? = null
     private var quietUntil = 0L
     private val missed = Runnable { end("missed") }
     /** Somebody called Muse from here while it rang: they are talking, which is what it was about. */
@@ -62,7 +63,8 @@ object IncomingCall {
         require(reason.isNotBlank() && reason.length <= 200) { "reason must be 1..200 characters" }
         check(!AppSettings.read(app).optBoolean(BLOCKED)) { "The owner has turned off calls from Muse on this device" }
         check(Hardware.micAvailable(app)) { "No microphone on this device" }
-        check(CallSession.permissionCheck(app)) { "The app may not use the microphone yet. Someone has to make the first call from the device." }
+        // The first call from the call screen also says that it ends one in the Muse app.
+        check(CallSession.permissionCheck(app) && CallActivity.noticeShown(app)) { "The app may not use the microphone for calls yet. Someone has to make the first call from the device." }
         check(!video || CallSession.videoStatus.ok) { "Video calls aren't available on this device" }
         check(!doNotDisturb(app)) { "Do Not Disturb is on" }
         check(ringing == null && !CallSession.isActive()) { "This device is already ringing or on a call" }
@@ -70,28 +72,40 @@ object IncomingCall {
         val wait = quietUntil - SystemClock.elapsedRealtime()
         check(wait <= 0) { "Nobody took the last call. Wait ${(wait + 999) / 1000} seconds." }
         val screen = GadgetApplication.visibleActivity.get() != null || Settings.canDrawOverlays(app)
-        check(screen || !Hardware.isTv(app) && GadgetService.notificationsVisible(app)) { "Open the app or grant overlay access to show the call" }
+        check(screen || !Hardware.isTv(app) && GadgetService.notificationsVisible(app, CHANNEL)) { "Open the app or grant overlay access to show the call" }
 
         val request = Request(reason.trim(), video)
         ringing = request
         WakeWord.pause(WakeWord.RINGING)
         val loud = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
         if (loud) sound = RingSound(app, call = true).also { it.start() }
-        handler.postDelayed(missed, ringMs)
+        waitForSomebody(app)
         CallSession.observe(callChanged)
         manager(app).notify(NOTIFICATION_ID, notification(app, request))
         if (screen) app.startActivity(IncomingCallActivity.intent(app))
         return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud).put("timeout_s", ringMs / 1000)
     }
 
+    private fun waitForSomebody(app: Context) {
+        handler.removeCallbacks(missed); handler.postDelayed(missed, ringMs)
+        awake?.release(); awake = StayAwake(app, ringMs)
+    }
+
     /** A person pressed Answer, and this app's screen is in front. */
     internal fun answer() {
         val request = silence() ?: return
         val app = GadgetApplication.app
-        CallSession.start(app, request.video)   // it pauses Hey Muse for itself, so this must come before the resume
+        // It pauses Hey Muse for itself, so this must come before the resume. When it cannot start, the screen says why.
+        if (!CallSession.start(app, request.video, answered = true)) CallActivity.showForWake(app)
         WakeWord.resume(WakeWord.RINGING)
-        CallActivity.showForWake(app, answered = true)   // also when it could not start: that screen says why
         finish(request, "answered")
+    }
+
+    /** Somebody pressed Answer and has to unlock the device first: that takes a while, and need not be loud. */
+    internal fun unlocking() {
+        if (ringing == null) return
+        sound?.stop(); sound = null
+        waitForSomebody(GadgetApplication.app)
     }
 
     fun decline() = end("declined")
@@ -111,6 +125,7 @@ object IncomingCall {
         handler.removeCallbacks(missed)
         CallSession.unobserve(callChanged)
         sound?.stop(); sound = null
+        awake?.release(); awake = null
         manager(GadgetApplication.app).cancel(NOTIFICATION_ID)
         return request
     }

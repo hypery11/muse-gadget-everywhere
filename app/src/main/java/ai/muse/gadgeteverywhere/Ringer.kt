@@ -25,6 +25,14 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
+/** Keeps the device awake while something rings: neither a tone nor a call without a sound does that, and asleep nothing would end them. */
+internal class StayAwake(context: Context, forMs: Long) {
+    private val lock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "musegadget:ringing")
+        .apply { setReferenceCounted(false); acquire(forMs + 10_000) }
+    val held get() = lock.isHeld
+    fun release() { if (lock.isHeld) lock.release() }
+}
+
 /** The device's own alarm sound, or with [call] its ringtone, over and over; a plain tone where there is none or it cannot be played. Main thread. */
 class RingSound(private val context: Context, private val call: Boolean = false) {
     private val stream = if (call) AudioManager.STREAM_RING else AudioManager.STREAM_ALARM
@@ -35,23 +43,19 @@ class RingSound(private val context: Context, private val call: Boolean = false)
     private val beep = object : Runnable {
         override fun run() { tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800); handler.postDelayed(this, 1600) }
     }
+    private val attributes = AudioAttributes.Builder().setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private val audio get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val sounding get() = player != null || tone != null
 
     fun start() {
         if (sounding) return
-        val attributes = AudioAttributes.Builder().setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        if (Build.VERSION.SDK_INT >= 26) {
-            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener { }.build()
-            audio.requestAudioFocus(focus!!)
-        } else @Suppress("DEPRECATION") audio.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        takeFocus()
         val uri = RingtoneManager.getActualDefaultRingtoneUri(context, if (call) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_ALARM)
         if (uri == null) { startTone(); return }
         val next = MediaPlayer()
         player = next
         try {
             next.setAudioAttributes(attributes)
-            next.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
             next.isLooping = true
             next.setOnErrorListener { _, _, _ -> failed(next); true }
             next.setOnPreparedListener { if (player === next) it.start() }
@@ -61,6 +65,14 @@ class RingSound(private val context: Context, private val call: Boolean = false)
             Log.w("Ringer", "alarm sound: ${e.javaClass.simpleName}")
             failed(next)
         }
+    }
+
+    /** Other sound makes way. Android 15 refuses that to an app in the background until its service runs, so [RingerService] asks once more. */
+    fun takeFocus() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val request = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener { }.build().also { focus = it }
+            audio.requestAudioFocus(request)
+        } else @Suppress("DEPRECATION") audio.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
     }
 
     private fun failed(which: MediaPlayer) {
@@ -103,6 +115,7 @@ object Ringer {
     private val handler = Handler(Looper.getMainLooper())
     private val observers = CopyOnWriteArrayList<() -> Unit>()
     private var sound: RingSound? = null
+    private var awake: StayAwake? = null
     private val rings = mutableListOf<Alarm>()
     private val waiting = mutableListOf<Alarm>()
     private val unanswered = Runnable { end("unanswered") }
@@ -112,6 +125,7 @@ object Ringer {
     val ringing: List<Alarm> get() = rings.toList()
     internal val held: List<Alarm> get() = waiting.toList()
     internal val sounding get() = sound?.sounding == true
+    internal val keepsAwake get() = awake?.held == true
     val label: String get() = rings.map { it.label }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
 
     fun observe(listener: () -> Unit) { observers.add(listener) }
@@ -131,6 +145,7 @@ object Ringer {
         rings += alarm
         Alarms.report("alarm.ringing", JSONObject().put("id", alarm.id).put("label", alarm.label))
         handler.removeCallbacks(unanswered); handler.postDelayed(unanswered, limitMs)
+        awake?.release(); awake = StayAwake(app, limitMs)
         if (first) {
             WakeWord.pause(WakeWord.RINGING)   // before the first sound
             sound = RingSound(app).also { it.start() }
@@ -153,6 +168,9 @@ object Ringer {
         app.startActivity(AlarmActivity.intent(app))
     }
 
+    /** [RingerService] is in the foreground now. */
+    internal fun serviceRuns() { sound?.takeFocus() }
+
     fun stop(): Boolean = end("stopped")
 
     fun snooze(): Boolean {
@@ -171,6 +189,7 @@ object Ringer {
         rings.clear()
         handler.removeCallbacks(unanswered)
         sound?.stop(); sound = null
+        awake?.release(); awake = null
         WakeWord.resume(WakeWord.RINGING)
         ended.forEach { Alarms.report("alarm.$how", JSONObject().put("id", it.id).put("label", it.label)) }
         RingerService.refresh(GadgetApplication.app)
@@ -184,8 +203,10 @@ object Ringer {
 /** Keeps the app running while something rings, and shows the notification that stops it. */
 class RingerService : Service() {
     companion object {
-        private const val CHANNEL = "alarms"
-        private const val ID = 3
+        internal const val CHANNEL = "alarms"
+        internal const val ID = 3
+        /** Android ends the app when a service is stopped that has not shown its notification yet. That one ends by itself instead. Main thread. */
+        private var shown = false
         private const val MISSED_ID = 4
         private const val STOP = "ai.muse.gadgeteverywhere.action.STOP_RINGING"
         private const val SNOOZE = "ai.muse.gadgeteverywhere.action.SNOOZE"
@@ -193,7 +214,11 @@ class RingerService : Service() {
         /** Starts, updates or ends the service, whichever fits what rings now. */
         internal fun refresh(app: Context) {
             val intent = Intent(app, RingerService::class.java)
-            if (Ringer.ringing.isEmpty()) { app.stopService(intent); return }
+            if (Ringer.ringing.isEmpty()) {
+                if (shown) app.stopService(intent)
+                manager(app).cancel(ID)   // without the service it would stay
+                return
+            }
             try {
                 if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
             } catch (e: RuntimeException) {
@@ -203,7 +228,7 @@ class RingerService : Service() {
             }
         }
 
-        /** It was due while the device was off: nobody heard anything, so say so. A TV shows no notifications; there Muse is told. */
+        /** It was due while the device was off: nobody heard anything, so say so. A TV shows no notifications; there it is in the app's list. */
         internal fun showMissed(context: Context, alarm: Alarm) {
             val open = PendingIntent.getActivity(context, 9, Intent(context, AlarmsActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             manager(context).notify(alarm.id, MISSED_ID, builder(context).setContentTitle(context.getString(R.string.alarm_missed))
@@ -242,7 +267,10 @@ class RingerService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(ID, notification(this))
         } catch (e: RuntimeException) { Log.w("Ringer", "foreground refused: ${e.javaClass.simpleName}") }
-        if (Ringer.ringing.isEmpty()) stopSelf()
+        shown = true
+        if (Ringer.ringing.isEmpty()) stopSelf() else Ringer.serviceRuns()
         return START_NOT_STICKY
     }
+
+    override fun onDestroy() { shown = false; super.onDestroy() }
 }

@@ -41,6 +41,12 @@ class IncomingCallDeviceTest {
     private val video = CallSession.videoFactory
     private val videoCheck = CallSession.videoCheck
     private val report = IncomingCall.report
+    private val open = CallActivity.openScreen
+    private val wait = CallSession.screenWaitMs
+    private val notifications = GadgetService.notificationCheck
+    private fun notice(read: Boolean) = context.getSharedPreferences(CallActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(CallActivity.NOTICE_KEY, read).commit()
+    private fun shell(command: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
     private val disturb = IncomingCall.doNotDisturb
     private val times = listOf(IncomingCall.ringMs, IncomingCall.afterMissedMs, IncomingCall.afterDeclinedMs, IncomingCallActivity.settleMs)
 
@@ -75,6 +81,7 @@ class IncomingCallDeviceTest {
             override fun hangUp(): Boolean { release.countDown(); return true }
         }
         IncomingCall.report = { type, data -> reports += type to data }
+        notice(true)
         IncomingCall.doNotDisturb = { false }
         IncomingCall.afterMissedMs = 0; IncomingCall.afterDeclinedMs = 0; IncomingCallActivity.settleMs = 0
         onMain { IncomingCall.decline() }
@@ -89,6 +96,7 @@ class IncomingCallDeviceTest {
         Hardware.micOverride = null
         CallSession.engine = engine; CallSession.audioFactory = audio; CallSession.permissionCheck = permission
         CallSession.videoFactory = video; CallSession.videoCheck = videoCheck
+        CallActivity.openScreen = open; CallSession.screenWaitMs = wait; GadgetService.notificationCheck = notifications
         IncomingCall.report = report; IncomingCall.doNotDisturb = disturb
         IncomingCall.ringMs = times[0]; IncomingCall.afterMissedMs = times[1]; IncomingCall.afterDeclinedMs = times[2]; IncomingCallActivity.settleMs = times[3]
     }
@@ -169,6 +177,27 @@ class IncomingCallDeviceTest {
         eventually("the notification's own Answer does") { runs.get() == 1 }
     }
 
+    /** Whoever finds a locked phone must not get to talk to its owner's Muse, nor read what it wants. */
+    @Test fun aLockedDeviceHasToBeUnlockedFirst() = withApp {
+        val ask = IncomingCallActivity.askToUnlock
+        var unlocked: (() -> Unit)? = null
+        IncomingCallActivity.askToUnlock = { _, then -> unlocked = then }
+        Hardware.lockedOverride = true
+        try {
+            ring("Your test results are here"); awaitScreen()
+            assertFalse(onMain { screen()!!.window.decorView.findViewWithTag<TextView>("incoming_reason").text.toString() }.contains("results"))
+            click("incoming_answer")
+            onMain { context.startActivity(IncomingCallActivity.intent(context).setAction(IncomingCallActivity.ANSWER).putExtra(IncomingCallActivity.KEY, IncomingCall.ringing!!.key)) }
+            Thread.sleep(800)
+            nothingStarted()
+            onMain { unlocked!!() }   // the unlock screen was left, and it is still locked
+            nothingStarted()
+            Hardware.lockedOverride = false
+            onMain { unlocked!!() }
+            eventually("the call") { runs.get() == 1 }
+        } finally { Hardware.lockedOverride = null; IncomingCallActivity.askToUnlock = ask }
+    }
+
     @Test fun itDoesNotRingWhenItShouldNot() = withApp {
         fun refused(expected: String, reason: String = "Hi", withVideo: Boolean = false) {
             val said = refusal { ring(reason, withVideo) }
@@ -179,6 +208,7 @@ class IncomingCallDeviceTest {
         IncomingCall.doNotDisturb = { true }; refused("Do Not Disturb"); IncomingCall.doNotDisturb = { false }
         Hardware.micOverride = false; refused("No microphone"); Hardware.micOverride = true
         CallSession.permissionCheck = { false }; refused("may not use the microphone"); CallSession.permissionCheck = { true }
+        notice(false); refused("first call"); notice(true)
         CallSession.videoCheck = { JSONObject().put("ok", false).put("error", "x") }; CallSession.videoStatus.check()
         refused("Video calls", withVideo = true)
         val stored = AppSettings.read(context)
@@ -214,6 +244,71 @@ class IncomingCallDeviceTest {
         CallSession.videoCheck = { JSONObject().put("ok", true).put("error", "") }; CallSession.videoStatus.check()
         ring(withVideo = true); awaitScreen(); click("incoming_answer")
         eventually("the video call") { videoRuns.get() == 1 }
+    }
+
+    /** The microphone must not stay open where nothing shows it. */
+    @Test fun anAnsweredCallWhoseScreenDoesNotComeUpEnds() = withApp {
+        CallActivity.openScreen = { _, _ -> }; CallSession.screenWaitMs = 1000; GadgetService.notificationCheck = { _, _ -> false }
+        ring(); awaitScreen(); click("incoming_answer")
+        eventually("the call") { runs.get() == 1 }
+        eventually("it ends") { !CallSession.isLive() }
+        assertEquals("no_screen", CallSession.endReason)
+    }
+
+    @Test fun theStandbyScreenSaysThatACallIsOn() = withApp {
+        val view = onMain { StandbyView(context) }
+        fun line() = onMain { view.refresh(); view.findViewWithTag<TextView>("standby_microphone").takeIf { it.visibility == View.VISIBLE }?.text?.toString() }
+        assertNull(line())
+        assertTrue(onMain { CallSession.start(context) })
+        assertEquals(context.getString(R.string.standby_call), line())
+        onMain { CallSession.hangUp() }
+        assertNull(line())
+    }
+
+    /** With the channel of these calls blocked, a phone would ring and show nothing. */
+    @Test fun aBlockedNotificationChannelIsNoWayToShowTheCall() {
+        GadgetService.notificationCheck = { _, name -> name != IncomingCall.CHANNEL }
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW ignore"); shell("input keyevent KEYCODE_HOME")
+        try {
+            eventually("no screen of the app") { GadgetApplication.visibleActivity.get() == null }
+            assertTrue(refusal { ring() }.contains("Open the app"))
+            assertNull(onMain { IncomingCall.ringing })
+        } finally { shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default") }
+    }
+
+    @Test fun aCardFromMuseDoesNotDeclineItsOwnCall() = withApp {
+        val bridge = onMain { DeviceBridge(context) }
+        try {
+            ring(); awaitScreen()
+            assertEquals("waiting", JSONObject(bridge.invoke("screen.show", """{"text":"The list"}""")).getJSONObject("payload").getString("state"))
+            Thread.sleep(2000)
+            assertTrue("it still rings", onMain { IncomingCall.ringing != null }); assertTrue(reports.isEmpty())
+            click("incoming_answer")
+            eventually("the call's screen") { (GadgetApplication.visibleActivity.get() as? CallActivity)?.hasWindowFocus() == true }
+            Thread.sleep(1500)
+            assertTrue("the card does not end the call either", CallSession.isLive())
+            assertTrue(GadgetApplication.visibleActivity.get() is CallActivity)
+            onMain { CallSession.hangUp() }
+            if (!Hardware.isTv(context)) {   // a TV's call screen may have shown it already
+                eventually("then comes the card") { GadgetApplication.visibleActivity.get() is DisplayActivity }
+                onMain { GadgetApplication.visibleActivity.get()?.finish() }
+            }
+        } finally { onMain { bridge.close() } }
+    }
+
+    @Test fun itWakesTheDisplayAndGoesOnRinging() {
+        val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        try {
+            shell("input keyevent KEYCODE_SLEEP")
+            eventually("asleep") { !power.isInteractive }
+            ring()
+            eventually("the display is on") { power.isInteractive }
+            awaitScreen()
+            Thread.sleep(2000)
+            assertTrue(onMain { IncomingCall.ringing != null }); assertTrue(reports.isEmpty())
+            nothingStarted()
+        } finally { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default") }
     }
 
     @Test fun callingMuseFromHereWhileItRingsAnswersIt() = withApp {

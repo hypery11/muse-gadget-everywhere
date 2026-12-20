@@ -64,8 +64,19 @@ class AlarmsActivity : Activity() {
 
     private fun whenIt(alarm: Alarm): String = DateUtils.formatDateTime(this, alarm.at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY)
 
+    private fun onDays(days: Set<Int>): String {
+        if (days.size == 7) return getString(R.string.alarms_every_day)
+        val names = java.text.DateFormatSymbols.getInstance().shortWeekdays
+        return days.sorted().joinToString(", ") { names[it % 7 + 1] }
+    }
+
     private fun refresh() {
         list.removeAllViews()
+        for (alarm in Alarms.missed(this)) list.addView(Ui.bodyText(this, 15f).apply {
+            tag = "alarms_missed"
+            text = getString(R.string.alarms_missed, listOf(whenIt(alarm), alarm.label).filter { it.isNotEmpty() }.joinToString(" · "))
+            setTextColor(getColor(R.color.ink_dim)); setPadding(0, 0, 0, dp(8))
+        })
         val alarms = Alarms.all(this)
         if (alarms.isEmpty()) list.addView(Ui.bodyText(this).apply { setText(R.string.alarms_none) })
         for (alarm in alarms) {
@@ -73,7 +84,7 @@ class AlarmsActivity : Activity() {
             val card = Ui.card(this)
             card.addView(Ui.bodyText(this, 18f).apply { text = title })
             card.addView(Ui.bodyText(this, 14f).apply {
-                text = if (alarm.days.isEmpty()) whenIt(alarm) else getString(R.string.alarms_repeats, whenIt(alarm))
+                text = if (alarm.days.isEmpty()) whenIt(alarm) else getString(R.string.alarms_repeats, whenIt(alarm), onDays(alarm.days))
                 setTextColor(getColor(R.color.ink_dim))
             })
             card.addView(Ui.secondaryButton(this, getString(R.string.alarms_delete)).apply {
@@ -86,4 +97,9 @@ class AlarmsActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); refresh() }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) Alarms.missedSeen(this)   // they have been on the screen
+        super.onStop()
+    }
 }

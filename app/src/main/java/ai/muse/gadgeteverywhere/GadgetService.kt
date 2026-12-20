@@ -119,17 +119,17 @@ class GadgetService : Service() {
         @Volatile var micRefused = false
             private set
 
-        /** True when the in-call notification can actually be seen: notifications allowed and its channel not blocked. */
-        fun notificationsVisible(context: Context): Boolean = notificationCheck(context)
+        /** True when a notification of [channel], the in-call one if not said otherwise, can actually be seen: notifications allowed and the channel not blocked. */
+        fun notificationsVisible(context: Context, channel: String = CHANNEL): Boolean = notificationCheck(context, channel)
 
         /** Tests only: revoking the permission restarts the app's process, so a test swaps the answer instead. */
-        @Volatile internal var notificationCheck: (Context) -> Boolean = ::systemNotificationsVisible
+        @Volatile internal var notificationCheck: (Context, String) -> Boolean = ::systemNotificationsVisible
 
-        private fun systemNotificationsVisible(context: Context): Boolean {
+        private fun systemNotificationsVisible(context: Context, name: String): Boolean {
             val manager = context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             if (!manager.areNotificationsEnabled()) return false
             if (Build.VERSION.SDK_INT >= 26) {
-                val channel = manager.getNotificationChannel(CHANNEL)
+                val channel = manager.getNotificationChannel(name)   // null before its first notification
                 if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
             }
             return true

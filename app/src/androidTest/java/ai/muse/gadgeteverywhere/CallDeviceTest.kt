@@ -1537,7 +1537,7 @@ class CallDeviceTest {
         withService {
             try {
                 // Denying POST_NOTIFICATIONS restarts the process, so the check is swapped instead.
-                GadgetService.notificationCheck = { false }
+                GadgetService.notificationCheck = { _, _ -> false }
                 withActivity(CallActivity::class.java) { _, current ->
                     dialAndWaitForRun(current, engine)
                     val audio = engine.audio!!

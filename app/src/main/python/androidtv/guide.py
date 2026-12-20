@@ -22,7 +22,8 @@ anything that depends on them.
   receiver; find one with `cast.discover`.
 - `speech.say` speaks with the voice installed on the device.
 - These report that the request was accepted. Read `screen.status`,
-  `media.status` or `speech.status` before saying that it happened.
+  `media.status` or `speech.status` before saying that it happened. `waiting`
+  means that the card comes after the alarm or call that rings now.
 - `tv.launch` opens an installed app or a web page. Android doesn't tell the
   app whether it appeared. `apps.list` gives the package names.
 

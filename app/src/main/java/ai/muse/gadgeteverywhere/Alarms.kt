@@ -25,23 +25,29 @@ data class Alarm(
     val at: Long,
     /** The same moment on the clock that nobody can set, and the boot that clock belongs to; for a timer. */
     val elapsedAt: Long = 0, val boot: Int = 0,
+    /** For a time of day: the moment it was set for, and in which time zone. [at] is another one while the clock is wrong. */
+    val meant: Long = at, val zone: String = "",
 ) {
     val isTimer get() = hour == null
 
     fun stored(): JSONObject = JSONObject().put("id", id).put("label", label).put("hour", hour ?: JSONObject.NULL).put("minute", minute)
         .put("days", JSONArray(days.sorted())).put("at", at).put("elapsed_at", elapsedAt).put("boot", boot)
+        .put("meant", meant).put("zone", zone)
 
     /** What Muse and the app's own list are told. */
     fun described(now: Long): JSONObject = JSONObject().put("id", id).put("label", label).put("kind", if (isTimer) "timer" else "alarm").apply {
         if (hour != null) put("time", String.format(Locale.ROOT, "%02d:%02d", hour, minute)).put("days", JSONArray(AlarmTimes.dayNames(days)))
-        put("rings_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZZZZZ", Locale.ROOT).format(Date(at))).put("rings_in_s", (at - now).coerceAtLeast(0) / 1000)
+        put("rings_at", date(at)).put("rings_in_s", (at - now).coerceAtLeast(0) / 1000)
     }
 
     companion object {
+        fun date(at: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZZZZZ", Locale.ROOT).format(Date(at))
+
         fun read(json: JSONObject): Alarm {
             val days = json.getJSONArray("days")
             return Alarm(json.getString("id"), json.getString("label"), if (json.isNull("hour")) null else json.getInt("hour"), json.getInt("minute"),
-                (0 until days.length()).map { days.getInt(it) }.toSet(), json.getLong("at"), json.optLong("elapsed_at"), json.optInt("boot"))
+                (0 until days.length()).map { days.getInt(it) }.toSet(), json.getLong("at"), json.optLong("elapsed_at"), json.optInt("boot"),
+                json.getLong("meant"), json.getString("zone"))
         }
     }
 }
@@ -56,17 +62,24 @@ object Alarms {
     const val MAX_TIMER_S = 7 * 86_400
     private const val TAG = "Alarms"
     private const val STORE = "alarms"
+    private const val SET = "json"
+    /** Missed ones that Muse was not told of, because the service was not there yet, and ones that nobody has seen in the app's list. */
+    private const val UNTOLD = "untold"
+    private const val UNSEEN = "unseen"
+    private const val MAX_MISSED = 20
     /** Android 15 lets no sound start from the broadcast after a boot, so what is due then is an alarm a moment later. */
     private const val SOON_MS = 2000L
 
     @Volatile internal var now: () -> Long = { System.currentTimeMillis() }
     @Volatile internal var snoozeMs = 9 * 60_000L
-    /** Tells Muse's side about an alarm, when the service runs; tests listen in. */
-    @Volatile internal var report: (String, JSONObject) -> Unit = { type, data -> DeviceBridge.current?.emit(type, data) }
+    /** Tells Muse's side about an alarm; false when the service does not run. Tests listen in. */
+    @Volatile internal var report: (String, JSONObject) -> Boolean = { type, data -> DeviceBridge.current?.run { emit(type, data); true } ?: false }
 
-    fun all(context: Context): List<Alarm> = try {
-        val saved = JSONArray(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString("json", "[]"))
-        (0 until saved.length()).map { Alarm.read(saved.getJSONObject(it)) }.sortedBy { it.at }
+    fun all(context: Context): List<Alarm> = read(context, SET).sortedBy { it.at }
+
+    private fun read(context: Context, key: String): List<Alarm> = try {
+        val saved = JSONArray(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString(key, "[]"))
+        (0 until saved.length()).map { Alarm.read(saved.getJSONObject(it)) }
     } catch (e: Exception) {
         Log.w(TAG, "could not read the alarms: ${e.javaClass.simpleName}")
         emptyList()
@@ -74,16 +87,17 @@ object Alarms {
 
     fun next(context: Context): Alarm? = all(context).firstOrNull()
 
-    private fun save(context: Context, alarms: List<Alarm>) {
+    private fun save(context: Context, alarms: List<Alarm>, key: String = SET) {
         val json = JSONArray().apply { alarms.forEach { put(it.stored()) } }
-        check(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString("json", json.toString()).commit()) { "could not save the alarm" }
+        check(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(key, json.toString()).commit()) { "could not save the alarm" }
     }
 
     /** Rings at [time] on [days], or once at the next such time without them. */
     fun setAlarm(context: Context, time: String, days: List<String>, label: String): Alarm {
         val (hour, minute) = AlarmTimes.parseTime(time)
         val on = AlarmTimes.parseDays(days)
-        return add(context, Alarm(UUID.randomUUID().toString(), checked(label), hour, minute, on, AlarmTimes.next(hour, minute, on, now(), TimeZone.getDefault())))
+        val zone = TimeZone.getDefault()
+        return add(context, Alarm(UUID.randomUUID().toString(), checked(label), hour, minute, on, AlarmTimes.next(hour, minute, on, now(), zone), zone = zone.id))
     }
 
     fun setTimer(context: Context, seconds: Int, label: String): Alarm {
@@ -101,9 +115,9 @@ object Alarms {
 
     private fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
-    private fun add(context: Context, alarm: Alarm): Alarm {
+    private fun add(context: Context, alarm: Alarm, snoozed: Boolean = false): Alarm {
         val before = all(context)
-        require(before.size < MAX) { "at most $MAX alarms and timers" }
+        require(snoozed || before.size < MAX) { "at most $MAX alarms and timers" }   // one that rings must not get lost for that
         save(context, before + alarm)
         schedule(context, alarm)
         return alarm
@@ -117,15 +131,42 @@ object Alarms {
         return true
     }
 
-    fun snooze(context: Context, alarms: List<Alarm>) = alarms.forEach { add(context, once(context, it.label, snoozeMs)) }
+    fun snooze(context: Context, alarms: List<Alarm>) = alarms.forEach { add(context, once(context, it.label, snoozeMs), snoozed = true) }
 
     /** Android's alarm for [id] went off. */
     internal fun fired(context: Context, id: String) {
         val alarm = all(context).firstOrNull { it.id == id } ?: return   // deleted meanwhile
-        val due = AlarmTimes.due(alarm.at, now())
-        if (due == AlarmTimes.Due.WAIT) { schedule(context, alarm); return }   // the clock was set back
-        settle(context, alarm)
-        if (due == AlarmTimes.Due.RING) Ringer.ring(context, alarm) else missed(context, alarm)
+        look(context, alarm) { settle(context, it); Ringer.ring(context, it) }
+    }
+
+    /** What the clock of now makes of [alarm]: it is missed, it is time to [ring], or it is set again. */
+    private fun look(context: Context, alarm: Alarm, ring: (Alarm) -> Unit) {
+        val now = now()
+        if (alarm.hour == null) {
+            // What is left of a timer stays the same, whatever the clock says.
+            val at = if (alarm.boot == boot(context)) now + (alarm.elapsedAt - SystemClock.elapsedRealtime()) else alarm.at
+            val moved = alarm.copy(at = at, meant = at)
+            when (AlarmTimes.due(at, now)) {
+                AlarmTimes.Due.MISSED -> missed(context, moved)
+                AlarmTimes.Due.RING -> ring(moved)
+                AlarmTimes.Due.WAIT -> set(context, alarm, moved)
+            }
+            return
+        }
+        when (AlarmTimes.due(alarm.at, alarm.meant, now)) {
+            AlarmTimes.Due.MISSED -> missed(context, alarm.copy(at = alarm.meant))
+            AlarmTimes.Due.RING -> ring(alarm)
+            AlarmTimes.Due.WAIT -> {
+                val zone = TimeZone.getDefault()
+                val at = AlarmTimes.next(alarm.hour, alarm.minute, alarm.days, now, zone)
+                set(context, alarm, if (zone.id == alarm.zone) alarm.copy(at = at) else alarm.copy(at = at, meant = at, zone = zone.id))
+            }
+        }
+    }
+
+    private fun set(context: Context, before: Alarm, after: Alarm) {
+        if (after != before) save(context, all(context).map { if (it.id == after.id) after else it })
+        schedule(context, after)
     }
 
     /** It has had its turn: an alarm with days waits for the next one, everything else is done. */
@@ -133,34 +174,35 @@ object Alarms {
         manager(context).cancel(intent(context, alarm.id))   // Android may still have it, when it was the clock that was moved
         val others = all(context).filter { it.id != alarm.id }
         if (alarm.hour == null || alarm.days.isEmpty()) { save(context, others); return }
-        val again = alarm.copy(at = AlarmTimes.next(alarm.hour, alarm.minute, alarm.days, now(), TimeZone.getDefault()))
+        val zone = TimeZone.getDefault()
+        val at = AlarmTimes.next(alarm.hour, alarm.minute, alarm.days, now(), zone)
+        val again = alarm.copy(at = at, meant = at, zone = zone.id)
         save(context, others + again)
         schedule(context, again)
     }
 
     private fun missed(context: Context, alarm: Alarm) {
+        settle(context, alarm)
         RingerService.showMissed(context, alarm)
-        report("alarm.missed", JSONObject().put("id", alarm.id).put("label", alarm.label))
+        save(context, (read(context, UNSEEN) + alarm).takeLast(MAX_MISSED), UNSEEN)
+        // After a restart this comes before the service.
+        if (!tell(alarm)) save(context, (read(context, UNTOLD) + alarm).takeLast(MAX_MISSED), UNTOLD)
     }
 
-    /** Sets every alarm again: after a restart or an update, and when the clock or the time zone has changed. */
-    internal fun restore(context: Context) {
-        for (alarm in all(context)) {
-            val now = now()
-            // What is left of a timer stays the same, whatever the clock says now.
-            val at = if (alarm.isTimer && alarm.boot == boot(context)) now + (alarm.elapsedAt - SystemClock.elapsedRealtime()) else alarm.at
-            when (AlarmTimes.due(at, now)) {
-                AlarmTimes.Due.MISSED -> { settle(context, alarm); missed(context, alarm) }
-                AlarmTimes.Due.RING -> schedule(context, alarm, now + SOON_MS)
-                AlarmTimes.Due.WAIT -> {
-                    val next = if (alarm.hour == null) at else AlarmTimes.next(alarm.hour, alarm.minute, alarm.days, now, TimeZone.getDefault())
-                    val moved = alarm.copy(at = next)
-                    if (moved != alarm) save(context, all(context).map { if (it.id == alarm.id) moved else it })
-                    schedule(context, moved)
-                }
-            }
-        }
+    private fun tell(alarm: Alarm) = report("alarm.missed", JSONObject().put("id", alarm.id).put("label", alarm.label).put("was_due", Alarm.date(alarm.at)))
+
+    /** The service is there now. */
+    internal fun tellMissed(context: Context) {
+        val left = read(context, UNTOLD)
+        if (left.isNotEmpty()) save(context, left.filterNot { tell(it) }, UNTOLD)
     }
+
+    /** For the app's list: a TV has no notification that shows them. */
+    fun missed(context: Context): List<Alarm> = read(context, UNSEEN)
+    fun missedSeen(context: Context) { if (missed(context).isNotEmpty()) save(context, emptyList(), UNSEEN) }
+
+    /** Sets every alarm again: after a restart or an update, and when the clock or the time zone has changed. */
+    internal fun restore(context: Context) = all(context).forEach { alarm -> look(context, alarm) { schedule(context, it, now() + SOON_MS) } }
 
     fun exact(context: Context): Boolean = Build.VERSION.SDK_INT < 31 || manager(context).canScheduleExactAlarms()
 

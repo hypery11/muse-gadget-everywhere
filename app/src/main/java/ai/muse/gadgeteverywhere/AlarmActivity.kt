@@ -16,12 +16,12 @@ import ai.muse.gadgeteverywhere.Ui.dp
 class AlarmActivity : Activity() {
     private lateinit var label: TextView
     private lateinit var stop: Button
+    private var seen = false
     private val observer: () -> Unit = { refresh() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
-        else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        if (Build.VERSION.SDK_INT < 27) @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val (scroll, content) = Ui.screenFrame(this)
         content.addView(TextClock(this).apply {
@@ -50,12 +50,18 @@ class AlarmActivity : Activity() {
 
     /**
      * A phone keeps its notification. A TV has none, so what rings there must not outlive its screen. One that is finishing has
-     * had its answer, and stops late: what rings by then is the next alarm.
+     * had its answer, and stops late: what rings by then is the next alarm. One that nobody has seen yet stops when it wakes the
+     * display, and comes back.
      */
     override fun onStop() {
         Ringer.unobserve(observer)
-        if (!isChangingConfigurations && !isFinishing && Hardware.isTv(this)) Ringer.snooze()
+        if (!isChangingConfigurations && !isFinishing && seen && Hardware.isTv(this)) Ringer.snooze()
         super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) seen = true
     }
 
     @Deprecated("Deprecated in Java")

@@ -32,7 +32,7 @@ Two things the rules for Hey Muse don't prevent:
 
 ## What other people can see
 
-The [standby screen](FEATURES.md#standby-screen) shows Muse's latest card, for up to 12 hours, to everybody in the room. It is kept in memory only, not stored. You can turn that off in Settings. An alarm shows its name on a locked phone; a call from Muse does not show its reason there.
+The [standby screen](FEATURES.md#standby-screen) shows Muse's latest card, for up to 12 hours, to everybody in the room. A locked phone or tablet hides it, and it is kept in memory only, not stored. You can turn that off in Settings. An alarm shows its name on a locked phone; a call from Muse does not show its reason there, and can be answered only after unlocking.
 
 ## Why each permission is present
 

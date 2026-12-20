@@ -176,8 +176,11 @@ object CallSession {
      * Start a voice call, or a video call with [video]. False when one is in progress (or its engine run has not finished),
      * the microphone is not allowed, or there is none by the rule every voice entry uses ([Hardware.micAvailable]): then the
      * call ends before it begins, with the needs-a-microphone text as its message.
+     *
+     * [answered]: somebody took a call from Muse, so the call screen is not there yet. It opens, and where nothing else would
+     * show the open microphone the call ends without it. Main thread then.
      */
-    fun start(context: Context, video: Boolean = false): Boolean {
+    fun start(context: Context, video: Boolean = false, answered: Boolean = false): Boolean {
         val app = context.applicationContext
         if (!permissionCheck(app)) return false
         if (!Hardware.micAvailable(app)) {
@@ -196,6 +199,7 @@ object CallSession {
         WakeWord.pause(WakeWord.CALL)   // a wake that is heard from now on loses
         liveChanged(app)
         Thread({ runCall(app, options, token, video) }, "muse-call").start()
+        if (answered) showScreen(app, token, Hardware.isTv(app) || !GadgetService.notificationsVisible(app))
         return true
     }
 
@@ -209,7 +213,7 @@ object CallSession {
         val token = claim(app, WAKE, audio, false) ?: return false
         startPoller(token)
         liveChanged(app)
-        if (Hardware.isTv(app)) main.post { showOnTv(app, token) }
+        if (Hardware.isTv(app)) main.post { showScreen(app, token, true) }
         return true
     }
 
@@ -226,10 +230,10 @@ object CallSession {
     private fun wakeToken(): Int? = synchronized(lock) { if (runActive && origin == WAKE) generation else null }
 
     /** A TV shows no notification, so a call there needs its screen: it opens by itself, and without it the call is hung up. A call that has failed by now is shown too, to say why. */
-    private fun showOnTv(app: Context, token: Int) {
+    private fun showScreen(app: Context, token: Int, needed: Boolean) {
         if (synchronized(lock) { token != generation || localReason != null }) return
         CallActivity.showForWake(app)
-        main.postDelayed({ if (!CallActivity.isShowing()) hangUp("no_screen", token) }, screenWaitMs)
+        if (needed) main.postDelayed({ if (!CallActivity.isShowing()) hangUp("no_screen", token) }, screenWaitMs)
     }
 
     /**

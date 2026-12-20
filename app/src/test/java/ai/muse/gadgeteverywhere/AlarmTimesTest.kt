@@ -8,6 +8,15 @@ import java.util.Locale
 import java.util.TimeZone
 
 class AlarmTimesTest {
+    @Test fun onlyTheMomentItWasSetForTellsThatAnAlarmWasMissed() {
+        val day = 86_400_000L; val meant = 1000 * day
+        assertEquals("the clock was wrong when it was set again", AlarmTimes.Due.WAIT, AlarmTimes.due(800 * day, meant, meant - 3_600_000))
+        assertEquals(AlarmTimes.Due.RING, AlarmTimes.due(800 * day, meant, 800 * day + 1000))
+        assertEquals(AlarmTimes.Due.RING, AlarmTimes.due(800 * day, meant, meant + 60_000))
+        assertEquals(AlarmTimes.Due.MISSED, AlarmTimes.due(800 * day, meant, meant + day))
+        assertEquals(AlarmTimes.Due.MISSED, AlarmTimes.due(meant, meant, meant + day))
+    }
+
     private val taipei = TimeZone.getTimeZone("Asia/Taipei")
     private val newYork = TimeZone.getTimeZone("America/New_York")
 

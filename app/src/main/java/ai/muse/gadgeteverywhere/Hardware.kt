@@ -8,6 +8,13 @@ import android.speech.SpeechRecognizer
 
 /** What this device really has. Some TV boxes declare a microphone they don't have. */
 object Hardware {
+    /** Tests only: what [isLocked] answers. */
+    @Volatile internal var lockedOverride: Boolean? = null
+
+    /** Behind a PIN, pattern, password or finger right now. Who is at the device then need not be its owner. */
+    fun isLocked(context: Context): Boolean =
+        lockedOverride ?: (context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked
+
     // Bluetooth headsets (SCO, BLE) don't count: their microphone reaches a call only with communication-device routing
     // (setCommunicationDevice / SCO), which this app does not do. A Bluetooth-only device would offer voice it can't hear.
     private val externalInputs = setOf(

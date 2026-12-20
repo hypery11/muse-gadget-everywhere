@@ -53,4 +53,11 @@ object AlarmTimes {
         now - at <= LATE_MS -> Due.RING
         else -> Due.MISSED
     }
+
+    /**
+     * The same for an alarm that was set for the moment [meant] and, on the clock of now, comes at [at]. A box whose clock has no
+     * battery starts with a date long past and gets the right one from the network later: [at] follows every such clock, so
+     * only [meant] can tell that an alarm was missed.
+     */
+    fun due(at: Long, meant: Long, now: Long): Due = if (due(at, now) == Due.RING) Due.RING else due(meant, now)
 }

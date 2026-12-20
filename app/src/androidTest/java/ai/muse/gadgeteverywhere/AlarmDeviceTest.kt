@@ -47,11 +47,18 @@ class AlarmDeviceTest {
     private fun clear() = onMain {
         Ringer.stop()
         Alarms.all(context).forEach { Alarms.delete(context, it.id) }
+        Alarms.missedSeen(context); Alarms.tellMissed(context)
+    }
+    private fun shell(command: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+    private fun withBridge(block: (DeviceBridge) -> Unit) {
+        val bridge = onMain { DeviceBridge(context) }
+        try { block(bridge) } finally { onMain { bridge.close() } }
     }
 
     @Before fun start() {
         clear()
-        Alarms.report = { type, data -> reports += type to data }
+        Alarms.report = { type, data -> reports.add(type to data) }
     }
     @After fun end() {
         Alarms.now = clock; Alarms.snoozeMs = snooze; Ringer.limitMs = limit
@@ -194,6 +201,143 @@ class AlarmDeviceTest {
         assertEquals("Up", reports.single { it.first == "alarm.missed" }.second.getString("label"))
     }
 
+    /** A box without a battery for its clock starts in the past, and hears the time from the network a little later. */
+    @Test fun aWrongClockAtTheStartLosesNoAlarm() {
+        val once = onMain { Alarms.setAlarm(context, "07:30", emptyList(), "Once") }
+        val monday = onMain { Alarms.setAlarm(context, "07:30", listOf("mon"), "Monday") }
+        Alarms.now = { once.at - 200 * 86_400_000L }
+        onMain { Alarms.restore(context) }
+        assertTrue("it follows the clock that the device shows", onMain { Alarms.all(context) }.all { it.at < once.at - 190 * 86_400_000L })
+        Alarms.now = { once.at - 3_600_000 }
+        onMain { Alarms.restore(context) }
+        assertEquals(mapOf("Once" to once.at, "Monday" to monday.at), onMain { Alarms.all(context) }.associate { it.label to it.at })
+        assertEquals(0, said("alarm.missed"))
+        Alarms.now = { once.at - 200 * 86_400_000L }
+        onMain { Alarms.restore(context) }
+        Alarms.now = { once.at + 3 * 3_600_000 }
+        onMain { Alarms.restore(context) }
+        // The day before a Monday the other one is missed as well.
+        val told = reports.filter { it.first == "alarm.missed" }.map { it.second }.single { it.getString("label") == "Once" }
+        assertEquals("but one that really was missed is told", Alarm.date(once.at), told.getString("was_due"))
+    }
+
+    @Test fun inAnotherTimeZoneItRingsAtThatPlacesTime() {
+        val home = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Taipei"))
+            val before = onMain { Alarms.setAlarm(context, "07:30", emptyList(), "Up") }
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Los_Angeles"))
+            Alarms.now = { before.at - 60_000 }
+            onMain { Alarms.restore(context) }
+            val after = onMain { Alarms.all(context) }.single()
+            assertTrue("later, not at the old moment", after.at > before.at)
+            assertEquals("07:30", java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(after.at)))
+            Alarms.now = { before.at + 30 * 60_000 }   // the old moment means nothing any more
+            onMain { Alarms.restore(context) }
+            assertEquals(0, said("alarm.missed")); assertEquals(after.at, onMain { Alarms.all(context) }.single().at)
+        } finally { java.util.TimeZone.setDefault(home) }
+    }
+
+    /** After a restart the alarms come before the service, and a TV has no notification that would show it. */
+    @Test fun aMissedOneIsToldOnceTheServiceIsThereAndIsInTheList() {
+        var service = false
+        Alarms.report = { type, data -> service && reports.add(type to data) }
+        val alarm = onMain { Alarms.setAlarm(context, "07:30", emptyList(), "Up") }
+        Alarms.now = { alarm.at + 3 * 3_600_000 }
+        onMain { Alarms.restore(context) }
+        assertEquals(0, said("alarm.missed"))
+        service = true
+        withBridge { }
+        assertEquals(1, said("alarm.missed"))
+        withBridge { }
+        assertEquals("only once", 1, said("alarm.missed"))
+        fun listed(): String? = ActivityScenario.launch<Activity>(Intent(context, AlarmsActivity::class.java)).use { scenario ->
+            var text: String? = null
+            scenario.onActivity { text = it.window.decorView.findViewWithTag<TextView>("alarms_missed")?.text?.toString() }
+            text
+        }
+        assertTrue(listed()!!.endsWith("Up"))
+        eventually("seen once, it goes") { onMain { Alarms.missed(context) }.isEmpty() }
+        assertNull(listed())
+    }
+
+    @Test fun androidTellsTheAppAboutARestartAnUpdateAndAnotherClock() {
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED))
+            assertTrue(action, context.packageManager.queryBroadcastReceivers(Intent(action).setPackage(context.packageName), 0).any { it.activityInfo.name == AlarmReceiver::class.java.name })
+    }
+
+    /** On a TV a screen that covers the alarm's is a snooze, so one that Muse opens has to wait, and not only there. */
+    @Test fun aCardFromMuseWaitsUntilTheAlarmIsStopped() = withApp {
+        withBridge { bridge ->
+            onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+            eventually("the screen") { screen()?.hasWindowFocus() == true }
+            val reply = JSONObject(bridge.invoke("screen.show", """{"title":"Today","text":"Rain from three"}"""))
+            assertEquals(reply.toString(), "waiting", reply.getJSONObject("payload").getString("state"))
+            for ((command, params) in listOf("media.play" to """{"url":"https://example.com/a.mp3"}""", "voice.listen" to "{}", "camera.capture" to "{}"))
+                assertTrue(command, JSONObject(bridge.invoke(command, params)).optString("error").contains("ringing"))
+            assertFalse(bridge.launch("https://example.com").ok)
+            Thread.sleep(2000)
+            assertEquals("Tea", ringing().singleOrNull()?.label); assertNotNull(screen())
+            click("alarm_stop")
+            eventually("the card comes now") { (GadgetApplication.visibleActivity.get() as? DisplayActivity)?.hasWindowFocus() == true }
+            assertEquals(0, said("alarm.snoozed"))
+            onMain { GadgetApplication.visibleActivity.get()!!.finish() }
+        }
+    }
+
+    @Test fun aCardThatMuseTakesBackDoesNotComeAfterwards() = withApp {
+        withBridge { bridge ->
+            onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+            eventually("the screen") { screen()?.hasWindowFocus() == true }
+            bridge.invoke("screen.show", """{"text":"Old"}"""); bridge.invoke("screen.clear", "{}")
+            click("alarm_stop")
+            Thread.sleep(1500)
+            assertFalse(GadgetApplication.visibleActivity.get() is DisplayActivity)
+        }
+    }
+
+    @Test fun theDeviceStaysAwakeForAsLongAsItRings() = withApp {
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+        assertTrue(onMain { Ringer.keepsAwake })
+        onMain { Ringer.stop() }
+        assertFalse(onMain { Ringer.keepsAwake })
+    }
+
+    /** Its first start of a screen can be stopped again by the display that it wakes. */
+    @Test fun itWakesTheDisplayAndGoesOnRinging() {
+        val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        try {
+            shell("input keyevent KEYCODE_SLEEP")
+            eventually("asleep") { !power.isInteractive }
+            onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+            eventually("the display is on") { power.isInteractive }
+            eventually("the screen") { screen()?.hasWindowFocus() == true }
+            Thread.sleep(2000)
+            assertEquals("Tea", ringing().singleOrNull()?.label); assertEquals(0, said("alarm.snoozed"))
+        } finally { shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default") }
+    }
+
+    @Test fun stoppedAtOnceItLeavesNeitherAServiceNorANotification() = withApp {
+        val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        fun there() = notifications.activeNotifications.any { it.id == RingerService.ID }
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)); Ringer.stop() }
+        Thread.sleep(1500)
+        assertFalse(there())
+        // Where Android refuses the service, the notification is there without it.
+        onMain { Ringer.ring(context, Alarm("b", "Eggs", null, 0, emptySet(), 0)) }
+        eventually("its notification") { there() }
+        onMain {
+            @Suppress("DEPRECATION") val plain = android.app.Notification.Builder(context).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            if (android.os.Build.VERSION.SDK_INT >= 26) plain.setChannelId(RingerService.CHANNEL)
+            context.stopService(Intent(context, RingerService::class.java))
+            plain.build()
+        }.let { plain -> eventually("the service is gone") { !there() }; notifications.notify(RingerService.ID, plain) }
+        eventually("and the notification is not") { there() }
+        onMain { Ringer.stop() }
+        eventually("no notification") { !there() }
+    }
+
     @Test fun aTimerKeepsWhatIsLeftWhenTheClockIsSet() {
         onMain { Alarms.setTimer(context, 600, "Tea") }
         val later = clock() + 3 * 3_600_000
@@ -221,6 +365,8 @@ class AlarmDeviceTest {
         assertTrue(onMain { Alarms.all(context) }.isEmpty())
         repeat(Alarms.MAX) { onMain { Alarms.setTimer(context, 3600 + it, "") } }
         refused { Alarms.setTimer(context, 60, "") }
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)); Ringer.snooze() }
+        assertTrue("one that rings is not lost for that", onMain { Alarms.all(context) }.any { it.label == "Tea" })
     }
 
     @Test fun thePageSetsListsAndDeletes() {
@@ -232,6 +378,8 @@ class AlarmDeviceTest {
             val alarm = onMain { Alarms.all(context) }.single()
             assertEquals("Up", alarm.label); assertEquals(setOf(1), alarm.days)
             assertNotNull(page { it.findViewWithTag<View>("alarms_delete") })
+            val card = page { it.findViewWithTag<View>("alarms_delete").parent as android.view.ViewGroup }
+            assertTrue("it says on which days", onMain { (card.getChildAt(1) as TextView).text.toString() }.endsWith(java.text.DateFormatSymbols.getInstance().shortWeekdays[java.util.Calendar.MONDAY]))
             page { it.findViewWithTag<View>("alarms_delete").performClick() }
             assertTrue(onMain { Alarms.all(context) }.isEmpty())
             assertNull(scenario.let { var v: View? = null; it.onActivity { a -> v = a.window.decorView.findViewWithTag("alarms_delete") }; v })

@@ -41,9 +41,14 @@ class DeviceBridge(context: Context) {
     var museScreen: java.lang.ref.WeakReference<MuseScreen> = java.lang.ref.WeakReference(null)
     @Volatile private var closed = false
 
-    init { current = this }
+    /** A card that came while something rang. It waits, because on a TV covering the alarm's or the call's screen counts as an answer to it. */
+    private var heldCard: JSONObject? = null
+    private val ringChanged: () -> Unit = { showHeld() }
+
+    init { current = this; Alarms.tellMissed(app) }
 
     companion object {
+        private const val RINGING = "An alarm or a call is ringing on this device. Try again when that is over."
         private val COMPONENT = Regex("([A-Za-z0-9_.]{1,256})/(\\.?[A-Za-z0-9_.$]{1,256})")
         // The bridge holds only application context and is cleared on service stop.
         @android.annotation.SuppressLint("StaticFieldLeak")
@@ -77,7 +82,7 @@ class DeviceBridge(context: Context) {
     fun deviceModel(): TvResult = tv.deviceModel()
     fun uptimeSeconds(): TvResult = tv.uptimeSeconds()
     fun deviceIp(): TvResult = tv.deviceIp()
-    fun launch(target: String): TvResult = onMain { tv.launch(target) }
+    fun launch(target: String): TvResult = onMain { if (ringing()) TvResult(false, RINGING) else tv.launch(target) }
 
     fun updateState(json: String) {
         if (closed) return
@@ -103,6 +108,26 @@ class DeviceBridge(context: Context) {
             task.cancel(false)
             throw e
         }
+    }
+
+    private fun ringing() = Ringer.ringing.isNotEmpty() || IncomingCall.ringing != null
+    private fun quiet() = check(!ringing()) { RINGING }
+
+    private fun hold(card: JSONObject?) {
+        heldCard = card
+        Ringer.unobserve(ringChanged); IncomingCall.unobserve(ringChanged); CallSession.unobserve(ringChanged)
+        if (card == null) return
+        Ringer.observe(ringChanged); IncomingCall.observe(ringChanged); CallSession.observe(ringChanged)
+    }
+
+    /** After the ringing, or after the call if that is how it ended: only a TV's call screen shows a card itself. */
+    private fun showHeld() {
+        val card = heldCard ?: return
+        if (ringing()) return
+        val shown = CallActivity.offerCard(card)
+        if (!shown && CallSession.isActive()) return
+        hold(null)
+        if (!shown) try { open(DisplayActivity::class.java, card) } catch (_: IllegalArgumentException) { screen = JSONObject().put("state", "hidden") }
     }
 
     fun canPresent(): Boolean = GadgetApplication.visibleActivity.get() != null || Settings.canDrawOverlays(app)
@@ -176,13 +201,19 @@ class DeviceBridge(context: Context) {
             }
             if (request.has("ttl_s")) require(request.getInt("ttl_s") in 1..86400) { "ttl_s must be 1..86400" }
             if (request.has("image")) resourceUri(app, request.getString("image"))
-            if (!CallActivity.offerCard(request)) open(DisplayActivity::class.java, request)
+            val waits = ringing()
+            if (waits) {
+                require(canPresent()) { "Open the app or grant overlay access to show this screen" }
+                hold(request)
+                screen = JSONObject().put("state", "waiting").put("job_id", request.getString("job_id"))
+            } else if (!CallActivity.offerCard(request)) open(DisplayActivity::class.java, request)
             LastCard.keep(request)
-            JSONObject().put("state", "requested").put("job_id", request.getString("job_id"))
+            JSONObject().put("state", if (waits) "waiting" else "requested").put("job_id", request.getString("job_id"))
         }
-        "screen.clear" -> { LastCard.clear(); museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }
+        "screen.clear" -> { LastCard.clear(); hold(null); museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }
         "screen.status" -> JSONObject(screen.toString())
         "media.play" -> {
+            quiet()
             require(canPresent()) { "Open the app or grant overlay access to show the player" }
             val result = media.play(params)
             open(DisplayActivity::class.java, JSONObject().put("mode", "media").put("job_id", result.getString("job_id")))
@@ -194,12 +225,14 @@ class DeviceBridge(context: Context) {
         "speech.status" -> media.speechStatus()
         "speech.stop" -> media.stopSpeech()
         "voice.listen" -> {
+            quiet()
             require(Hardware.micAvailable(app)) { "No microphone on this device" }
             require(Hardware.recognizerAvailable(app)) { "No speech recognizer on this device. Install or enable one, for example the Google app." }
             open(VoiceActivity::class.java)
             JSONObject().put("state", "awaiting_user")
         }
         "camera.capture" -> {
+            quiet()
             require(app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) { "No camera on this device" }
             open(CameraActivity::class.java)
             JSONObject().put("state", "awaiting_user")
@@ -223,7 +256,7 @@ class DeviceBridge(context: Context) {
 
     /** What Muse may promise: when it rings, and what will be missing then. */
     private fun alarmSet(alarm: Alarm): JSONObject = alarm.described(Alarms.now()).put("timezone", java.util.TimeZone.getDefault().id)
-        .put("exact", Alarms.exact(app)).put("screen", if (Hardware.isTv(app)) Settings.canDrawOverlays(app) else GadgetService.notificationsVisible(app) || Settings.canDrawOverlays(app))
+        .put("exact", Alarms.exact(app)).put("screen", if (Hardware.isTv(app)) Settings.canDrawOverlays(app) else GadgetService.notificationsVisible(app, RingerService.CHANNEL) || Settings.canDrawOverlays(app))
 
     /** Developer mode only, and only on behalf of an Android custom command. Never logs data or extras. */
     private fun sendIntent(params: JSONObject): JSONObject {
@@ -232,6 +265,7 @@ class DeviceBridge(context: Context) {
         require(action.isNotBlank() && action.length <= 256) { "invalid intent action" }
         val target = if (params.has("target")) params.getString("target") else "activity"
         require(target == "activity" || target == "broadcast" || target == "service") { "intent target must be activity, broadcast or service" }
+        if (target == "activity") quiet()
         val intent = Intent(action)
         if (target == "activity") intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (params.has("component")) intent.component = componentOf(params.get("component"))
@@ -331,6 +365,7 @@ class DeviceBridge(context: Context) {
 
     fun close() {
         closed = true
+        hold(null)
         museScreen.get()?.closeMuseScreen()
         media.close()
         sensors.close()
