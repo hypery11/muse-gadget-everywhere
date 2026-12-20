@@ -119,6 +119,11 @@ class DeviceBridge(context: Context) {
             "cast.discover" -> CastDiscovery.discover(app)
             "vision.analyze" -> vision(params)
             // On the caller's worker: the Hey Muse row loads a library the first time.
+            "call.request" -> {
+                val video = params.optBoolean("video")
+                if (video) CallSession.videoStatus.check()   // on the caller's worker too
+                onMain { IncomingCall.request(app, params.getString("reason"), video) }
+            }
             "doctor.android" -> JSONObject().put("checks", Doctor.androidChecks(app))
             "sensors.read" -> {
                 onMain { sensors.sample() }
@@ -172,9 +177,10 @@ class DeviceBridge(context: Context) {
             if (request.has("ttl_s")) require(request.getInt("ttl_s") in 1..86400) { "ttl_s must be 1..86400" }
             if (request.has("image")) resourceUri(app, request.getString("image"))
             if (!CallActivity.offerCard(request)) open(DisplayActivity::class.java, request)
+            LastCard.keep(request)
             JSONObject().put("state", "requested").put("job_id", request.getString("job_id"))
         }
-        "screen.clear" -> { museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }
+        "screen.clear" -> { LastCard.clear(); museScreen.get()?.closeMuseScreen(); screen = JSONObject().put("state", "hidden"); screen }
         "screen.status" -> JSONObject(screen.toString())
         "media.play" -> {
             require(canPresent()) { "Open the app or grant overlay access to show the player" }

@@ -41,6 +41,15 @@ class GadgetService : Service() {
         }
         fun stop(context: Context) { context.stopService(Intent(context, GadgetService::class.java)) }
         val running: Boolean get() = instance.get() != null
+        /** How every screen names a connection state. */
+        fun stateLabel(state: String): Int = when (state) {
+            "connected" -> R.string.notif_connected
+            "unpaired" -> R.string.service_unpaired
+            "reconnecting" -> R.string.service_reconnecting
+            "error" -> R.string.service_error
+            "stopped", "stopping" -> R.string.service_stopped
+            else -> R.string.service_connecting
+        }
         fun connectionChanged(state: String) { instance.get()?.setState(state) }
         const val ACTION_HANG_UP = "ai.muse.gadgeteverywhere.action.HANG_UP"
         const val ACTION_STOP_LISTENING = "ai.muse.gadgeteverywhere.action.STOP_LISTENING"
@@ -278,14 +287,6 @@ class GadgetService : Service() {
     private fun buildNotification(): Notification {
         val title = getString(R.string.notif_channel)
         val builder = newNotification(this)
-        val label = when (state) {
-            "connected" -> R.string.notif_connected
-            "unpaired" -> R.string.service_unpaired
-            "reconnecting" -> R.string.service_reconnecting
-            "error" -> R.string.service_error
-            "stopped", "stopping" -> R.string.service_stopped
-            else -> R.string.service_connecting
-        }
         if (inCall) {
             val open = PendingIntent.getActivity(this, 1, Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val hang = command(2, ACTION_HANG_UP)
@@ -301,7 +302,7 @@ class GadgetService : Service() {
             val stop = command(3, ACTION_STOP_LISTENING)
             builder.setDeleteIntent(stop).addAction(button(R.string.wake_stop, stop))
         }
-        return builder.setContentText(getString(label)).setContentIntent(openApp(this))
+        return builder.setContentText(getString(stateLabel(state))).setContentIntent(openApp(this))
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setOngoing(true).build()
     }
     private fun command(code: Int, action: String): PendingIntent =
@@ -310,6 +311,7 @@ class GadgetService : Service() {
         Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), getString(label), intent).build()
     override fun onDestroy() {
         CallSession.hangUp("service_stopped")
+        IncomingCall.makeWay()
         WakeWord.serviceStopped(failed = destroyed || state == "error")
         destroyed = true
         if (state != "error") lastState = "stopped"

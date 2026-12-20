@@ -26,6 +26,17 @@ anything that depends on them.
 - `tv.launch` opens an installed app or a web page. Android doesn't tell the
   app whether it appeared. `apps.list` gives the package names.
 
+## Time and calls
+
+- `alarm.set` and `timer.set` ring on the device itself, offline too. Say when
+  it rings (`rings_at`). If the reply has `screen` false, it only sounds.
+- `call.request` rings the device and shows your reason. Nobody hears or is
+  heard until someone presses Answer. Look in `events.list` for call.answered,
+  call.declined or call.missed, and don't ring again if nobody answered.
+- `automation.put` with `time` shows a card or speaks at a set time.
+- The standby screen keeps your latest card for up to 12 hours. Give a card a
+  `ttl_s` if it is soon out of date; `screen.clear` removes it there too.
+
 ## People come first
 
 - `camera.capture` and `voice.listen` only open a screen. Someone at the

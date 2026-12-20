@@ -1,0 +1,140 @@
+package ai.muse.gadgeteverywhere
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Muse asks for a call: the device rings and shows why, and that is all it does. The call, and with it the microphone, starts
+ * only when a person presses Answer on [IncomingCallActivity] or on its notification ([answer]). Main thread only.
+ */
+object IncomingCall {
+    /** In the settings: the owner does not want these calls. */
+    const val BLOCKED = "muse_calls_off"
+    private const val CHANNEL = "calls"
+    private const val NOTIFICATION_ID = 5
+
+    @Volatile internal var ringMs = 45_000L
+    /** How long Muse has to leave the device alone after a call that nobody took, and after one that was declined. */
+    @Volatile internal var afterMissedMs = 60_000L
+    @Volatile internal var afterDeclinedMs = 5 * 60_000L
+    @Volatile internal var report: (String, JSONObject) -> Unit = { type, data -> DeviceBridge.current?.emit(type, data) }
+    @Volatile internal var doNotDisturb: (Context) -> Boolean = {
+        manager(it).currentInterruptionFilter.let { f -> f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
+    }
+
+    /** [key] is in the notification's Answer and nowhere else: without it an intent cannot answer. */
+    class Request internal constructor(val reason: String, val video: Boolean) {
+        val id: String = UUID.randomUUID().toString()
+        internal val key: String = UUID.randomUUID().toString()
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val observers = CopyOnWriteArrayList<() -> Unit>()
+    private var sound: RingSound? = null
+    private var quietUntil = 0L
+    private val missed = Runnable { end("missed") }
+    /** Somebody called Muse from here while it rang: they are talking, which is what it was about. */
+    private val callChanged: () -> Unit = { if (CallSession.isActive()) end("answered") }
+
+    var ringing: Request? = null; private set
+
+    fun observe(listener: () -> Unit) { observers.add(listener) }
+    fun unobserve(listener: () -> Unit) { observers.remove(listener) }
+
+    private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    /** Rings, or says why it doesn't: then Muse can write instead. For a video call [CallSession.videoStatus] has to have its answer. */
+    fun request(context: Context, reason: String, video: Boolean): JSONObject {
+        val app = context.applicationContext
+        require(reason.isNotBlank() && reason.length <= 200) { "reason must be 1..200 characters" }
+        check(!AppSettings.read(app).optBoolean(BLOCKED)) { "The owner has turned off calls from Muse on this device" }
+        check(Hardware.micAvailable(app)) { "No microphone on this device" }
+        check(CallSession.permissionCheck(app)) { "The app may not use the microphone yet. Someone has to make the first call from the device." }
+        check(!video || CallSession.videoStatus.ok) { "Video calls aren't available on this device" }
+        check(!doNotDisturb(app)) { "Do Not Disturb is on" }
+        check(ringing == null && !CallSession.isActive()) { "This device is already ringing or on a call" }
+        check(Ringer.ringing.isEmpty()) { "An alarm is ringing" }
+        val wait = quietUntil - SystemClock.elapsedRealtime()
+        check(wait <= 0) { "Nobody took the last call. Wait ${(wait + 999) / 1000} seconds." }
+        val screen = GadgetApplication.visibleActivity.get() != null || Settings.canDrawOverlays(app)
+        check(screen || !Hardware.isTv(app) && GadgetService.notificationsVisible(app)) { "Open the app or grant overlay access to show the call" }
+
+        val request = Request(reason.trim(), video)
+        ringing = request
+        WakeWord.pause(WakeWord.RINGING)
+        val loud = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
+        if (loud) sound = RingSound(app, call = true).also { it.start() }
+        handler.postDelayed(missed, ringMs)
+        CallSession.observe(callChanged)
+        manager(app).notify(NOTIFICATION_ID, notification(app, request))
+        if (screen) app.startActivity(IncomingCallActivity.intent(app))
+        return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud).put("timeout_s", ringMs / 1000)
+    }
+
+    /** A person pressed Answer, and this app's screen is in front. */
+    internal fun answer() {
+        val request = silence() ?: return
+        val app = GadgetApplication.app
+        CallSession.start(app, request.video)   // it pauses Hey Muse for itself, so this must come before the resume
+        WakeWord.resume(WakeWord.RINGING)
+        CallActivity.showForWake(app, answered = true)   // also when it could not start: that screen says why
+        finish(request, "answered")
+    }
+
+    fun decline() = end("declined")
+
+    /** An alarm rings now, or the service stops. */
+    internal fun makeWay() = end("missed")
+
+    private fun end(how: String) {
+        val request = silence() ?: return
+        WakeWord.resume(WakeWord.RINGING)
+        finish(request, how)
+    }
+
+    private fun silence(): Request? {
+        val request = ringing ?: return null
+        ringing = null
+        handler.removeCallbacks(missed)
+        CallSession.unobserve(callChanged)
+        sound?.stop(); sound = null
+        manager(GadgetApplication.app).cancel(NOTIFICATION_ID)
+        return request
+    }
+
+    private fun finish(request: Request, how: String) {
+        quietUntil = when (how) { "missed" -> afterMissedMs; "declined" -> afterDeclinedMs; else -> 0L }.let { if (it == 0L) 0L else SystemClock.elapsedRealtime() + it }
+        report("call.$how", JSONObject().put("id", request.id))
+        observers.forEach { it() }
+    }
+
+    private fun notification(app: Context, request: Request): Notification {
+        // Silent: the ringtone is already there, and stops with the call.
+        if (Build.VERSION.SDK_INT >= 26) manager(app).createNotificationChannel(
+            NotificationChannel(CHANNEL, app.getString(R.string.incoming_channel), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+        @Suppress("DEPRECATION")
+        fun builder() = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(app, CHANNEL) else Notification.Builder(app).setPriority(Notification.PRIORITY_MAX))
+            .setContentTitle(app.getString(R.string.incoming_title)).setSmallIcon(android.R.drawable.sym_call_incoming).setCategory(Notification.CATEGORY_CALL)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val open = PendingIntent.getActivity(app, 10, IncomingCallActivity.intent(app), flags)
+        val answer = PendingIntent.getActivity(app, 11, IncomingCallActivity.intent(app).setAction(IncomingCallActivity.ANSWER).putExtra(IncomingCallActivity.KEY, request.key), flags)
+        // Why Muse calls can be private, so a locked screen does not say.
+        return builder().setContentText(request.reason).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(builder().build())
+            .setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true)
+            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(app, android.R.drawable.sym_action_call), app.getString(R.string.incoming_answer), answer).build())
+            .build()
+    }
+}

@@ -36,6 +36,8 @@ class AlarmActivity : Activity() {
         content.addView(stop)
         content.addView(snooze)
         setContentView(scroll)
+        // Asking for the focus before there is a window is refused on a phone, even one that has a keyboard.
+        if (Build.VERSION.SDK_INT >= 26) stop.isFocusedByDefault = true
         stop.requestFocus()
     }
 
@@ -46,10 +48,13 @@ class AlarmActivity : Activity() {
 
     override fun onStart() { super.onStart(); Ringer.observe(observer); refresh() }
 
-    /** A phone keeps its notification. A TV has none, so what rings there must not outlive its screen. */
+    /**
+     * A phone keeps its notification. A TV has none, so what rings there must not outlive its screen. One that is finishing has
+     * had its answer, and stops late: what rings by then is the next alarm.
+     */
     override fun onStop() {
         Ringer.unobserve(observer)
-        if (!isChangingConfigurations && Hardware.isTv(this)) Ringer.snooze()
+        if (!isChangingConfigurations && !isFinishing && Hardware.isTv(this)) Ringer.snooze()
         super.onStop()
     }
 

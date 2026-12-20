@@ -18,6 +18,11 @@ from androidtv.integrations import HomeAssistant, MediaRedirect, Mqtt, http_url
 
 log = logging.getLogger(__name__)
 
+# What Muse is told about by itself, once the owner has turned that on.
+TOLD = frozenset({"home.state", "mqtt.message", "battery.low", "power.changed", "media.ended", "screen.action",
+                  "alarm.stopped", "alarm.snoozed", "alarm.unanswered", "alarm.missed",
+                  "call.answered", "call.declined", "call.missed"})
+
 # A reconnect after a command change waits for running commands and chat sends,
 # so their replies aren't lost, but no longer than this after the first change:
 # a chat send waits at most 120 seconds for Muse's answer.
@@ -187,7 +192,7 @@ class Runtime:
             if len(self._last_event) > 200:
                 self._last_event.clear()
             self._last_event[key] = now
-            requested = notify if notify is not None else kind in {"home.state", "mqtt.message", "battery.low", "power.changed", "media.ended", "screen.action"}
+            requested = notify if notify is not None else kind in TOLD
             event = self.store.emit(kind, data, requested and not (data or {}).get("retained", False) and self.settings().get("notify_muse", False), ttl_s)
             if len(self._event_inputs) < 100:
                 self._event_inputs.append(event)

@@ -125,6 +125,26 @@ class AlarmDeviceTest {
         assertTrue(ringing().isEmpty()); assertEquals(2, said("alarm.stopped"))
     }
 
+    /** The screen of the one before it stops a moment after that was stopped, and on a TV a screen that stops means snooze. */
+    @Test fun aNewAlarmRightAfterTheLastOneKeepsRinging() = withApp {
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+        eventually("the screen") { screen()?.hasWindowFocus() == true }
+        click("alarm_stop")
+        eventually("the first screen is on its way out") { screen() == null }
+        onMain { Ringer.ring(context, Alarm("b", "Eggs", null, 0, emptySet(), 0)) }
+        Thread.sleep(2500)
+        assertEquals("Eggs", ringing().singleOrNull()?.label)
+        assertEquals(0, said("alarm.snoozed"))
+    }
+
+    @Test fun leavingTheScreenIsASnoozeOnATvAndGoesOnOnAPhone() = withApp {
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+        eventually("the screen") { screen()?.hasWindowFocus() == true }
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        if (Hardware.isTv(context)) eventually("snoozed") { said("alarm.snoozed") == 1 && ringing().isEmpty() }
+        else { Thread.sleep(2500); assertEquals("Tea", ringing().singleOrNull()?.label) }
+    }
+
     @Test fun anAlarmWithDaysWaitsForItsNextOneAndAnotherIsGone() {
         val every = onMain { Alarms.setAlarm(context, "07:30", listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun"), "Every") }
         val once = onMain { Alarms.setAlarm(context, "07:30", emptyList(), "Once") }

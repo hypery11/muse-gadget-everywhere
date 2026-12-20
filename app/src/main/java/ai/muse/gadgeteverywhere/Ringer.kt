@@ -25,8 +25,9 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The device's own alarm sound, over and over; a plain tone where there is none or it cannot be played. Main thread. */
-class RingSound(private val context: Context) {
+/** The device's own alarm sound, or with [call] its ringtone, over and over; a plain tone where there is none or it cannot be played. Main thread. */
+class RingSound(private val context: Context, private val call: Boolean = false) {
+    private val stream = if (call) AudioManager.STREAM_RING else AudioManager.STREAM_ALARM
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var tone: ToneGenerator? = null
@@ -39,12 +40,12 @@ class RingSound(private val context: Context) {
 
     fun start() {
         if (sounding) return
-        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val attributes = AudioAttributes.Builder().setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         if (Build.VERSION.SDK_INT >= 26) {
             focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener { }.build()
             audio.requestAudioFocus(focus!!)
-        } else @Suppress("DEPRECATION") audio.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
+        } else @Suppress("DEPRECATION") audio.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        val uri = RingtoneManager.getActualDefaultRingtoneUri(context, if (call) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_ALARM)
         if (uri == null) { startTone(); return }
         val next = MediaPlayer()
         player = next
@@ -70,13 +71,13 @@ class RingSound(private val context: Context) {
     }
 
     private fun startTone() {
-        tone = try { ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME) } catch (_: RuntimeException) { null }
+        tone = try { ToneGenerator(stream, ToneGenerator.MAX_VOLUME) } catch (_: RuntimeException) { null }
         handler.post(beep)
     }
 
     /** Once and softly, without taking the sound from anybody: a call goes on under it. */
     fun hint() {
-        val soft = try { ToneGenerator(AudioManager.STREAM_ALARM, 40) } catch (_: RuntimeException) { return }
+        val soft = try { ToneGenerator(stream, 40) } catch (_: RuntimeException) { return }
         soft.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
         handler.postDelayed({ soft.release() }, 1000)
     }
@@ -125,6 +126,7 @@ object Ringer {
             Toast.makeText(app, app.getString(R.string.alarm_after_call, alarm.label.ifEmpty { app.getString(R.string.alarm_title) }), Toast.LENGTH_LONG).show()
             return
         }
+        IncomingCall.makeWay()   // its sound and its screen would be in the way
         val first = rings.isEmpty()
         rings += alarm
         Alarms.report("alarm.ringing", JSONObject().put("id", alarm.id).put("label", alarm.label))
@@ -184,11 +186,12 @@ class RingerService : Service() {
     companion object {
         private const val CHANNEL = "alarms"
         private const val ID = 3
+        private const val MISSED_ID = 4
         private const val STOP = "ai.muse.gadgeteverywhere.action.STOP_RINGING"
         private const val SNOOZE = "ai.muse.gadgeteverywhere.action.SNOOZE"
 
         /** Starts, updates or ends the service, whichever fits what rings now. */
-        fun refresh(app: Context) {
+        internal fun refresh(app: Context) {
             val intent = Intent(app, RingerService::class.java)
             if (Ringer.ringing.isEmpty()) { app.stopService(intent); return }
             try {
@@ -200,19 +203,30 @@ class RingerService : Service() {
             }
         }
 
+        /** It was due while the device was off: nobody heard anything, so say so. A TV shows no notifications; there Muse is told. */
+        internal fun showMissed(context: Context, alarm: Alarm) {
+            val open = PendingIntent.getActivity(context, 9, Intent(context, AlarmsActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            manager(context).notify(alarm.id, MISSED_ID, builder(context).setContentTitle(context.getString(R.string.alarm_missed))
+                .setContentText(listOf(android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(alarm.at)), alarm.label).filter { it.isNotEmpty() }.joinToString(" · "))
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentIntent(open).setAutoCancel(true).build())
+        }
+
         private fun manager(context: Context) = context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
-        private fun notification(context: Context): Notification {
+        private fun builder(context: Context): Notification.Builder {
             // Without a sound of its own: the alarm's is already there.
             if (Build.VERSION.SDK_INT >= 26) manager(context).createNotificationChannel(
                 NotificationChannel(CHANNEL, context.getString(R.string.alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
             @Suppress("DEPRECATION")
-            val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
+            return if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
+        }
+
+        private fun notification(context: Context): Notification {
             val open = PendingIntent.getActivity(context, 6, AlarmActivity.intent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             fun button(label: Int, code: Int, action: String) = Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_lock_idle_alarm), context.getString(label),
                 PendingIntent.getService(context, code, Intent(context, RingerService::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
-            return builder.setContentTitle(Ringer.label.ifEmpty { context.getString(R.string.alarm_title) }).setContentText(context.getString(R.string.alarm_ringing))
+            return builder(context).setContentTitle(Ringer.label.ifEmpty { context.getString(R.string.alarm_title) }).setContentText(context.getString(R.string.alarm_ringing))
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true)
                 .addAction(button(R.string.alarm_stop, 7, STOP)).addAction(button(R.string.alarm_snooze, 8, SNOOZE)).build()

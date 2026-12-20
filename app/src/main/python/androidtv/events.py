@@ -10,6 +10,26 @@ import uuid
 
 SAFE_ACTIONS = frozenset({"screen.show", "screen.clear", "media.play", "media.control", "speech.say",
                           "speech.stop", "home.call", "mqtt.publish"})
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+LATE_S = 600   # a rule whose time passed while the app was not running still runs this much later, and not after that
+
+
+def _last_time(at, days, now):
+    """The last moment up to ``now`` when this device's clock showed ``at`` on one of ``days``, today or yesterday; else None."""
+    hour, minute = map(int, at.split(":"))
+    today = time.localtime(now)
+    for back in (0, 1):
+        moment = time.mktime((today.tm_year, today.tm_mon, today.tm_mday - back, hour, minute, 0, 0, 0, -1))
+        if moment <= now and (not days or DAYS[time.localtime(moment).tm_wday] in days):
+            return moment
+    return None
+
+
+def _time_is_due(rule, now):
+    moment = _last_time(rule["time"], rule.get("days"), now)
+    # A last run far in the future is from a clock that was wrong then; one just ahead is from a clock put back a little.
+    last = rule["last_run"] if rule["last_run"] <= now + 3600 else 0
+    return moment is not None and last < moment and now - moment <= LATE_S
 
 
 class EventStore:
@@ -100,8 +120,12 @@ class EventStore:
             if not isinstance(action, dict) or action.get("command") not in SAFE_ACTIONS:
                 raise ValueError("this command cannot run in an automation")
             validate_action(action["command"], action.get("params", {}))
-        if "event" in params and "interval_s" in params:
-            raise ValueError("choose an event or an interval")
+        if sum(key in params for key in ("event", "interval_s", "time")) > 1:
+            raise ValueError("choose an event, an interval or a time")
+        if "time" in params and not re.fullmatch(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]", params["time"], re.ASCII):
+            raise ValueError("time must be HH:MM on the 24-hour clock")
+        if "days" in params and ("time" not in params or not params["days"] or any(day not in DAYS for day in params["days"])):
+            raise ValueError("days must be mon, tue, wed, thu, fri, sat or sun, and need a time")
         if "interval_s" in params and not 60 <= params["interval_s"] <= 86400 * 7:
             raise ValueError("interval_s must be 60..604800")
         if not 1 <= params.get("cooldown_s", 30) <= 86400:
@@ -112,8 +136,9 @@ class EventStore:
             count = self.db.execute("SELECT count(*) FROM rules WHERE id != ?", (ident,)).fetchone()[0]
             if count >= 100:
                 raise ValueError("maximum 100 automations")
-            # Intervals start from now; a restart never replays missed runs.
-            self.db.execute("INSERT OR REPLACE INTO rules VALUES (?,?,?)", (ident, json.dumps(params), self.clock() if "interval_s" in params else 0))
+            # Intervals and times count from now; a restart never replays missed runs.
+            self.db.execute("INSERT OR REPLACE INTO rules VALUES (?,?,?)",
+                            (ident, json.dumps(params), self.clock() if "interval_s" in params or "time" in params else 0))
         return {"saved": ident}
 
     def rules(self):
@@ -137,6 +162,8 @@ class EventStore:
                 match = (rule.get("event") == event["type"] and
                          all(event["data"].get(k) == v for k, v in rule.get("match", {}).items()) and
                          now - rule["last_run"] >= rule.get("cooldown_s", 30))
+            elif "time" in rule:
+                match = _time_is_due(rule, now)
             else:
                 match = "interval_s" in rule and now - rule["last_run"] >= rule["interval_s"]
             if match and self.claim(rule["id"], rule["last_run"]):

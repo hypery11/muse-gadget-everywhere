@@ -404,4 +404,16 @@
     <string name="alarms_repeats">%1$s, and again every week</string>
     <string name="alarms_delete">Delete</string>
     <string name="alarms_delete_one">Delete %1$s</string>
+
+    <string name="alarm_missed">Missed while this device was off</string>
+    <string name="incoming_channel">Calls from Muse</string>
+    <string name="incoming_title">Muse is calling</string>
+    <string name="incoming_help">The microphone stays off until you answer.</string>
+    <string name="incoming_locked">Unlock to see why, or answer.</string>
+    <string name="incoming_answer">Answer</string>
+    <string name="incoming_decline">Decline</string>
+    <string name="incoming_block">Don\'t let Muse call this device</string>
+    <string name="standby_name">Muse standby</string>
+    <string name="standby_open">Standby screen</string>
+    <string name="standby_no_card">Don\'t keep Muse\'s last card on the standby screen</string>
 </resources>

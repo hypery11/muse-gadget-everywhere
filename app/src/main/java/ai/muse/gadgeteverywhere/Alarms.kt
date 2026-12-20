@@ -125,7 +125,7 @@ object Alarms {
         val due = AlarmTimes.due(alarm.at, now())
         if (due == AlarmTimes.Due.WAIT) { schedule(context, alarm); return }   // the clock was set back
         settle(context, alarm)
-        if (due == AlarmTimes.Due.RING) Ringer.ring(context, alarm) else missed(alarm)
+        if (due == AlarmTimes.Due.RING) Ringer.ring(context, alarm) else missed(context, alarm)
     }
 
     /** It has had its turn: an alarm with days waits for the next one, everything else is done. */
@@ -138,7 +138,10 @@ object Alarms {
         schedule(context, again)
     }
 
-    private fun missed(alarm: Alarm) = report("alarm.missed", JSONObject().put("id", alarm.id).put("label", alarm.label))
+    private fun missed(context: Context, alarm: Alarm) {
+        RingerService.showMissed(context, alarm)
+        report("alarm.missed", JSONObject().put("id", alarm.id).put("label", alarm.label))
+    }
 
     /** Sets every alarm again: after a restart or an update, and when the clock or the time zone has changed. */
     internal fun restore(context: Context) {
@@ -147,7 +150,7 @@ object Alarms {
             // What is left of a timer stays the same, whatever the clock says now.
             val at = if (alarm.isTimer && alarm.boot == boot(context)) now + (alarm.elapsedAt - SystemClock.elapsedRealtime()) else alarm.at
             when (AlarmTimes.due(at, now)) {
-                AlarmTimes.Due.MISSED -> { settle(context, alarm); missed(alarm) }
+                AlarmTimes.Due.MISSED -> { settle(context, alarm); missed(context, alarm) }
                 AlarmTimes.Due.RING -> schedule(context, alarm, now + SOON_MS)
                 AlarmTimes.Due.WAIT -> {
                     val next = if (alarm.hour == null) at else AlarmTimes.next(alarm.hour, alarm.minute, alarm.days, now, TimeZone.getDefault())

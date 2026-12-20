@@ -121,6 +121,10 @@ class CallActivity : Activity(), MuseScreen {
         kept = state?.getBoolean(KEPT) ?: false
         shownAt = state?.getLong(SHOWN_AT) ?: SystemClock.elapsedRealtime()
         wantsVideo = state?.getBoolean(WANTS_VIDEO) ?: false
+        if (intent.getBooleanExtra(ANSWERED, false)) {
+            if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
+            else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
         val (scroll, content) = Ui.screenFrame(this)
         content.addView(Ui.twoToneTitle(this, getString(R.string.call_title_a), getString(R.string.call_title_b), 28f).apply { Ui.run { accessibilityHeadingCompat() } })
         status = Ui.bodyText(this, 22f).apply {
@@ -474,6 +478,7 @@ class CallActivity : Activity(), MuseScreen {
         const val PREFS = "call"
         const val NOTICE_KEY = "call_notice_shown"
         private const val BY_WAKE = "by_wake"
+        private const val ANSWERED = "answered"
         private const val KEPT = "kept"
         private const val SHOWN_AT = "shown_at"
         private const val WANTS_VIDEO = "wants_video"
@@ -498,11 +503,13 @@ class CallActivity : Activity(), MuseScreen {
          * A TV's wake call: a call screen in front already shows it, otherwise one opens over whatever is on, which the overlay
          * permission allows from the background. It gets a task of its own, so that closing it brings back what was there and
          * not this app. An older call screen on its way out does not carry the new call. Main thread.
+         *
+         * A call from Muse that was [answered] gets the same, also on a phone, where it can be answered while the phone is locked.
          */
-        internal fun showForWake(app: Context) {
+        internal fun showForWake(app: Context, answered: Boolean = false) {
             if ((GadgetApplication.visibleActivity.get() as? CallActivity)?.isFinishing == false) return
             showing.clear()
-            openScreen(app, Intent(app, CallActivity::class.java).putExtra(BY_WAKE, true)
+            openScreen(app, Intent(app, CallActivity::class.java).putExtra(BY_WAKE, true).putExtra(ANSWERED, answered)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
         }
 

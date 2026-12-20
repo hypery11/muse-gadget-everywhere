@@ -58,6 +58,7 @@ class ControlActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         WakeWord.openedFromNotice(this, intent)
+        Alarms.restore(this)   // Android forgets them when the user force-stops the app
         page = state?.getInt("page") ?: intent.getIntExtra("page", 0)
         message = state?.getString("message") ?: getString(R.string.demo_message)
         mediaUrl = state?.getString("url") ?: ""
@@ -192,6 +193,7 @@ class ControlActivity : Activity() {
         content.addView(text(R.string.home_try_help))
         content.addView(action(R.string.home_try_card, command = false) { selectPage(1) })
         content.addView(action(R.string.alarms_title, command = false) { startActivity(Intent(this, AlarmsActivity::class.java)) }.apply { tag = "open_alarms" })
+        content.addView(action(R.string.standby_open, command = false) { startActivity(Intent(this, StandbyActivity::class.java)) }.apply { tag = "open_standby" })
         content.addView(Ui.sectionTitle(this, getString(R.string.home_cloud)))
         content.addView(text(R.string.home_cloud_help))
     }
@@ -274,14 +276,7 @@ class ControlActivity : Activity() {
     }
     private fun updateConnection() {
         val state = DeviceBridge.current?.connection?.optString("state") ?: GadgetService.lastState
-        val label = when (state) {
-            "connected" -> R.string.notif_connected
-            "unpaired" -> R.string.service_unpaired
-            "reconnecting" -> R.string.service_reconnecting
-            "stopped", "stopping" -> R.string.service_stopped
-            "error" -> R.string.service_error
-            else -> R.string.service_connecting
-        }
+        val label = GadgetService.stateLabel(state)
         fun update(view: TextView?, text: String) { if (view != null && view.text.toString() != text) view.text = text }
         update(connection, getString(label)); update(homeState, getString(label))
         val color = getColor(when(state) { "connected" -> R.color.ok; "error" -> R.color.bad; else -> R.color.ink_dim })
@@ -372,6 +367,12 @@ class ControlActivity : Activity() {
     override fun onStop() { chat.cancelRecording(); chat.pauseLive(); super.onStop() }
     override fun onStart() { super.onStart(); if (page == 5) chat.resumeLive() }
     override fun onDestroy() { chat.detach(); if (!isChangingConfigurations) chat.destroyed(); super.onDestroy() }
-    override fun onResume() { super.onResume(); handler.post(refresh) }
+    override fun onResume() {
+        super.onResume()
+        handler.post(refresh)
+        // Without the overlay permission it could not come up by itself, and this is how people look for what makes the noise.
+        if (Ringer.ringing.isNotEmpty()) startActivity(AlarmActivity.intent(this))
+        else if (IncomingCall.ringing != null) startActivity(IncomingCallActivity.intent(this))
+    }
     override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
 }

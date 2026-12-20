@@ -109,6 +109,27 @@
             android:foregroundServiceType="connectedDevice|mediaPlayback|microphone" />
         <activity android:name=".AlarmsActivity" android:exported="false" />
         <activity
+            android:name=".IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="" />
+        <activity
+            android:name=".StandbyActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <service
+            android:name=".StandbyDream"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/standby_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <activity
             android:name=".AlarmActivity"
             android:exported="false"
             android:excludeFromRecents="true"
