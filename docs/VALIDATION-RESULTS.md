@@ -1,5 +1,20 @@
 # Validation summary
 
+## 0.5.0 — 2026-12-22
+
+The app is the same as 0.5.0-beta.5, whose full results are in the next section. These checks show that only the version changed, and that both earlier versions update to it.
+
+| Check | Result and scope |
+| --- | --- |
+| Comparison with the published 0.5.0-beta.5 APKs, both variants | Same files; no difference in the disassembled Kotlin and Java code or in the native libraries; the packaged Python files differ only in their time stamps; in the manifest only the version code and name changed |
+| Overlay tests | 389 passed; also 389 passed with the newest upstream SDK commit of 20 December 2026 |
+| Android unit tests (JVM) | 70 passed per variant |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 47 warnings and 2 baseline warnings per variant |
+| Packaged files | CA lists, native libraries and 16 KiB alignment (modern) passed; versionCode 12; the same signing certificate as 0.5.0-beta.5 |
+| Device tests for alarms, the native controls and the runtime | API 35 emulator (universal) and API 35 emulator with 16 KiB pages (modern): 44 passed and 4 skipped on each |
+| In-place update from the published 0.5.0-beta.5 and 0.3.1 APKs, on the same two emulators and builds | Settings and saved scenes were there afterwards and ran; the compared files were byte-identical; no crash |
+| Weekly upstream check | Repaired: it lacked the NDK and CMake that the main build installs. It now tests and packages the app with the newest upstream commit |
+
 ## 0.5.0-beta.5 — 2026-12-21
 
 This update adds alarms and timers, a standby screen, calls from Muse that ring until someone answers, and scenes at a set time of day. When Muse refuses a call, the app now says so, and Hey Muse goes on listening. Muse can speak again after the device's speech engine was updated. With a remote, the settings, voice and camera pages now open with something selected. Scenes that answer a spoken message run again, and the camera page no longer stretches the picture. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a clean checkout, and the device tests ran on those APK files. Afterwards only three tests, as described below, and this page changed.
