@@ -2,13 +2,13 @@
 
 ## 0.5.0-beta.5 — 2026-12-21
 
-This update adds alarms and timers, a standby screen, calls from Muse that ring until someone answers, and scenes at a set time of day. When Muse refuses a call, the app now says so, and Hey Muse goes on listening. Muse can speak again after the device's speech engine was updated. With a remote, the settings, voice and camera pages now open with something selected. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a clean checkout, and the device tests ran on those APK files. Afterwards only this page and the changelog's date changed.
+This update adds alarms and timers, a standby screen, calls from Muse that ring until someone answers, and scenes at a set time of day. When Muse refuses a call, the app now says so, and Hey Muse goes on listening. Muse can speak again after the device's speech engine was updated. With a remote, the settings, voice and camera pages now open with something selected. Scenes that answer a spoken message run again, and the camera page no longer stretches the picture. Checks used host tests on Linux and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from a clean checkout, and the device tests ran on those APK files. Afterwards only three tests, as described below, and this page changed.
 
 | Check | Result and scope |
 | --- | --- |
 | Host Python regression, overlay and upstream SDK tests | On Linux (Python 3.11): 2,654 passed, 27 skipped, none failed |
 | Overlay tests alone | 389 passed; 390 passed with the SDK code of an open pull request that moves the chat history and upload addresses |
-| Android unit tests (JVM) | 64 passed |
+| Android unit tests (JVM) | 70 passed |
 | Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 47 warnings and 2 baseline warnings per variant |
 | Packaged files | Both CA lists passed; both native libraries are there for every ABI; the modern build's 152 native libraries met 16 KiB alignment; versionCode 11; the same signing certificate as the published 0.5.0-beta.4 |
 | Repository checks | Public-file policy, documentation links and 53 script tests passed; no credentials found in the published tree |
@@ -20,12 +20,18 @@ Each cell is passed / skipped. A "Failed" count is given only where tests failed
 
 | Device | Build | Runtime | Parity | Alarms | Calls | Calls from Muse | Video calls | Hey Muse | Standby | Bluetooth name | Native libraries | Cloud |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Emulator, API 24 (Android 7.0) | Universal | 9 / 6 | 82 / 22 | 25 / 0 | 82 / 18, 1 failed | 17 / 0 | 41 / 4 | 122 / 32 | 10 / 0 | 23 / 7 | 4 / 2 | 1 / 7 |
-| Emulator, API 34 TV | Universal | 11 / 4 | 92 / 12 | 25 / 0 | 96 / 5 | 17 / 0 | 43 / 2 | 142 / 12 | 8 / 2 | 29 / 1 | 6 / 0 | 1 / 7 |
-| Emulator, API 35 | Universal | 11 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 17 / 0 | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
-| Emulator, API 35 with 16 KiB pages | Modern | 11 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 17 / 0 | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 24 (Android 7.0) | Universal | 10 / 6, 1 failed | 82 / 22 | 25 / 0 | 82 / 18, 1 failed | 17 / 0 | 41 / 4 | 122 / 32 | 10 / 0 | 23 / 7 | 4 / 2 | 1 / 7 |
+| Emulator, API 34 TV | Universal | 13 / 4 | 92 / 12 | 25 / 0 | 96 / 5 | 17 / 0 | 43 / 2 | 142 / 12 | 8 / 2 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 | Universal | 13 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 16 / 0, 1 failed | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
+| Emulator, API 35 with 16 KiB pages | Modern | 13 / 4 | 85 / 19 | 25 / 0 | 87 / 14 | 16 / 0, 1 failed | 42 / 3 | 132 / 22 | 10 / 0 | 29 / 1 | 6 / 0 | 1 / 7 |
 
-The one failure is `voiceNoteRecordsAWavUnderTheCap` on API 24, as in 0.5.0-beta.2 to 0.5.0-beta.4: in one second it recorded 38,444 bytes instead of about 32,044, and the same in three repeats. That emulator's microphone delivers sound faster than real time. The code that records is the same as in 0.5.0-beta.4.
+Three tests failed. `voiceNoteRecordsAWavUnderTheCap` failed on API 24, as in 0.5.0-beta.2 to 0.5.0-beta.4: in one second it recorded 41,644 bytes instead of about 32,044. It failed in two of three repeats and passed in one. That emulator's microphone delivers sound faster than real time. The code that records is the same as in 0.5.0-beta.4.
+
+`itWakesTheDisplayAndGoesOnRinging` for a call from Muse failed on both API 35 emulators, before anything rang: the test turns the display off, and Android turned it on again to open the notice that the test before had already taken back. The app closed that screen at once. The test pressed the sleep key only once and waited in vain; alone it passed in three repeats on each of them. It and the same test for an alarm now press the key again if needed.
+
+`theCameraPreviewHasTheShapeOfThePhoto` failed on API 24, also in three repeats. That emulator's camera doesn't write into the photo how it was held, so the test took an upright photo for a wide one. The preview was right, as pictures of the page show. The test now goes by how the camera sits in the device, and still fails on the build before the correction.
+
+After these changes to the tests, this one and all of the classes for alarms and calls from Muse, 43 tests, passed three times on API 35 and once on each of the other emulators, on the same APK files.
 
 These checks found four mistakes, which were corrected before this build. The tests for each fail on a build without the correction and pass on this one.
 
@@ -34,13 +40,18 @@ These checks found four mistakes, which were corrected before this build. The te
 - Once the device's speech engine had been updated or stopped by force, Muse could not speak until the app's service was started again. Earlier versions do that too. On the API 35 emulator this was seen with the real engine, after it was installed again over itself as an update does, and after a forced stop. Now the engine is started again and the text is said then. In the device tests Muse spoke again after a forced stop of the real engine on all four emulators. A text is still lost when the engine ends while it is being said.
 - A speech engine that has just started can take more than a second before it begins. Hey Muse then listened again while Muse spoke. Earlier versions do that too.
 
+Two more came from people who use the app, and are corrected as well. The new test for each fails on the build before and passes on this one.
+
+- A scene with the event `voice.text` was kept but never ran, because 0.5.0-beta.1 stopped creating that event. The test sends a message from the speech page and waits for the scene's card.
+- The camera page stretched the picture over the whole frame. The test takes a photo and compares its shape with the preview's. On the API 35 emulator the preview was also compared with photos by eye, held upright and turned to both sides: shape and direction were the same.
+
 The skips are by design:
 
 - The opt-in tests, the no-microphone check, and the tests that run only on a TV or only on a phone or tablet are the same as in 0.5.0-beta.4.
 - The two tests of an alarm and a call from Muse over the screen saver need a rooted image, which the TV image is not. So on a TV this is not shown.
 - On API 24, the tests that need a newer Android, a speech recognizer, a Bluetooth adapter that can advertise or another voice are the same as in 0.5.0-beta.4. New among them is the check that the app's Python follows the device's time zone: that image has no command to change the zone.
 
-On the API 35 emulator with a PIN set, three more tests ran on this build: an alarm rings and can be stopped over the lock screen, and a call from Muse can be answered only after the PIN, with and without the permission to display over other apps. All three passed in each of three runs. The alarm test waits up to a minute for the alarm's screen. Right after an emulator had started, Android took 12 to 17 seconds to show it, longer than the 15 seconds this test first allowed. They are not part of the app's test files. The TV image has no lock screen.
+On the API 35 emulator with a PIN set, three more tests ran on this build: an alarm rings and can be stopped over the lock screen, and a call from Muse can be answered only after the PIN and doesn't show its reason before, with and without the permission to display over other apps. All three passed in each of six runs. Runs before these had failures that came from the tests' own cleaning up: it asked Android only once to open the lock screen. Once Android was still opening it when the next PIN was set, and opened that lock as well; other times it ignored the request, and the lock screen stayed. The tests now ask until the device is open, and begin when a new lock stays. The alarm test waits up to a minute for the alarm's screen, because right after an emulator had started Android took 12 to 17 seconds to show it. They are not part of the app's test files. The TV image has no lock screen.
 
 What these tests use in place of the real thing: a stand-in for Muse; the emulators' own Bluetooth adapter, with nothing listening; speech from each device's text-to-speech engine instead of people; generated video clips, decoded by the emulators' own decoders; in the tests about missed alarms, a time given to the app instead of a night's wait. Whether Muse itself sets an alarm or calls the device when asked needs an account, and was not part of these tests.
 
@@ -48,7 +59,8 @@ What these tests use in place of the real thing: a stand-in for Muse; the emulat
 
 | Check | Result and scope |
 | --- | --- |
-| In-place update from the published 0.5.0-beta.4 APK, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.4, two settings were changed and two scenes saved, one of them repeating at an interval. After the update the app's 8 settings and data files were byte-identical, the settings and both scenes were there, and the first scene ran. A scene for a set time could be saved and a timer set; that they go off is shown by the device tests and not here. There was no crash report. Nothing was paired and the network was off, so connecting to Muse again after an update was not tested |
+| In-place update from the published 0.5.0-beta.4 APK, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0-beta.4, two settings were changed and two scenes saved, one of them repeating at an interval. After the update the settings and both scenes were there, and the first scene ran. The files were compared as well. On both emulators the settings, the identity and the database were byte-identical, 5 of 8 files; the error report and the two files beside the database had changed. In another run on the API 35 emulator, with a pause before the comparison, all 8 were identical. A scene for a set time could be saved and a timer set; that they go off is shown by the device tests and not here. There was no crash report. Nothing was paired and the network was off, so connecting to Muse again after an update was not tested |
+| In-place update from the published 0.3.1 APK, on the same two emulators and builds | In 0.3.1, a setting was changed and two scenes saved, one of them for the event `voice.text`. After the update the setting and both scenes were there, and a message sent from the speech page ran the scene. There was no crash report. The published 0.3.0 APK was updated the same way on the API 35 emulator, with the same result. That failed once before, when a test had left the lock screen open and the speech page could not be shown over it; with the lock screen the failure came again, and without it the test passed. Nothing was paired |
 
 Bluetooth headsets and the remote's microphone are not in this version.
 
