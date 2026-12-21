@@ -414,8 +414,8 @@ class RuntimeDeviceTest {
     }
 
     @Test fun theCameraPreviewHasTheShapeOfThePhoto() {
-        val cameras = context.getSystemService(android.hardware.camera2.CameraManager::class.java).cameraIdList
-        org.junit.Assume.assumeTrue("this device has no camera", cameras.isNotEmpty())
+        val manager = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        org.junit.Assume.assumeTrue("this device has no camera", manager.cameraIdList.isNotEmpty())
         org.junit.Assume.assumeTrue("CAMERA was not granted", context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
         val directory = File(context.filesDir, "workspace/camera")
         val before = directory.list()?.toSet() ?: emptySet()
@@ -429,8 +429,13 @@ class RuntimeDeviceTest {
             val file = photo()!!
             val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(file.path, size)
-            val turned = android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) in 5..8
-            val expected = if (turned) size.outHeight.toFloat() / size.outWidth else size.outWidth.toFloat() / size.outHeight
+            // From how the camera sits in the device, not from the file: the API 24 emulator's camera doesn't write the direction down.
+            val info = manager.cameraIdList.map { manager.getCameraCharacteristics(it) }
+            val camera = info.firstOrNull { it.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK } ?: info.first()
+            @Suppress("DEPRECATION") val screen = activity.windowManager.defaultDisplay.rotation * 90
+            val turned = ((camera.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) - screen) % 180 != 0
+            val long = maxOf(size.outWidth, size.outHeight).toFloat(); val short = minOf(size.outWidth, size.outHeight).toFloat()
+            val expected = if (turned) short / long else long / short
             val picture = android.graphics.RectF(); val view = android.graphics.RectF()
             instrumentation.runOnMainSync {
                 val preview = find(activity.window.decorView, android.view.TextureView::class.java)!!
