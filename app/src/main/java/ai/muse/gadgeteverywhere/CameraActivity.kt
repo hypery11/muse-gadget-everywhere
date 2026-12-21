@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -15,6 +16,7 @@ import android.media.ImageReader
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import android.widget.LinearLayout
@@ -37,6 +39,8 @@ class CameraActivity : Activity(), TextureView.SurfaceTextureListener {
     @Volatile private var active = false
     private val main = Handler(android.os.Looper.getMainLooper())
     private var orientation = 0
+    private var previewSize: Size? = null
+    private var fittedTo = -1
     private var captured = ""
     @Volatile private var generation = 0
 
@@ -102,8 +106,11 @@ class CameraActivity : Activity(), TextureView.SurfaceTextureListener {
                     } catch (_: IllegalStateException) { /* reader closed on pause */ }
                 }, worker)
             }
-            val previewSize = map.getOutputSizes(SurfaceTexture::class.java).filter { it.width <= 1280 }.maxByOrNull { it.width * it.height }
+            // In the shape of the photo where the camera can, so that the preview shows what the photo will.
+            val previews = map.getOutputSizes(SurfaceTexture::class.java).filter { it.width <= 1280 }
+            previewSize = previews.filter { it.width * size.height == it.height * size.width }.ifEmpty { previews }.maxByOrNull { it.width * it.height }
             previewSize?.let { preview.surfaceTexture?.setDefaultBufferSize(it.width, it.height) }
+            fitPreview()
             opening = true
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
@@ -128,10 +135,18 @@ class CameraActivity : Activity(), TextureView.SurfaceTextureListener {
             }, main)
         } catch (_: Exception) { opening = false; status.setText(R.string.camera_failed) }
     }
+    private fun displayDegrees() = when (windowManager.defaultDisplay.rotation) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
+    private fun fitPreview() {
+        val size = previewSize ?: return
+        fittedTo = displayDegrees()
+        val fit = PreviewFit.of(preview.width, preview.height, size.width, size.height, orientation, fittedTo)
+        val x = preview.width / 2f; val y = preview.height / 2f
+        preview.setTransform(Matrix().apply { setScale(fit.scaleX, fit.scaleY, x, y); postRotate(fit.degrees.toFloat(), x, y) })
+    }
     private fun capture() {
         try {
             val device = camera ?: return
-            val rotation = when (windowManager.defaultDisplay.rotation) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
+            val rotation = displayDegrees()
             val request = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(requireNotNull(reader).surface)
                 set(CaptureRequest.JPEG_ORIENTATION, (orientation - rotation + 360) % 360)
@@ -159,7 +174,8 @@ class CameraActivity : Activity(), TextureView.SurfaceTextureListener {
     }
     override fun onDestroy() { thread.quitSafely(); super.onDestroy() }
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) { openCamera() }
-    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) { fitPreview() }
+    /** Turning the device upside down changes neither the size nor the activity. */
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) { if (previewSize != null && fittedTo != displayDegrees()) fitPreview() }
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { closeCamera(); return true }
 }

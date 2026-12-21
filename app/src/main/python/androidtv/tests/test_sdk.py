@@ -161,6 +161,7 @@ def test_it_describes_an_android_device(files, tmp_path, monkeypatch):
     assert guide.startswith("# Android device")
     named = {name for name in re.findall(r"`([a-z]+\.[a-z]+)`", guide)}
     assert named and named <= commands | {"system.run"}
+    assert "`event_id`" in guide   # an event can be sent again; Muse should act on it once
 
 
 def test_an_earlier_pairing_keeps_its_tokens_and_a_new_one_keeps_its_id(files):

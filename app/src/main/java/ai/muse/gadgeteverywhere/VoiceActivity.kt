@@ -61,6 +61,7 @@ class VoiceActivity : Activity(), RecognitionListener {
                     giveUpStart()
                     isEnabled = false
                     status.setText(R.string.chat_answering)
+                    DeviceBridge.current?.emit("voice.text", JSONObject().put("text", forScenes(text)))
                     ChatClient.send(this@VoiceActivity, text, null, null) { result ->
                         isEnabled = true
                         if (isDestroyed) return@send
@@ -161,4 +162,7 @@ class VoiceActivity : Activity(), RecognitionListener {
     /** Gives up again, because a press can still arrive between the two. */
     override fun onStop() { giveUpStart(); recognizer?.cancel(); ended(); super.onStop() }
     override fun onDestroy() { recognizer?.destroy(); super.onDestroy() }
+
+    /** Scenes can answer a sent message at once, before Muse does. An event carries at most 8 KiB, and here up to 6 bytes a character. */
+    private fun forScenes(text: String) = text.take(1000).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }
 }

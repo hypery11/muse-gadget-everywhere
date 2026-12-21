@@ -26,10 +26,16 @@
   to begin.
 - With a remote, the settings, voice and camera pages now open with something
   selected. Before, the whole page was lit up until you pressed a key.
+- Scenes that answer a spoken message work again. Since 0.5.0-beta.1 a scene with
+  the event `voice.text` was kept but never ran.
+- The camera page shows the picture in its own shape and the right way up. Before,
+  it was stretched.
+- When an answer from Muse gets lost, the device sends the same button press or
+  event again. Muse is now told to act on it only once.
 - Chat history and file uploads are ready for the new addresses that the Muse
   SDK is moving to.
-- Update in place over 0.5.0-beta.4: pairing, scenes, settings, the automation key
-  and custom commands are kept.
+- Update in place over 0.3.1 or 0.5.0-beta.4: pairing, scenes, settings, the
+  automation key and custom commands are kept.
 
 The app asks for three new permissions, which Android grants by itself: exact
 alarms, showing an alarm or a call on a locked screen, and staying awake while

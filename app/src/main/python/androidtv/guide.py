@@ -50,6 +50,10 @@ anything that depends on them.
 - `home.call` and `mqtt.publish` work only if the owner set them up and allowed
   actions on the device. Act on the entities the owner named.
 - `automation.put` saves a scene or rule that runs on the device, offline too.
+  Its `event` voice.text happens when someone sends you a spoken message.
+- If the owner allows it, button presses and other events reach you as messages
+  with an `event_id`. When your answer got lost, the device sends the same event
+  again: act once on each `event_id`.
 
 ## Chat, checks and your own commands
 

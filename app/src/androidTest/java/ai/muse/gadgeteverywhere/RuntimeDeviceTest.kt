@@ -402,6 +402,90 @@ class RuntimeDeviceTest {
         }
     }
 
+    private fun findButton(view: android.view.View, text: Int): android.widget.Button? {
+        if (view is android.widget.Button && view.text.toString() == context.getString(text)) return view
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findButton(view.getChildAt(i), text)?.let { return it }
+        return null
+    }
+    private fun <T : android.view.View> find(view: android.view.View, type: Class<T>): T? {
+        if (type.isInstance(view)) return type.cast(view)
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i), type)?.let { return it }
+        return null
+    }
+
+    @Test fun theCameraPreviewHasTheShapeOfThePhoto() {
+        val cameras = context.getSystemService(android.hardware.camera2.CameraManager::class.java).cameraIdList
+        org.junit.Assume.assumeTrue("this device has no camera", cameras.isNotEmpty())
+        org.junit.Assume.assumeTrue("CAMERA was not granted", context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        val directory = File(context.filesDir, "workspace/camera")
+        val before = directory.list()?.toSet() ?: emptySet()
+        val activity = openScreen(CameraActivity::class.java)
+        try {
+            fun photo() = directory.listFiles()?.firstOrNull { it.name !in before && it.length() > 1000 }
+            eventually(30000) {
+                instrumentation.runOnMainSync { findButton(activity.window.decorView, R.string.camera_take)?.performClick() }
+                Thread.sleep(1000); photo() != null
+            }
+            val file = photo()!!
+            val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.path, size)
+            val turned = android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) in 5..8
+            val expected = if (turned) size.outHeight.toFloat() / size.outWidth else size.outWidth.toFloat() / size.outHeight
+            val picture = android.graphics.RectF(); val view = android.graphics.RectF()
+            instrumentation.runOnMainSync {
+                val preview = find(activity.window.decorView, android.view.TextureView::class.java)!!
+                view.set(0f, 0f, preview.width.toFloat(), preview.height.toFloat())
+                preview.getTransform(null).mapRect(picture, view)
+            }
+            assertEquals("photo ${size.outWidth}x${size.outHeight}, turned $turned; preview $picture in $view", expected, picture.width() / picture.height(), 0.02f)
+            assertTrue("$picture in $view", picture.width() <= view.width() + 1 && picture.height() <= view.height() + 1)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            directory.listFiles()?.filter { it.name !in before }?.forEach { it.delete() }
+        }
+    }
+
+    /** People have scenes since 0.3 that speak or show something when a spoken message is sent. */
+    @Test fun aSentVoiceMessageRunsItsScene() {
+        org.junit.Assume.assumeTrue("cloud tests run separately", InstrumentationRegistry.getArguments().getString("cloud") != "true")
+        start()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val old = ChatClient.sender
+        ChatClient.sender = object : ChatSender {
+            override fun send(text: String, image: ByteArray?, mime: String?, sessionId: String?, waitS: Int): JSONObject { sent.add(text); return JSONObject().put("ok", true).put("reply", "heard") }
+            override fun sendVoice(wav: ByteArray, waitS: Int) = JSONObject().put("ok", false)
+            override fun upload(name: String, bytes: ByteArray, mime: String) = JSONObject().put("ok", false)
+            override fun history(limit: Int) = JSONObject().put("ok", false)
+        }
+        fun heard() = good("events.list").getJSONArray("events").let { all -> (0 until all.length()).map { all.getJSONObject(it) }.filter { it.getString("type") == "voice.text" } }
+        try {
+            good("automation.put", JSONObject("""{"id":"validation_heard","event":"voice.text","cooldown_s":1,"actions":[{"command":"screen.show","params":{"text":"Message sent"}}]}"""))
+            // The longest one is over what an event may carry: it still runs the scene and reaches Muse whole.
+            for (text in listOf("[gadget test] water the plants", "[gadget test] " + "花".repeat(4000))) {
+                val count = heard().size
+                good("screen.clear")
+                val activity = openScreen(VoiceActivity::class.java)
+                instrumentation.runOnMainSync {
+                    find(activity.window.decorView, android.widget.EditText::class.java)!!.setText(text)
+                    findButton(activity.window.decorView, R.string.voice_send)!!.performClick()
+                }
+                eventually { heard().size == count + 1 }
+                assertTrue(text.startsWith(heard().first().getJSONObject("data").getString("text").take(500)))
+                assertEquals("Muse gets the message from the chat, not a second time as an event", "local", heard().first().getString("delivery"))
+                eventually { good("screen.status").toString().contains("Message sent") }
+                eventually { sent.lastOrNull() == text }
+                instrumentation.runOnMainSync { activity.finish() }
+                Thread.sleep(1500)   // the scene's cooldown
+            }
+            assertEquals(2, sent.size)
+        } finally {
+            ChatClient.sender = old
+            command("automation.delete", JSONObject().put("id", "validation_heard")); command("screen.clear")
+            instrumentation.runOnMainSync { GadgetService.stop(context) }
+            eventually(30000) { !command("device.status").optBoolean("ok") }
+        }
+    }
+
     @Test fun bleAdvertisingLifecycleWhenSupported() {
         org.junit.Assume.assumeTrue("BLE permissions not granted", Startup.missingBlePermissions(context).isEmpty())
         val manager = context.getSystemService(android.bluetooth.BluetoothManager::class.java)
