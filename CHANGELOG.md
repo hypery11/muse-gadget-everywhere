@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.5.0 — 2026-12-22
+
+**The new stable version, with everything from the test versions since 0.3.1.**
+Coming from 0.5.0-beta.5? The app is the same.
+
+Talk to Muse
+
+- Chat with Muse in the app: text, photos, recent history and file upload. You see
+  the reply as Muse writes it. Share text, photos and files to Muse from any app.
+- Call Muse by voice, with a live transcript, or by video to see Muse while you
+  talk. Record a voice note, or dictate a message.
+- Muse can call you. The device rings and shows why; the microphone stays off
+  until you press **Answer**.
+- Say "Hey Muse" to start a call without touching the device. It is experimental,
+  and off until you turn it on. See [Hey Muse](docs/FEATURES.md#hey-muse).
+
+On the device
+
+- Set [alarms and timers](docs/FEATURES.md#alarms-and-timers), yourself or by asking
+  Muse. They ring on the device itself, also without a network.
+- Turn the device into a clock when nobody uses it: time, date, next alarm and
+  Muse's latest card, also as Android's screen saver.
+- Let Muse show a card or speak at a set time, every day or on some weekdays.
+
+Pairing and connection
+
+- Pair without renaming the device by hand.
+- Keep the pairing when a connection drops in the middle of a token renewal,
+  unless it happens twice in a row.
+- Connect through Muse's current Gadget API, with the Muse SDK of 18 December 2026.
+  An existing pairing is converted on the first start.
+- Find Cast receivers on Android 14 networks that also use IPv6
+  ([#4](https://github.com/hypery11/muse-gadget-everywhere/issues/4)).
+- Use the proxy set in Android for connections to Muse.
+
+For your own ideas
+
+- Let other apps and scripts message Muse with an automation broadcast, and add
+  custom commands that you or Muse create. See [Extending the gadget](docs/EXTEND.md).
+- Run a health check, or ask Muse to run `device.diagnose`: it lists what is fine
+  and what to fix.
+
+Update in place over 0.3.1 or any test version: pairing, scenes and settings are
+kept. The app asks for three new permissions, which Android grants by itself: exact
+alarms, showing an alarm or a call on a locked screen, and staying awake while it
+rings.
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0-beta.5 — 2026-12-21
 
 **Test version. [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) stays the recommended download.**

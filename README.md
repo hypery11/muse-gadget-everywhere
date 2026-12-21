@@ -32,8 +32,7 @@ What a device can do depends on its hardware and on the permissions you give. [A
 
 | | Most devices, also Chromecast | Devices with 16 KiB memory pages |
 | --- | --- | --- |
-| **0.5.0-beta.5**: everything on this page | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-modern-debug.apk) |
-| **0.3.1**: the last stable version, without calls, chat, alarms, the standby screen and Hey Muse | [Universal APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) |
+| **0.5.0** | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0/muse-gadget-0.5.0-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0/muse-gadget-0.5.0-modern-debug.apk) |
 
 1. **Install.** On a phone or tablet, download the APK, open it and allow the installation. On a TV, [use ADB](docs/GETTING_STARTED.md#install). Android 7.0 or later.
 2. **Try it without Muse.** Open the app → **Start service → Try a card → Show card**. No account is needed for this step.
@@ -48,7 +47,7 @@ To let Muse open screens while you use another app, choose **Device → Diagnost
 - Muse needs an account, its phone app and an SDK token; the [Muse SDK terms](https://gadgets.muse.ai/sdk-terms) apply. Whether you can call Muse also depends on your account. Pairing needs a device that can advertise over Bluetooth LE.
 - Updating keeps your pairing and settings: install the new APK over the old one. Published versions since 0.2 share one development signing key; production signing is still planned. [How to update](docs/GETTING_STARTED.md#install)
 - Still on 0.2 or 0.3.0? Please update. Those versions trust a certificate authority that has been compromised. [Details](CHANGELOG.md)
-- Checksums are on the [release pages](https://github.com/hypery11/muse-gadget-everywhere/releases).
+- Checksums and earlier versions are on the [release pages](https://github.com/hypery11/muse-gadget-everywhere/releases).
 
 </details>
 
@@ -72,7 +71,7 @@ CI builds both universal and modern development APKs with checksums. Download ar
 <details>
 <summary>Compared with the Muse Linux gadget SDK</summary>
 
-How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. For newer items, the table names the test version that added them.
+How this app compares with the upstream Muse Linux gadget SDK.
 
 | Feature | Status | Needs |
 | --- | --- | --- |
@@ -83,14 +82,14 @@ How this app compares with the upstream Muse Linux gadget SDK. A check mark mean
 | Automation broadcast (`SEND_TO_MUSE`) | ✓ | Turned on in Settings |
 | Custom commands in the upstream format | ✓ (host-tested) | Developer mode |
 | Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
-| Voice calls and voice notes | new in 0.5.0-beta.2 | A microphone; on a TV without one, a USB or wired headset. Bluetooth headsets aren't supported yet |
-| Muse's replies shown as it writes them | new in 0.5.0-beta.2 | A paired Muse |
+| Voice calls and voice notes | ✓ | A microphone; on a TV without one, a USB or wired headset. Bluetooth headsets aren't supported yet |
+| Muse's replies shown as it writes them | ✓ | A paired Muse |
 | Remote control microphone | being evaluated | A remote with a working microphone; if the remote's microphone can't be used, a USB or wired headset works, with no promise yet |
-| Wake word: say “Hey Muse” to start a voice call | new in 0.5.0-beta.3, experimental | A microphone. Also a permission, so that you can see when it listens: notifications on a phone or tablet, “Display over other apps” on a TV |
-| Video calls: see Muse while you talk | new in 0.5.0-beta.3 | A microphone; no camera |
-| Alarms and timers on the device | new in 0.5.0-beta.5 | On a TV, “Display over other apps” to see them |
-| Standby screen, also as a screen saver | new in 0.5.0-beta.5 | |
-| Calls from Muse: it rings, you answer | new in 0.5.0-beta.5 | A microphone; on a TV, “Display over other apps” |
+| Wake word: say “Hey Muse” to start a voice call | ✓, experimental | A microphone. Also a permission, so that you can see when it listens: notifications on a phone or tablet, “Display over other apps” on a TV |
+| Video calls: see Muse while you talk | ✓ | A microphone; no camera |
+| Alarms and timers on the device | ✓ | On a TV, “Display over other apps” to see them |
+| Standby screen, also as a screen saver | ✓ | |
+| Calls from Muse: it rings, you answer | ✓ | A microphone; on a TV, “Display over other apps” |
 
 The wake word is off until you turn it on. [Tell us how well it hears you](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml). [How to use Hey Muse and video calls](docs/FEATURES.md#voice-and-video-calls).
 

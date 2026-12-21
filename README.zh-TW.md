@@ -31,8 +31,7 @@
 
 | | 大多數裝置，含 Chromecast | 使用 16 KiB 記憶體頁面的裝置 |
 | --- | --- | --- |
-| **0.5.0-beta.5**：本頁的全部功能 | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-modern-debug.apk) |
-| **0.3.1**：最新穩定版，沒有通話、聊天、鬧鐘、待機畫面和 Hey Muse | [Universal APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) |
+| **0.5.0** | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0/muse-gadget-0.5.0-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0/muse-gadget-0.5.0-modern-debug.apk) |
 
 1. **安裝。** 手機或平板：下載 APK，打開並允許安裝。電視：[使用 ADB](docs/GETTING_STARTED.md#install)。需要 Android 7.0 以上。
 2. **先不用 Muse 試試看。** 開啟 App → **Start service → Try a card → Show card**。這一步不需要帳號。
@@ -47,7 +46,7 @@
 - Muse 需要帳號、手機 App 和 SDK token，並受 [Muse SDK 條款](https://gadgets.muse.ai/sdk-terms)規範。能不能和 Muse 通話也依帳號而定。配對需要裝置支援以藍牙低功耗廣播。
 - 更新會保留配對與設定：直接把新的 APK 裝上去。0.2 之後公開的版本都用同一把開發簽章，正式簽章仍在規劃。[更新方式（英文）](docs/GETTING_STARTED.md#install)
 - 還在用 0.2 或 0.3.0？請更新。這兩版信任一個已經出問題的根憑證。[詳情](CHANGELOG.md)
-- 檢查碼在[版本頁面](https://github.com/hypery11/muse-gadget-everywhere/releases)。
+- 檢查碼和舊版本在[版本頁面](https://github.com/hypery11/muse-gadget-everywhere/releases)。
 
 </details>
 
@@ -68,7 +67,7 @@ cd muse-gadget-everywhere
 <details>
 <summary>與 Muse Linux gadget SDK 的功能對照</summary>
 
-本 App 與上游 Muse Linux gadget SDK 的對照。打勾代表 0.5.0-beta.1 已驗證；較新的項目會標明是哪個測試版新增的。
+本 App 與上游 Muse Linux gadget SDK 的對照。
 
 | 功能 | 狀態 | 需求 |
 | --- | --- | --- |
@@ -79,14 +78,14 @@ cd muse-gadget-everywhere
 | 自動化廣播（`SEND_TO_MUSE`） | ✓ | 在設定中開啟 |
 | 上游格式的自訂指令 | ✓（僅主機端測試） | 開發者模式 |
 | Muse 可建立的 Android 自訂指令（`commands.list`、`commands.put`、`commands.delete`） | ✓ | |
-| 語音通話與語音備忘 | 0.5.0-beta.2 新增 | 麥克風；沒有麥克風的電視可接 USB 或有線耳機麥克風。尚不支援藍牙耳機 |
-| 即時顯示 Muse 正在寫的回覆 | 0.5.0-beta.2 新增 | 已配對的 Muse |
+| 語音通話與語音備忘 | ✓ | 麥克風；沒有麥克風的電視可接 USB 或有線耳機麥克風。尚不支援藍牙耳機 |
+| 即時顯示 Muse 正在寫的回覆 | ✓ | 已配對的 Muse |
 | 遙控器麥克風 | 評估中 | 麥克風可正常收音的遙控器；若遙控器的麥克風無法使用，可改接 USB 或有線耳機麥克風，目前不作承諾 |
-| 喚醒詞：說「Hey Muse」就開始語音通話 | 0.5.0-beta.3 新增，實驗性功能 | 麥克風。另外需要一項權限，讓你看得到它正在聆聽：手機和平板是通知，電視是「顯示在其他應用程式上層」 |
-| 視訊通話：一邊說話，一邊看到 Muse 的畫面 | 0.5.0-beta.3 新增 | 麥克風；不需要相機 |
-| 在裝置上響的鬧鐘和計時器 | 0.5.0-beta.5 新增 | 電視要允許「顯示在其他應用程式上層」才看得到畫面 |
-| 待機畫面，也可當螢幕保護程式 | 0.5.0-beta.5 新增 | |
-| Muse 來電：裝置響鈴，由你接聽 | 0.5.0-beta.5 新增 | 麥克風；電視另需「顯示在其他應用程式上層」 |
+| 喚醒詞：說「Hey Muse」就開始語音通話 | ✓，實驗性功能 | 麥克風。另外需要一項權限，讓你看得到它正在聆聽：手機和平板是通知，電視是「顯示在其他應用程式上層」 |
+| 視訊通話：一邊說話，一邊看到 Muse 的畫面 | ✓ | 麥克風；不需要相機 |
+| 在裝置上響的鬧鐘和計時器 | ✓ | 電視要允許「顯示在其他應用程式上層」才看得到畫面 |
+| 待機畫面，也可當螢幕保護程式 | ✓ | |
+| Muse 來電：裝置響鈴，由你接聽 | ✓ | 麥克風；電視另需「顯示在其他應用程式上層」 |
 
 喚醒詞預設關閉，要自己開啟。歡迎[告訴我們它聽不聽得懂你說的「Hey Muse」](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)。[Hey Muse 和視訊通話的用法（英文）](docs/FEATURES.md#voice-and-video-calls)。
 

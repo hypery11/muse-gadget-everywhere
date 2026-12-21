@@ -2,7 +2,7 @@
 
 [Project](../README.md) · [Build](BUILD.md) · [繁體中文](../README.zh-TW.md)
 
-This guide describes the test version **[0.5.0-beta.5](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0-beta.5)**. The last stable version is [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1). Both are available as installable APKs, or as a [source build](BUILD.md).
+This guide describes **[0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0)**. Install a ready-made APK, or make your own [source build](BUILD.md).
 
 ## Choose a build
 
@@ -16,7 +16,7 @@ If unsure, connect ADB and run `adb shell getconf PAGE_SIZE` (4096 or 16384) and
 
 ## Install
 
-Download `muse-gadget-0.5.0-beta.5-universal-debug.apk` or `muse-gadget-0.5.0-beta.5-modern-debug.apk` from the release above. `SHA256SUMS` is provided alongside the APKs. All published APKs since 0.2 use the same development signing certificate, so a new one installs over an old one.
+Download `muse-gadget-0.5.0-universal-debug.apk` or `muse-gadget-0.5.0-modern-debug.apk` from the release above. `SHA256SUMS` is provided alongside the APKs. All published APKs since 0.2 use the same development signing certificate, so a new one installs over an old one.
 
 **On a phone or tablet**, open the downloaded APK on the device and allow the installation when Android asks. You don't need a computer.
 
@@ -26,7 +26,7 @@ For network ADB, use the address/port shown by Android. If the device offers wir
 
 ```sh
 adb devices
-adb install -r muse-gadget-0.5.0-beta.5-universal-debug.apk
+adb install -r muse-gadget-0.5.0-universal-debug.apk
 ```
 
 Use the modern filename instead if that is your selected build; source builds are at `app/build/outputs/apk/debug/app-debug.apk`. The `-r` option updates in place and preserves app data. Open the app and start the service after updating.
@@ -58,7 +58,7 @@ For ADB-only setup, the legacy `muse_token.txt` import in the app’s external `
 
 **Device → Diagnostics & setup** links to overlay and battery settings. Overlay access permits background screen/app launches and, on a TV, Hey Muse, the screen of an alarm and calls from Muse. **Battery settings** asks Android to let this app run in the background (an Allow dialog on most phones); where there is no such dialog it opens the system's battery list instead. That can help with vendor task killers. These settings are not required just to try a visible local card. Some TVs do not expose a battery settings page; the app reports that limitation.
 
-Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. Test version 0.5.0-beta.3 adds [Hey Muse](FEATURES.md#hey-muse), which listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving a change there stops the service; return Home and start it again.
+Camera and microphone permission are requested in their visible flows. Capture requires a tap; speech transcripts are reviewed before sending, except voice notes and calls. [Hey Muse](FEATURES.md#hey-muse) listens without a tap, but only after you turn it on. Home Assistant, MQTT publishing, event forwarding and the trusted developer shell are configured separately in **Device → Settings**. Saving a change there stops the service; return Home and start it again.
 
 ## Troubleshooting
 

@@ -2,7 +2,7 @@
 
 [Project](../README.md) · [Contributing](../CONTRIBUTING.md)
 
-This is a prioritized direction, not a delivery-date promise. The current public release is [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1), with universal and modern APKs using development signing.
+This is a prioritized direction, not a delivery-date promise. The current public release is [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0), with universal and modern APKs using development signing.
 
 ## Make the first success easy
 

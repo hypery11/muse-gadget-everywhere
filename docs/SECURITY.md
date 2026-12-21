@@ -4,7 +4,7 @@ Normal remote commands are schema-checked, capped at 128 KiB of parameters and 2
 
 The Android UID is the credential boundary. Enabling trusted developer mode intentionally gives `system.run` that UID's full access, including tokens; a separate `:gadget` process would not provide a different UID. The service now shares the app process for the native media/voice/display bridge and stops cooperatively instead of killing the UI process.
 
-The upstream SDK owns authentication, encryption, token rotation and cloud protocol. Vendor files are unchanged. Since 0.4.0 the SDK itself refuses to connect while the CA list is unreadable or holds a compromised root, accepts only Muse's own API and link hosts from the pairing phone, and discards a token rotation that finishes after the pairing was reset. Resetting or pairing again removes the account binding; scenes, recent events and the SDK token stay on the device. Since the SDK of 18 December 2026 (test version 0.5.0-beta.4), a token renewal that a lost connection or a restart interrupts no longer ends the pairing: the server still accepts the token from one renewal before. Two interrupted renewals in a row can still require re-pairing.
+The upstream SDK owns authentication, encryption, token rotation and cloud protocol. Vendor files are unchanged. Since 0.4.0 the SDK itself refuses to connect while the CA list is unreadable or holds a compromised root, accepts only Muse's own API and link hosts from the pairing phone, and discards a token rotation that finishes after the pairing was reset. Resetting or pairing again removes the account binding; scenes, recent events and the SDK token stay on the device. Since the SDK of 18 December 2026 (in 0.5.0), a token renewal that a lost connection or a restart interrupts no longer ends the pairing: the server still accepts the token from one renewal before. Two interrupted renewals in a row can still require re-pairing.
 
 Regression instrumentation disables the cloud run loop by default and uses local generated fixtures. It must not rotate real credentials as a side effect of a test runner exiting. Explicit cloud tests must be separate, with the account owner available to re-pair. Do not copy account tokens between test devices.
 
@@ -53,7 +53,7 @@ No accessibility service, notification-listener access, screen recording, root, 
 
 Python connections, including the Muse link, trust the CA list packaged in the APK, not Android's. It changes only when the app is updated.
 
-Published 0.2 and 0.3.0 trust `emSign ECC Root CA - G3`. Private keys of intermediates under that root leaked ([CVE-2026-144304](https://osv.dev/vulnerability/PYSEC-2026-4320)), so someone able to intercept the network could impersonate a server, including the Muse service. **Update to 0.3.1**, which ships Chaquopy 17.2.0 and certifi 2026.11.20 without that root. An in-place update also replaces the list already extracted on the device. `scripts/check_apk.py` now rejects an APK containing a compromised root, and CI runs it on both builds.
+Published 0.2 and 0.3.0 trust `emSign ECC Root CA - G3`. Private keys of intermediates under that root leaked ([CVE-2026-144304](https://osv.dev/vulnerability/PYSEC-2026-4320)), so someone able to intercept the network could impersonate a server, including the Muse service. **Update to 0.3.1 or later.** 0.3.1 ships Chaquopy 17.2.0 and certifi 2026.11.20 without that root. An in-place update also replaces the list already extracted on the device. `scripts/check_apk.py` now rejects an APK containing a compromised root, and CI runs it on both builds.
 
 ## Dependency audit, 2026-12-12
 
@@ -88,5 +88,5 @@ wheel uses the upstream build option and contains no modified runtime source;
 provenance, hash and reproduction instructions are in [app/wheels](../app/wheels/README.md).
 The repeat audit reported no zeroconf findings. This audit covers pinned Python
 requirements, not a complete Android/OS SBOM or every bundled native dependency.
-It does not cover the two native libraries added in 0.5.0-beta.3, the Hey Muse
+It does not cover the two native libraries added in 0.5.0, the Hey Muse
 engine and Opus 1.5.2, which are [built from pinned sources](BUILD.md).
