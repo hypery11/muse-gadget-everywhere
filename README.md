@@ -1,21 +1,64 @@
 # Muse Gadget Everywhere
 
-**Bring Muse to Android hardware.** An open-source runtime that turns Android phones, tablets and TVs into programmable Muse gadgets: display, media, voice, camera and local automation, according to each device’s capabilities. Build new uses with Kotlin and Python. No root. No Termux.
+**Turn the Android you already own into a gadget for Muse, Meta's personal assistant.** The tablet in the drawer, last year's phone, the TV in the living room: install one app, pair it with Muse, and it has a new job. No root. Free and open source.
 
-[![Release](https://img.shields.io/github/v/release/hypery11/muse-gadget-everywhere?color=6eb4ff)](https://github.com/hypery11/muse-gadget-everywhere/releases/latest)
+[![Release](https://img.shields.io/github/v/release/hypery11/muse-gadget-everywhere?include_prereleases&color=6eb4ff)](https://github.com/hypery11/muse-gadget-everywhere/releases)
 [![Build](https://github.com/hypery11/muse-gadget-everywhere/actions/workflows/ci.yml/badge.svg)](https://github.com/hypery11/muse-gadget-everywhere/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-6eb4ff)](docs/COMPATIBILITY.md)
 [![License](https://img.shields.io/github/license/hypery11/muse-gadget-everywhere)](LICENSE)
 
-[**Get started**](#quick-start) · [**繁體中文**](README.zh-TW.md) · [Commands](docs/FEATURES.md) · [Ask a question](https://github.com/hypery11/muse-gadget-everywhere/discussions)
+[**Download**](#get-it) · [**繁體中文**](README.zh-TW.md) · [What it can do](docs/FEATURES.md) · [Ask a question](https://github.com/hypery11/muse-gadget-everywhere/discussions)
 
-![Muse, beyond the chat: an open-source Android runtime, illustrated with phone, tablet and TV layouts](docs/social-preview.png)
+![A tablet that rings at 7:00, shows a reminder with buttons, and rings when Muse calls](docs/img/hero.gif)
 
-*Phone, tablet and TV layouts from 0.3.0; see [device validation](#what-is-verified) for tested hardware. [Download 0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1) to try this interface. Published APKs use development signing; production signing remains planned.*
+## What it does
 
-## Build an Android endpoint, keep the SDK upstream
+| | |
+| --- | --- |
+| **Wakes you up** | Alarms and timers ring on the device itself, also without a network. Muse can set them for you. |
+| **Shows what matters** | Cards with text, pictures and buttons. In between, a standby screen with the time, your next alarm and Muse's latest card. |
+| **Rings when Muse calls** | You see why Muse is calling, then answer or decline. The microphone stays off until you answer. |
+| **Answers to “Hey Muse”** | Say it, and a voice call starts. Experimental, and off until you turn it on. |
+| **Talks, plays and looks** | Voice and video calls, chat, music and video, Cast, reading aloud, photos, and text and barcode reading on the device. |
+| **Joins your home** | Scenes at a set time or after an event, Home Assistant and MQTT. Actions that go out are off until you allow them. |
 
-The interesting engineering boundary is small: **Kotlin owns Android hardware and lifecycle; Python owns command validation, scenes and integrations; the upstream SDK owns pairing and cloud transport.** Muse commands, local controls and scenes share one command catalog.
+What a device can do depends on its hardware and on the permissions you give. [All features, with their limits →](docs/FEATURES.md)
+
+| On the desk | In your hand | In the living room |
+| :-: | :-: | :-: |
+| ![A tablet on standby with the time, the next alarm and a card](docs/img/tablet.jpg) | ![A phone with a reminder and buttons](docs/img/phone.jpg) | ![A TV that shows a call from Muse](docs/img/tv.jpg) |
+
+*Real app screens (0.5.0-beta.5) with sample text, taken on emulators; the frames are drawn.*
+
+## Get it
+
+| | Most devices, also Chromecast | Devices with 16 KiB memory pages |
+| --- | --- | --- |
+| **0.5.0-beta.5**: everything on this page | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-modern-debug.apk) |
+| **0.3.1**: the last stable version, without calls, chat, alarms, the standby screen and Hey Muse | [Universal APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) |
+
+1. **Install.** On a phone or tablet, download the APK, open it and allow the installation. On a TV, [use ADB](docs/GETTING_STARTED.md#install). Android 7.0 or later.
+2. **Try it without Muse.** Open the app → **Start service → Try a card → Show card**. No account is needed for this step.
+3. **Pair it.** Get a token from [gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens), then choose **Pair with Muse** in the app. On your phone, open the Muse app → Settings → Devices → Add Device. [Help with pairing →](docs/GETTING_STARTED.md#connect-muse)
+4. **Ask for something.** When the app says **Connected to your Muse**, tell Muse: “Show a welcome message on my tablet.”
+
+To let Muse open screens while you use another app, choose **Device → Diagnostics & setup → Grant overlay**.
+
+<details>
+<summary>Before you start: Muse account, updates and signing</summary>
+
+- Muse needs an account, its phone app and an SDK token; the [Muse SDK terms](https://gadgets.muse.ai/sdk-terms) apply. Whether you can call Muse also depends on your account. Pairing needs a device that can advertise over Bluetooth LE.
+- Updating keeps your pairing and settings: install the new APK over the old one. Published versions since 0.2 share one development signing key; production signing is still planned. [How to update](docs/GETTING_STARTED.md#install)
+- Still on 0.2 or 0.3.0? Please update. Those versions trust a certificate authority that has been compromised. [Details](CHANGELOG.md)
+- Checksums are on the [release pages](https://github.com/hypery11/muse-gadget-everywhere/releases).
+
+</details>
+
+**It works on your device, or it doesn't? [Tell us](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).** Every report helps the next person with the same device.
+
+## Build on it
+
+Kotlin looks after the Android hardware and lifecycle. Python checks commands and runs scenes and integrations. The [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk), unmodified, does the pairing and the connection. Muse, the buttons in the app and your scenes all use the same commands, and you can [add your own](docs/FEATURES.md#workspace-diagnostics-and-trusted-developer-mode).
 
 ```sh
 git clone --recurse-submodules https://github.com/hypery11/muse-gadget-everywhere.git
@@ -28,41 +71,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 CI builds both universal and modern development APKs with checksums. Download artifacts from a successful [Actions run](https://github.com/hypery11/muse-gadget-everywhere/actions/workflows/ci.yml) while signed into GitHub; these are development builds, not production-signed releases.
 
-## Build around your device’s capabilities
-
-| You want to… | Use it for… |
-| --- | --- |
-| Give your device a voice and a display | Message cards, images and buttons; spoken reminders with Android TTS |
-| Play something | Native audio/video, queues, subtitles and playback controls; choose another Cast receiver |
-| Run a small routine | Local scenes triggered manually, at a set time, at an interval or by an event while the service runs |
-| Keep it on a desk or shelf | Alarms and timers that also ring offline; a standby screen with the time and Muse's latest card |
-| Give Muse eyes and ears | Opt-in camera capture, push-to-talk, voice notes, voice and video calls, and calls started by saying “Hey Muse”; on-device Chinese OCR and barcode reading |
-| Connect your home | Optional Home Assistant states/events and MQTT; outgoing actions are opt-in |
-
-The app uses the **unmodified upstream Muse Gadget SDK** for pairing and cloud communication. The Android layer adds local controls and native hardware features. This is an independent community project, not an official Muse app.
-
-## Quick start
-
-**Download 0.3.1:** [Universal APK — including Chromecast](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) · [Modern APK — 64-bit / 16 KiB](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) · [Release notes and checksums](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1). 0.3.1 removes a compromised certificate authority that 0.2 and 0.3.0 still trust; [please update](CHANGELOG.md). These development-signed APKs use the same signing certificate as published 0.2 and 0.3.0. Use `adb install -r` to update without uninstalling; see [upgrade instructions](docs/GETTING_STARTED.md#install). You can also [build from source](docs/BUILD.md).
-
-1. **Install on your Android device.** Android 7.0+ is the minimum. Use the universal build for Chromecast; devices with 16 KiB pages need the modern build. [Choose a build and connect ADB →](docs/GETTING_STARTED.md)
-2. **Try it locally.** Open the app → **Start service → Try a card → Show card**. A visible message is your first success; no Muse account is needed for this step.
-3. **Connect Muse when ready.** Home → **Pair with Muse**. Save an SDK token from [gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens), open setup, then use the Muse phone app → Settings → Devices → Add Device. Pairing requires BLE peripheral support.
-4. **Start the service after pairing.** Wait for **Connected to your Muse**. Ask Muse to show a message on your device. [Pairing help →](docs/GETTING_STARTED.md#connect-muse)
-
-Remote commands that open screens/apps in the background also need Android overlay access: **Device → Diagnostics & setup → Grant overlay**. Camera, microphone and home integrations are optional.
-
-## See it working
-
-![Local card demo captured from a Chromecast: display controls, a message on screen, and return to controls](docs/img/card-demo.gif)
-
-*Local control demonstration, recorded from the app. Cloud control was verified separately; this animation does not depict a Muse chat.*
-
-<img src="docs/img/control-phone.png" alt="Phone layout with bottom navigation and clear service status" width="280">
-
-The TV uses a focusable side rail; phones use bottom navigation. Display, Media, Scenes and Device tools each have their own page. Inputs survive tab changes, command responses have a readable summary, and full details remain available.
-
-## Feature parity with the Linux SDK
+<details>
+<summary>Compared with the Muse Linux gadget SDK</summary>
 
 How this app compares with the upstream Muse Linux gadget SDK. A check mark means 0.5.0-beta.1 verified it. For newer items, the table names the test version that added them.
 
@@ -88,6 +98,8 @@ The wake word is off until you turn it on. [Tell us how well it hears you](https
 
 Voice features are offered when the device declares a microphone or a USB or wired headset is attached; otherwise the app shows a line saying a microphone is needed. Linux-only parts (system services, installer, account isolation) are not part of this app.
 
+</details>
+
 ## What is verified?
 
 Real hardware testing centers on **Chromecast with Google TV (Android 14, 32-bit userspace)**. The native runtime was also tested on Android API 24 and 35 emulators, including a 16 KiB ARM64 image. This is not a claim that every Android device has been tested.
@@ -100,21 +112,12 @@ Real hardware testing centers on **Chromecast with Google TV (Android 14, 32-bit
 
 The 0.3 upgrade restricts file commands to an app workspace and makes the trusted developer shell opt-in. Native cryptography dependency advisories remain open; see [security boundaries](docs/SECURITY.md) for the known limits.
 
-## Build, explore, contribute
+## Help out
 
-[Build instructions](docs/BUILD.md) · [Full command guide](docs/FEATURES.md) · [Troubleshooting](docs/GETTING_STARTED.md#troubleshooting) · [Roadmap](docs/ROADMAP.md)
+Report a device, improve a setup step, translate a guide or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
-You can help without writing code: report a device, improve a setup step, translate a guide, or share a useful scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). Developers can start with [CONTRIBUTING](CONTRIBUTING.md).
-
-If this helps you build something with Android and Muse, **star the repo** to follow its development. A device report, extension or short demo helps the next person get started, too.
-
-<details>
-<summary>New to Muse?</summary>
-
-Cloud control needs a Muse account, phone app and SDK token; [Muse SDK terms](https://gadgets.muse.ai/sdk-terms) apply. Local controls can run without pairing.
-
-</details>
+If your old tablet has a new job now, a ⭐ helps others find this project.
 
 ## License
 
-[Apache-2.0](LICENSE). Upstream SDK and third-party notices are preserved; see [NOTICE](NOTICE) and [upstream integration](docs/UPSTREAM.md).
+[Apache-2.0](LICENSE). This is an independent community project, not affiliated with or endorsed by Meta. Muse is a trademark of its owner. Upstream SDK and third-party notices are preserved; see [NOTICE](NOTICE) and [upstream integration](docs/UPSTREAM.md).

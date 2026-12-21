@@ -1,16 +1,63 @@
 # Muse Gadget Everywhere
 
-**把 Muse 的能力帶進 Android 裝置。** 這是一套開源執行環境，讓 Android 手機、平板與 TV 成為可程式化的 Muse 裝置：依硬體能力提供螢幕、影音、語音、相機與本機自動化，再用 Kotlin 與 Python 擴充用途。不需要 root 或 Termux。
+**把手邊的 Android 變成 Meta 個人助理 Muse 的新裝置。** 抽屜裡的平板、換下來的手機、客廳的電視：裝一個 App，和 Muse 配對，它就有了新工作。不需要 root，免費，開放原始碼。
 
-[English](README.md) · [安裝與配對](docs/GETTING_STARTED.md) · [指令指南](docs/FEATURES.md) · [討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)
+[![Release](https://img.shields.io/github/v/release/hypery11/muse-gadget-everywhere?include_prereleases&color=6eb4ff)](https://github.com/hypery11/muse-gadget-everywhere/releases)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-6eb4ff)](docs/COMPATIBILITY.md)
+[![License](https://img.shields.io/github/license/hypery11/muse-gadget-everywhere)](LICENSE)
 
-![Muse，走出聊天室：Android 開源執行環境與手機、平板、TV 介面](docs/social-preview.png)
+[**下載**](#下載與安裝) · [English](README.md) · [完整功能（英文）](docs/FEATURES.md) · [討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)
 
-> 圖片展示 **0.3.0** 的手機、平板與 TV 版型，已測硬體請見下方驗證範圍。[下載 Universal APK（含 Chromecast）](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) · [Modern APK（64 位元／16 KiB）](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) · [版本說明與 SHA256](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1)。0.3.1 移除了 0.2 與 0.3.0 仍信任的問題根憑證，請[更新](CHANGELOG.md)。APK 使用開發簽章，與公開 0.2、0.3.0 版相同；正式產品簽章仍待建立。
+![平板在七點響鈴、顯示有按鈕的提醒，並在 Muse 來電時響起](docs/img/hero-zh-TW.gif)
 
-## 給開源開發者的入口
+## 它能做什麼
 
-Kotlin 負責 Android 硬體與生命週期，Python 負責指令驗證、場景與整合；上游 SDK 保持未修改，處理配對與雲端傳輸。Muse、本機控制與場景共用同一份指令目錄。
+| | |
+| --- | --- |
+| **叫你起床** | 鬧鐘和計時器直接在裝置上響，沒有網路也行。Muse 可以幫你設定。 |
+| **顯示重要的事** | 有文字、圖片和按鈕的卡片。平常則是待機畫面：時間、下一個鬧鐘、Muse 最新的卡片。 |
+| **Muse 打來就響** | 先看到 Muse 為什麼打來，再決定接聽或拒絕。你接聽之前，麥克風不會打開。 |
+| **聽得到「Hey Muse」** | 說一聲就開始語音通話。實驗功能，要自己開啟。 |
+| **說話、播放、看** | 語音和視訊通話、聊天、影音、Cast、朗讀、拍照，以及在裝置上辨識文字和條碼。 |
+| **連上你的家** | 在固定時間或事件後執行的場景、Home Assistant 和 MQTT。對外的動作要你允許才會執行。 |
+
+能做到哪些，依裝置的硬體和你給的權限而定。[所有功能與限制（英文）→](docs/FEATURES.md)
+
+| 書桌上 | 手上 | 客廳裡 |
+| :-: | :-: | :-: |
+| ![平板的待機畫面：時間、下一個鬧鐘和卡片](docs/img/tablet-zh-TW.jpg) | ![手機上有按鈕的提醒](docs/img/phone-zh-TW.jpg) | ![電視顯示 Muse 來電](docs/img/tv-zh-TW.jpg) |
+
+*畫面取自真實 App（0.5.0-beta.5）在模擬器上的執行結果，文字為示範內容，外框是畫的。App 介面目前是英文。*
+
+## 下載與安裝
+
+| | 大多數裝置，含 Chromecast | 使用 16 KiB 記憶體頁面的裝置 |
+| --- | --- | --- |
+| **0.5.0-beta.5**：本頁的全部功能 | [**Universal APK**](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.5.0-beta.5/muse-gadget-0.5.0-beta.5-modern-debug.apk) |
+| **0.3.1**：最新穩定版，沒有通話、聊天、鬧鐘、待機畫面和 Hey Muse | [Universal APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-universal-debug.apk) | [Modern APK](https://github.com/hypery11/muse-gadget-everywhere/releases/download/v0.3.1/muse-gadget-0.3.1-modern-debug.apk) |
+
+1. **安裝。** 手機或平板：下載 APK，打開並允許安裝。電視：[使用 ADB](docs/GETTING_STARTED.md#install)。需要 Android 7.0 以上。
+2. **先不用 Muse 試試看。** 開啟 App → **Start service → Try a card → Show card**。這一步不需要帳號。
+3. **配對。** 從 [gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens) 取得 token，在 App 選 **Pair with Muse**。再到手機的 Muse App → Settings → Devices → Add Device。[配對說明（英文）→](docs/GETTING_STARTED.md#connect-muse)
+4. **開口問它。** 出現 **Connected to your Muse** 後，跟 Muse 說：「在我的平板上顯示歡迎訊息。」
+
+想讓 Muse 在你用其他 App 時也能打開畫面，請到 **Device → Diagnostics & setup → Grant overlay** 允許。
+
+<details>
+<summary>開始之前：Muse 帳號、更新與簽章</summary>
+
+- Muse 需要帳號、手機 App 和 SDK token，並受 [Muse SDK 條款](https://gadgets.muse.ai/sdk-terms)規範。能不能和 Muse 通話也依帳號而定。配對需要裝置支援以藍牙低功耗廣播。
+- 更新會保留配對與設定：直接把新的 APK 裝上去。0.2 之後公開的版本都用同一把開發簽章，正式簽章仍在規劃。[更新方式（英文）](docs/GETTING_STARTED.md#install)
+- 還在用 0.2 或 0.3.0？請更新。這兩版信任一個已經出問題的根憑證。[詳情](CHANGELOG.md)
+- 檢查碼在[版本頁面](https://github.com/hypery11/muse-gadget-everywhere/releases)。
+
+</details>
+
+**在你的裝置上能用，或是不能用？[告訴我們](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)。** 每一份回報都能幫到下一個用同款裝置的人。
+
+## 用它來開發
+
+Kotlin 負責 Android 硬體與生命週期，Python 負責檢查指令、場景與整合；未修改的 [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk) 負責配對與連線。Muse、App 裡的按鈕和你的場景用的是同一套指令，你也可以[加入自己的指令](docs/FEATURES.md#workspace-diagnostics-and-trusted-developer-mode)。
 
 ```sh
 git clone --recurse-submodules https://github.com/hypery11/muse-gadget-everywhere.git
@@ -18,32 +65,10 @@ cd muse-gadget-everywhere
 ./gradlew :app:assembleDebug
 ```
 
-需要 JDK 17、Android SDK 35、NDK 28.2.13676358、CMake 與 Python 3.11；原生函式庫由 Gradle 用 PATH 上的 python3（3.9 以上）建置。請從[架構與擴充入口](docs/ARCHITECTURE.md)、[建置指南](docs/BUILD.md)與[第一個貢獻](CONTRIBUTING.md)開始；成功的 GitHub Actions run 會提供兩種開發版 APK 與 checksum，下載需登入 GitHub。
+需要 JDK 17、Android SDK 35、NDK 28.2.13676358、CMake、Python 3.11，以及 PATH 上 3.9 以上的 python3。請從[架構](docs/ARCHITECTURE.md)、[建置指南](docs/BUILD.md)與[第一個貢獻](CONTRIBUTING.md)開始。
 
-## 先讓它做一件有用的事
-
-1. 下載上方 APK：Chromecast 請用 **universal**；需要 16 KiB 記憶體頁面的 ARM64/x86_64 裝置請用 **modern**。最低 Android 7.0，硬體能力另有差異。從公開 0.2 或 0.3.0 版升級時，使用 `adb install -r muse-gadget-0.3.1-universal-debug.apk` 保留資料，不必先移除 App；自行編譯或 CI 產物可能使用不同簽章，請見[升級說明](docs/GETTING_STARTED.md#install)。
-2. 開啟 App → **Start service → Try a card → Show card**。先看到訊息出現在螢幕上；這一步不必配對 Muse。
-3. 要遠端控制時，回首頁選 **Pair with Muse**。從 [gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens) 取得 SDK token，儲存後開啟配對視窗。
-4. Muse 手機 App → Settings → Devices → Add Device，完成配對後選 **Start service & open controls**。
-5. 等待 **Connected to your Muse**，再請 Muse「在這台裝置顯示歡迎訊息」，有多台時指定裝置名稱。要從背景開啟畫面，需先到 **Device → Diagnostics & setup → Grant overlay** 授權。
-
-App 目前使用英文介面，因此這份指南保留按鈕原文。完整操作與疑難排解見[入門指南](docs/GETTING_STARTED.md)。
-
-## 可以做什麼？
-
-| 情境 | 能力 |
-| --- | --- |
-| 留下提醒 | 螢幕卡片、圖片、按鈕、Android 文字朗讀 |
-| 播放與控制 | 本機影音、播放佇列、字幕、暫停／繼續，搜尋並選擇 Cast 裝置 |
-| 小型自動化 | 手動、固定時間、固定間隔或事件觸發的本機場景；服務需持續執行 |
-| 放在桌上或客廳 | 斷網也會響的鬧鐘和計時器；顯示時間和 Muse 最新卡片的待機畫面 |
-| 看與聽 | 需使用者操作的相機、語音輸入、語音備忘、語音與視訊通話，也可以說「Hey Muse」開始通話；離線中文 OCR 和條碼辨識 |
-| 串接智慧家庭 | 可選的 Home Assistant 與 MQTT；對外動作需在裝置上啟用 |
-
-TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常任務，輸入文字在切換時保留；進階 JSON 結果收在 Result details。
-
-## 與 Linux SDK 的功能對照
+<details>
+<summary>與 Muse Linux gadget SDK 的功能對照</summary>
 
 本 App 與上游 Muse Linux gadget SDK 的對照。打勾代表 0.5.0-beta.1 已驗證；較新的項目會標明是哪個測試版新增的。
 
@@ -69,6 +94,8 @@ TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常�
 
 裝置宣告有麥克風，或接上 USB 或有線耳機麥克風時，才會提供語音功能；否則 App 會顯示一行說明，表示需要麥克風。Linux 專屬的部分（系統服務、安裝程式、帳號隔離）不在本 App 的範圍內。
 
+</details>
+
 ## 驗證範圍
 
 目前主要實機是 **Chromecast with Google TV（Android 14、32 位元使用者空間）**。已驗證 Muse 雲端指令、BLE 配對、Cast 播放控制、朗讀、卡片與重開機重連。另有 API 24／35 與 16 KiB ARM64 模擬器驗證。
@@ -77,10 +104,12 @@ TV 使用方向鍵側欄，手機使用底部導覽。五個分頁分開日常�
 
 [相容性](docs/COMPATIBILITY.md) · [驗證摘要](docs/VALIDATION-RESULTS.md) · [重現測試](docs/VALIDATION.md) · [回報你的裝置](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)
 
-## 一起擴充 Android 裝置的用途
+## 一起讓它更好
 
-不會寫程式也能幫忙：回報裝置相容性、改善安裝步驟、分享場景或翻譯文件。歡迎在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)使用英文或繁體中文；程式貢獻請看 [CONTRIBUTING](CONTRIBUTING.md)。
+回報裝置、改善安裝步驟、翻譯文件，或在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)分享場景，英文或繁體中文都歡迎。想寫程式請看 [CONTRIBUTING](CONTRIBUTING.md)。
 
-如果專案對你有用，歡迎 **Star** 收藏；一份成功安裝紀錄，也能幫助下一位使用者。
+如果你的舊平板有了新工作，給一顆 ⭐，讓更多人找得到這個專案。
 
-本專案為獨立社群作品，非 Muse 官方 App。使用未修改的上游 Gadget SDK；[Apache-2.0 授權](LICENSE)，雲端使用另受 [Muse SDK 條款](https://gadgets.muse.ai/sdk-terms)規範。
+## 授權
+
+[Apache-2.0](LICENSE)。這是獨立的社群專案，與 Meta 無關，也未獲其背書。Muse 為其所有人的商標。

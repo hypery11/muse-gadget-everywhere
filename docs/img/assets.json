@@ -1,6 +1,6 @@
 {
-  "reviewed_at": "2026-10-05",
-  "app_version": "0.3 development",
+  "reviewed_at": "2026-12-22",
+  "app_version": "Stated per asset; without a statement, 0.3 development",
   "review_scope": "Visual review for private conversations, credentials, account/device identifiers and personal network details. This manifest records reviewed content, not blanket device compatibility.",
   "assets": [
     {
@@ -29,9 +29,57 @@
     },
     {
       "path": "docs/social-preview.png",
-      "source": "Composition of reviewed phone, tablet and TV captures",
-      "kind": "marketing artwork; source types documented above",
-      "sha256": "7a240ec35ba123acc9013a04be3218bc38bcc63d228cd79e2995302bfe79cc0f"
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "5775975766440a3a85bf83e421c1309179e3a7f00a2d443a87a9609eadc48cd2"
+    },
+    {
+      "path": "docs/img/hero.gif",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "a14cc422360cebbdf52d22086cd68ef93f8ff39fc22a91ab307f7c308c23c927"
+    },
+    {
+      "path": "docs/img/hero-zh-TW.gif",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "c45883fbd3ffa6cb126e89d53b93ba65b20ec2b91ebf85c611c250cc124944f6"
+    },
+    {
+      "path": "docs/img/tablet.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "509ceac8224625e01f8aeed2ee268f1db98bbf831f33f10990085804f871a7a7"
+    },
+    {
+      "path": "docs/img/phone.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "62ca10a17c6ffc7ac1de38d97e248e83a2ca880d379f6656e6c2a4d2596be2ec"
+    },
+    {
+      "path": "docs/img/tv.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "f4fcb7bf63fec6fdf521c4a922d5c6fb0444d97ae45eedc53ba558697f8c4365"
+    },
+    {
+      "path": "docs/img/tablet-zh-TW.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "fbc1d11af140ba52f83c43d0800e2618814cf83c2576ac4c825bbb384524487a"
+    },
+    {
+      "path": "docs/img/phone-zh-TW.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "76e8db1dbdfe5cb5687f1b8d79befbb295527f800134e3eafa255650010f2deb"
+    },
+    {
+      "path": "docs/img/tv-zh-TW.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: unaltered app screens in drawn device frames",
+      "sha256": "3dc5ef784469fff4d44a0f00338e350a6a92d6ab21696bab295b5521bba3769a"
     }
   ]
 }

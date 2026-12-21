@@ -2,7 +2,7 @@
 
 [Project](../README.md) · [Build](BUILD.md) · [繁體中文](../README.zh-TW.md)
 
-This guide describes **0.3.1**, available as installable APKs from [GitHub Releases](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1), or as a [source build](BUILD.md).
+This guide describes the test version **[0.5.0-beta.5](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0-beta.5)**. The last stable version is [0.3.1](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.3.1). Both are available as installable APKs, or as a [source build](BUILD.md).
 
 ## Choose a build
 
@@ -16,15 +16,17 @@ If unsure, connect ADB and run `adb shell getconf PAGE_SIZE` (4096 or 16384) and
 
 ## Install
 
-Download `muse-gadget-0.3.1-universal-debug.apk` or `muse-gadget-0.3.1-modern-debug.apk` from the release above. `SHA256SUMS` is provided alongside the APKs. Published 0.3.1 APKs use the same development signing certificate as published 0.2 and 0.3.0.
+Download `muse-gadget-0.5.0-beta.5-universal-debug.apk` or `muse-gadget-0.5.0-beta.5-modern-debug.apk` from the release above. `SHA256SUMS` is provided alongside the APKs. All published APKs since 0.2 use the same development signing certificate, so a new one installs over an old one.
 
-On a phone/tablet, enable Developer options and USB debugging, connect USB and accept the Android authorization prompt. On Chromecast with Google TV, open Settings → System → About and tap the Android TV OS build entry seven times. Enable the debugging option offered by that device.
+**On a phone or tablet**, open the downloaded APK on the device and allow the installation when Android asks. You don't need a computer.
+
+**On a TV, or if you prefer a computer**, use ADB. On a phone/tablet, enable Developer options and USB debugging, connect USB and accept the Android authorization prompt. On Chromecast with Google TV, open Settings → System → About and tap the Android TV OS build entry seven times. Enable the debugging option offered by that device.
 
 For network ADB, use the address/port shown by Android. If the device offers wireless pairing, run `adb pair HOST:PAIR_PORT`, then `adb connect HOST:CONNECT_PORT`. Older TV builds may offer debugging on port 5555 without a separate pairing-code flow. Ports and menu labels vary by Android version; do not assume the pairing port is the connection port.
 
 ```sh
 adb devices
-adb install -r muse-gadget-0.3.1-universal-debug.apk
+adb install -r muse-gadget-0.5.0-beta.5-universal-debug.apk
 ```
 
 Use the modern filename instead if that is your selected build; source builds are at `app/build/outputs/apk/debug/app-debug.apk`. The `-r` option updates in place and preserves app data. Open the app and start the service after updating.
