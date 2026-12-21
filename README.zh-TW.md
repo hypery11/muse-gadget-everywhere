@@ -27,8 +27,6 @@
 | :-: | :-: | :-: |
 | ![平板的待機畫面：時間、下一個鬧鐘和卡片](docs/img/tablet-zh-TW.jpg) | ![手機上有按鈕的提醒](docs/img/phone-zh-TW.jpg) | ![電視顯示 Muse 來電](docs/img/tv-zh-TW.jpg) |
 
-*畫面取自真實 App（0.5.0-beta.5）在模擬器上的執行結果，文字為示範內容，外框是畫的。App 介面目前是英文。*
-
 ## 下載與安裝
 
 | | 大多數裝置，含 Chromecast | 使用 16 KiB 記憶體頁面的裝置 |

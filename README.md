@@ -28,8 +28,6 @@ What a device can do depends on its hardware and on the permissions you give. [A
 | :-: | :-: | :-: |
 | ![A tablet on standby with the time, the next alarm and a card](docs/img/tablet.jpg) | ![A phone with a reminder and buttons](docs/img/phone.jpg) | ![A TV that shows a call from Muse](docs/img/tv.jpg) |
 
-*Real app screens (0.5.0-beta.5) with sample text, taken on emulators; the frames are drawn.*
-
 ## Get it
 
 | | Most devices, also Chromecast | Devices with 16 KiB memory pages |
