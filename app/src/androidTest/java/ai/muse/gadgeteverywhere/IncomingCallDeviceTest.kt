@@ -300,8 +300,8 @@ class IncomingCallDeviceTest {
         val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
         try {
-            shell("input keyevent KEYCODE_SLEEP")
-            eventually("asleep") { !power.isInteractive }
+            // Again if needed: the system can still open the notice of the test before, which turns the display on.
+            eventually("asleep") { if (power.isInteractive) { shell("input keyevent KEYCODE_SLEEP"); Thread.sleep(1000) }; !power.isInteractive }
             ring()
             eventually("the display is on") { power.isInteractive }
             awaitScreen()

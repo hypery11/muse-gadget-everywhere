@@ -308,8 +308,8 @@ class AlarmDeviceTest {
         val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
         try {
-            shell("input keyevent KEYCODE_SLEEP")
-            eventually("asleep") { !power.isInteractive }
+            // Again if needed: the system can still open the notice of the test before, which turns the display on.
+            eventually("asleep") { if (power.isInteractive) { shell("input keyevent KEYCODE_SLEEP"); Thread.sleep(1000) }; !power.isInteractive }
             onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
             eventually("the display is on") { power.isInteractive }
             eventually("the screen") { screen()?.hasWindowFocus() == true }
