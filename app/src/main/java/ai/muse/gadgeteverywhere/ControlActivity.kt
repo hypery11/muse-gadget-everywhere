@@ -170,8 +170,8 @@ class ControlActivity : Activity() {
         if (command) { commandButtons.add(button); button.isEnabled = !busy }
         return button
     }
-    private fun field(label: Int, value: String, multiline: Boolean = false): EditText {
-        val edit = Ui.field(this, getString(label), multiline).apply { setText(value) }
+    private fun field(label: Int, value: String, multiline: Boolean = false, type: Int? = null): EditText {
+        val edit = Ui.field(this, getString(label), multiline, type).apply { setText(value) }
         content.addView(Ui.bodyText(this, 14f).apply { setText(label); labelFor = View.generateViewId().also { edit.id = it }; setPadding(0, dp(12), 0, 0) })
         content.addView(edit)
         return edit
@@ -245,7 +245,7 @@ class ControlActivity : Activity() {
     }
     private fun media() {
         heading(R.string.control_media, R.string.media_help)
-        mediaField = field(R.string.control_media_url, mediaUrl).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        mediaField = field(R.string.control_media_url, mediaUrl, type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         content.addView(action(R.string.control_play, true) { withUrl { run("media.play", JSONObject().put("url", it)) } })
         content.addView(Ui.actions(this, action(R.string.control_pause) { run("media.control", JSONObject().put("action", "pause")) }, action(R.string.control_resume) { run("media.control", JSONObject().put("action", "resume")) }, action(R.string.control_stop) { run("media.control", JSONObject().put("action", "stop")) }))
         content.addView(Ui.actions(this, action(R.string.media_status) { run("media.status") }, action(R.string.control_cache) { cacheMedia() }))
@@ -260,7 +260,7 @@ class ControlActivity : Activity() {
         heading(R.string.nav_scenes, R.string.scene_help)
         messageField = field(R.string.control_message, message, true)
         nameField = field(R.string.scene_name, sceneName)
-        intervalField = field(R.string.scene_interval, sceneInterval).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        intervalField = field(R.string.scene_interval, sceneInterval, type = InputType.TYPE_CLASS_NUMBER)
         content.addView(action(R.string.control_scene, true) {
             withMessage {
                 val seconds = sceneInterval.toIntOrNull()

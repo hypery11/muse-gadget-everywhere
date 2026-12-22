@@ -62,8 +62,7 @@ class PairActivity : Activity() {
         tokenValue = valueView
         tokenCard.addView(tokenRow)
         content.addView(tokenCard)
-        val input = Ui.field(this, getString(R.string.pair_token_input)).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val input = Ui.field(this, getString(R.string.pair_token_input), type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply {
             tag = "pair_token_input"
             if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }

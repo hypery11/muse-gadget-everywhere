@@ -28,7 +28,7 @@ class AlarmsActivity : Activity() {
         line = Ui.bodyText(this, 15f).apply { tag = "alarms_line"; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         content.addView(line)
         fun field(label: Int, kind: Int, name: String): EditText {
-            val edit = Ui.field(this, getString(label)).apply { inputType = kind; tag = name; id = View.generateViewId() }
+            val edit = Ui.field(this, getString(label), type = kind).apply { tag = name; id = View.generateViewId() }
             content.addView(Ui.bodyText(this, 14f).apply { setText(label); labelFor = edit.id; setPadding(0, dp(12), 0, 0) })
             content.addView(edit)
             return edit

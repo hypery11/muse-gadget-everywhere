@@ -86,16 +86,14 @@ class SettingsActivity : Activity() {
         fun field(key: String, label: Int, secret: Boolean = false) {
             val labelView = Ui.bodyText(this, 14f).apply { text = getString(label); setPadding(0, 20, 0, 0) }
             group.addView(labelView)
-            val edit = Ui.field(this, getString(label)).apply {
+            val type = if (key == "mqtt_port") InputType.TYPE_CLASS_NUMBER
+                else InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
+            val edit = Ui.field(this, getString(label), type = type).apply {
                 id = android.view.View.generateViewId()
                 labelView.labelFor = id
-                isSingleLine = true
-                inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
-                if (key == "mqtt_port") inputType = InputType.TYPE_CLASS_NUMBER
                 setText(config.optString(key))
                 setTextColor(getColor(R.color.ink))
                 setHintTextColor(getColor(R.color.ink_dim))
-                maxLines = 1
                 if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             }
             textFields[key] = edit

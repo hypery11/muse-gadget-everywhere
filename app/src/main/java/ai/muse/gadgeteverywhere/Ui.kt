@@ -93,7 +93,12 @@ object Ui {
         if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
-    fun field(context: Context, label: String, multiline: Boolean = false): EditText = EditText(context).apply {
+    /**
+     * A text box, with [type] as its input type. One that is not [multiline] takes no line breaks and Enter moves on; yet a
+     * hint or an entry too long for its width goes on to more lines instead of running off the edge. Setting an input type
+     * afterwards would make it scroll sideways again, hence [type] here.
+     */
+    fun field(context: Context, label: String, multiline: Boolean = false, type: Int? = null): EditText = EditText(context).apply {
         contentDescription = label
         hint = label
         textSize = 16f
@@ -103,7 +108,9 @@ object Ui {
         minHeight = context.dp(52)
         setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
         isSingleLine = !multiline
+        if (type != null) inputType = type
         if (multiline) { minLines = 2; maxLines = 5; gravity = Gravity.TOP }
+        else { setHorizontallyScrolling(false); maxLines = 3 }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) }
     }
 
