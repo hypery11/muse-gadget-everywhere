@@ -1,80 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Notes for translators: "Muse", "Hey Muse", "SDK token" and "Muse Gadget Everywhere" are names and stay as they are.
+         Comments marked "short: button label" are buttons, tabs or notification actions. A TV shows them across the room:
+         keep them about as short as the English.
+
+         The name of the app, and a word used inside error messages when there is no reason to give. -->
     <string name="app_name">Muse Gadget Everywhere</string>
     <string name="err_no_detail">no detail</string>
 
     <!-- PairActivity: the one screen every user reads. -->
+    <!-- The first half of the two-colour title of the Pair screen; a space and pair_title_b follow. -->
     <string name="pair_title_a">Pair this</string>
+    <!-- The second half of the title, after pair_title_a. -->
     <string name="pair_title_b">device</string>
     <string name="pair_token_label">SDK token</string>
+    <!-- State of the SDK token, shown beside "SDK token". -->
     <string name="pair_token_staged">saved</string>
+    <!-- State of the SDK token, shown beside "SDK token". -->
     <string name="pair_token_missing">not saved</string>
     <string name="pair_ready">Save your token, then open setup to make this device discoverable.</string>
+    <!-- 10 min: how long setup stays open. short: button label -->
     <string name="pair_open_setup">Open setup (10 min)</string>
+    <!-- short: button label -->
     <string name="pair_cancel">Cancel</string>
     <string name="pair_starting">Starting…</string>
+    <!-- %1$s: the kind of error, in English; %2$s: its message. -->
     <string name="pair_failed">Pairing failed:\n%1$s: %2$s</string>
     <string name="pair_no_adapter">No Bluetooth adapter (emulator or BT-less device).</string>
     <string name="pair_bt_off">Bluetooth is off — enable it first.</string>
     <string name="pair_no_peripheral">This Bluetooth chip can\'t advertise (no peripheral mode), so the Muse app can\'t see us.</string>
+    <!-- %1$s: the system's error message. -->
     <string name="pair_perm_revoked">Bluetooth permission revoked mid-flow (%1$s).</string>
+    <!-- %1$s: why this device cannot pair. -->
     <string name="pair_cant_pair">Can\'t pair on this device:\n\n%1$s\n\nPairing needs a phone/tablet/TV whose Bluetooth chip supports peripheral mode.</string>
+    <!-- %1$s: the Bluetooth name the device shows now. "Settings > Devices > Add Device" is in the Muse phone app. -->
     <string name="pair_setup_open">Setup open as:\n\n%1$s\n\nIn the Muse app: Settings &gt; Devices &gt; Add Device.\n\nWaiting (10 min window)…</string>
+    <!-- %1$s: the name to give the device (starts with MuseGadget); %2$s: its name now. -->
     <string name="pair_setup_rename">Setup is open, but this device is still called %2$s. The Muse app lists only names that begin with MuseGadget.\n\nRename this device to %1$s in its Bluetooth or device-name settings, then open setup again.</string>
     <string name="pair_paired">Paired. Start the service below to connect to Muse.</string>
     <string name="pair_window_closed">Window closed without pairing.</string>
 
-    <!-- Brand header (two-tone title). -->
-
-    <!-- ProbeActivity: developer probe; labels still belong in resources. -->
+    <!-- ProbeActivity, the Diagnostics & setup screen: the device cards and their buttons. -->
     <string name="probe_section_device">Device</string>
     <string name="probe_section_bluetooth">Bluetooth</string>
     <string name="probe_section_prereqs">Prerequisites</string>
     <string name="probe_section_python">Python runtime</string>
+    <!-- %1$s: the app version, at the bottom of Home. -->
     <string name="probe_version">v%1$s</string>
+    <!-- Also on Home. short: button label -->
     <string name="probe_start_service">Start service</string>
+    <!-- short: button label -->
     <string name="probe_pair">Pair</string>
+    <!-- Also the title of its confirmation dialog. short: button label -->
     <string name="probe_reset">Reset pairing</string>
+    <!-- A developer test; "tv.*" is a command name. short: button label -->
     <string name="probe_demo">Demo tv.*</string>
+    <!-- Opens the system page for Display over other apps. short: button label -->
     <string name="probe_grant_overlay">Grant overlay</string>
+    <!-- short: button label -->
     <string name="probe_battery">Battery settings</string>
     <string name="probe_settings_missing">This settings page doesn\'t exist on this device.</string>
     <string name="probe_reset_done">Pairing cleared. Pair again to reconnect.</string>
+    <!-- %1$s: the text already shown; %2$s: the result of the demo, in English. -->
     <string name="probe_demo_append">%1$s\n\ndemo: %2$s</string>
+    <!-- %1$s: the text already shown; %2$s: the kind of error, in English. -->
     <string name="probe_demo_failed">%1$s\n\ndemo FAILED: %2$s</string>
     <string name="probe_python_waiting">starting python…</string>
 
     <!-- GadgetService notification. -->
     <string name="notif_channel">Muse Gadget Everywhere</string>
     <string name="notif_in_call">On a call with Muse</string>
+    <!-- SettingsActivity: the Voice calls section. -->
     <string name="settings_calls">Voice calls</string>
     <string name="settings_calls_help">Full duplex lets Muse hear you while it speaks. Use headphones, or Muse may hear itself.</string>
     <string name="call_full_duplex">Full duplex (use headphones)</string>
+    <!-- GadgetService notification: connected. -->
     <string name="notif_connected">Connected to your Muse</string>
     <!-- Hey Muse: the switch, its notification, the sign on a TV and the notice after it stopped. -->
     <string name="settings_wake">Hey Muse</string>
     <string name="settings_wake_help">Say “Hey Muse” to start a voice call. This switch and its sensitivity apply at once, without Save.</string>
     <string name="wake_switch">Listen for Hey Muse</string>
     <string name="wake_sensitivity">Hey Muse sensitivity</string>
+    <!-- A choice for wake_sensitivity. short: button label -->
     <string name="wake_low">Low</string>
+    <!-- A choice for wake_sensitivity. short: button label -->
     <string name="wake_default">Default</string>
+    <!-- A choice for wake_sensitivity. short: button label -->
     <string name="wake_high">High</string>
     <string name="wake_disclosure">Hey Muse is experimental. In the SDK\'s own tests it heard 71 to 80 of 100 synthetic voices, and woke by mistake about 0.3 to 1.4 times an hour (low to high sensitivity); real voices haven\'t been measured. Each wake starts a call that sends audio to Muse, beginning with the last second before it. A call that hears no speech in its first 5 seconds ends. It also ends a call that\'s going on in the Muse app. The microphone stays on while listening, which uses battery.</string>
+    <!-- Confirms the Hey Muse dialog. short: button label -->
     <string name="wake_turn_on">Turn on</string>
+    <!-- short: button label -->
     <string name="wake_cancel">Cancel</string>
     <string name="wake_needs_overlay">On a TV, Hey Muse shows a small sign while it listens. Allow Display over other apps first.</string>
     <string name="wake_needs_notifications">Hey Muse shows a notification while it listens. Allow notifications first.</string>
     <string name="wake_needs_permission">Hey Muse needs microphone permission.</string>
+    <!-- short: button label -->
     <string name="wake_notification_settings">Notification settings</string>
     <string name="wake_needs_service">Hey Muse listens only while the service runs. Start the service on Home.</string>
     <string name="wake_stopped">Listening stopped. Turn Hey Muse off and on to start it again.</string>
     <string name="wake_listening">Listening for Hey Muse</string>
     <string name="wake_paused">Hey Muse is paused</string>
+    <!-- An action on the notification. short: button label -->
     <string name="wake_stop">Stop listening</string>
     <string name="wake_resume">Tap to resume Hey Muse</string>
     <string name="wake_resume_restarted">Listening stopped when the device restarted or the app updated.</string>
     <string name="wake_resume_stopped">Listening stopped. Tap here to start it again.</string>
+    <!-- On Home; takes the place of "Start service". short: button label -->
     <string name="stop_service">Stop service</string>
+    <!-- SettingsActivity: its title, the button that opens it, and the settings for Home Assistant, MQTT and access. -->
+    <!-- short: button label -->
     <string name="settings_title">Settings</string>
     <string name="settings_help">Settings stay on this device. Saving a change stops the service; start it again to apply the change. Use HTTPS or MQTT TLS when available. Plain HTTP and MQTT expose traffic on the local network. The network proxy comes from Android\'s network settings and is read when the service starts, so a proxy change takes effect after you stop and start the service.</string>
     <string name="ha_url">Home Assistant URL</string>
@@ -92,33 +127,50 @@
     <string name="notify_muse">Forward device events to Muse</string>
     <string name="developer_mode">Trusted developer shell</string>
     <string name="developer_warning">Shell commands run as this app and can access pairing tokens, integration credentials and all app files. Enable only if you trust every command sent by Muse. File workspace restrictions do not isolate an enabled shell.</string>
+    <!-- Confirms the trusted shell dialog. short: button label -->
     <string name="enable_developer">Enable trusted shell</string>
+    <!-- LicensesActivity: open-source licenses, and the button in Settings that opens it. -->
+    <!-- short: button label -->
     <string name="licenses_row">Open-source licenses</string>
+    <!-- The first half of the two-colour title; a space and licenses_title_b follow. -->
     <string name="licenses_title_a">Open-source</string>
+    <!-- The second half of the title. -->
     <string name="licenses_title_b">licenses</string>
     <string name="licenses_help">What this app is built on, and the licenses that come with it.</string>
     <string name="licenses_missing">The license text could not be loaded.</string>
+    <!-- SettingsActivity: saving, and its messages. -->
+    <!-- short: button label -->
     <string name="save_settings">Save settings</string>
     <string name="invalid_port">Port must be 1–65535.</string>
     <string name="settings_saved">Saved. Start the service again to apply settings.</string>
     <string name="settings_saved_unchanged">Saved.</string>
+    <!-- GadgetService: messages and notification text about the state of the service. -->
     <string name="service_start_failed">Could not start the service. Open the app and check permissions.</string>
     <string name="service_unpaired">Not paired — local controls are available</string>
     <string name="service_reconnecting">Reconnecting to Muse</string>
     <string name="service_error">Runtime stopped unexpectedly</string>
     <string name="service_stopped">Service stopped</string>
     <string name="service_connecting">Connecting to Muse…</string>
+    <!-- A card shown over the whole screen. -->
+    <!-- short: button label -->
     <string name="close_screen">Close</string>
+    <!-- VoiceActivity, "Speak to your device": speech recognition. The title is also the button that opens it. -->
+    <!-- short: button label -->
     <string name="voice_title">Speak to your device</string>
     <string name="voice_help">Tap Listen to start the microphone. Review the transcript before sending it to Muse in the main chat. Local actions work without Muse.</string>
     <string name="voice_offline">Use on-device recognition only</string>
     <string name="voice_local_ready">On-device speech recognition is available.</string>
     <string name="voice_engine_online">The installed speech engine may process audio online. On-device recognition is unavailable.</string>
     <string name="voice_transcript">Transcript or typed message</string>
+    <!-- short: button label -->
     <string name="voice_listen">Listen</string>
+    <!-- short: button label -->
     <string name="voice_stop">Finish listening</string>
+    <!-- short: button label -->
     <string name="voice_send">Send to Muse</string>
+    <!-- short: button label -->
     <string name="voice_local_action">Run local voice action</string>
+    <!-- The words after "Local commands:" are what the app understands: keep them as they are. -->
     <string name="voice_local_commands">Local commands: pause / resume / stop, 暫停 / 繼續 / 停止, or scene NAME.</string>
     <string name="voice_unavailable">Speech recognition is unavailable. Install or configure a speech engine.</string>
     <string name="voice_recording">Listening…</string>
@@ -126,81 +178,139 @@
     <string name="voice_call_ending">The call is ending…</string>
     <string name="voice_permission">Microphone access was not granted.</string>
     <string name="voice_review">Review the transcript, then choose an action.</string>
+    <!-- %1$d: the error number of the speech engine. -->
     <string name="voice_error">Speech recognition ended with error %1$d. You can try again.</string>
+    <!-- CameraActivity: photos, text and barcodes. The title is also the button that opens it. -->
+    <!-- short: button label -->
     <string name="camera_title">Camera and offline recognition</string>
     <string name="camera_help">The camera is used only while this screen is visible. Tap Take photo to save to the workspace; Analyze reads text and barcodes locally.</string>
+    <!-- short: button label -->
     <string name="camera_take">Take photo</string>
+    <!-- short: button label -->
     <string name="camera_analyze">Analyze saved photo</string>
     <string name="camera_permission">Tap Take photo to grant camera access.</string>
     <string name="camera_failed">Camera unavailable or capture failed. Try reopening this screen.</string>
+    <!-- %1$s: the file name of the photo. -->
     <string name="camera_saved">Saved %1$s</string>
+    <!-- ControlActivity: the pages Display, Media, Scenes and Device.
+         The Display page. -->
     <string name="control_display">Cards and speech</string>
     <string name="control_message">Text to show or speak</string>
+    <!-- short: button label -->
     <string name="control_show">Show card</string>
+    <!-- short: button label -->
     <string name="control_speak">Speak text</string>
+    <!-- short: button label -->
     <string name="control_silence">Stop speaking</string>
+    <!-- The Media page. -->
     <string name="control_media">Media</string>
     <string name="control_media_url">Media URL or workspace path</string>
+    <!-- short: button label -->
     <string name="control_play">Play on this device</string>
+    <!-- short: button label -->
     <string name="control_pause">Pause</string>
+    <!-- short: button label -->
     <string name="control_resume">Resume</string>
+    <!-- short: button label -->
     <string name="control_stop">Stop media</string>
+    <!-- Also the title of its dialog. short: button label -->
     <string name="control_cache">Save media for offline use</string>
     <string name="cache_filename">Workspace filename, e.g. media/demo.mp4</string>
+    <!-- The Device and Scenes pages. -->
+    <!-- short: button label -->
     <string name="control_sensors">Read sensors</string>
+    <!-- Also the title of the list of apps. short: button label -->
     <string name="control_apps">Choose an app</string>
+    <!-- short: button label -->
     <string name="control_cast">Find Cast receivers</string>
+    <!-- Title of the list of Cast receivers. -->
     <string name="control_cast_select">Select a receiver first</string>
+    <!-- short: button label -->
     <string name="control_cast_play">Play on selected receiver</string>
+    <!-- short: button label -->
     <string name="control_scene">Save card as a scene</string>
+    <!-- Also the title of the list of scenes. short: button label -->
     <string name="control_scenes">Run or remove a scene</string>
+    <!-- short: button label -->
     <string name="run_scene">Run scene</string>
+    <!-- Also the title of its confirmation dialog. short: button label -->
     <string name="delete_scene">Delete scene</string>
+    <!-- short: button label -->
     <string name="control_home">Read Home Assistant states</string>
+    <!-- short: button label -->
     <string name="control_events">Recent events</string>
+    <!-- short: button label -->
     <string name="control_capabilities">Device capabilities</string>
+    <!-- short: button label -->
     <string name="control_status">Connection and command history</string>
+    <!-- short: button label -->
     <string name="control_details">Result details</string>
     <string name="control_working">Working…</string>
+    <!-- The fields of the Scenes page. -->
     <string name="scene_name">Scene ID (letters, digits, underscores)</string>
     <string name="scene_interval">Repeat every N seconds (optional, at least 60)</string>
     <string name="scene_help">Save the current card text. Leave the interval blank to run only on request. Scheduled scenes run locally while the service is running.</string>
+    <!-- PairActivity: saving the SDK token. -->
     <string name="pair_token_input">Paste SDK token</string>
+    <!-- short: button label -->
     <string name="pair_save_token">Save SDK token</string>
     <string name="pair_token_saved_local">Token saved privately. You can now open setup.</string>
+    <!-- The button on Diagnostics & setup that opens the controls. -->
+    <!-- short: button label -->
     <string name="probe_controls">Device controls</string>
+    <!-- ControlActivity: the tabs at the top. Six fit in a row: one short word each. -->
+    <!-- short: button label -->
     <string name="nav_home">Home</string>
+    <!-- short: button label -->
     <string name="nav_display">Display</string>
+    <!-- short: button label -->
     <string name="nav_media">Media</string>
+    <!-- short: button label -->
     <string name="nav_scenes">Scenes</string>
+    <!-- short: button label -->
     <string name="nav_device">Device</string>
+    <!-- short: button label -->
     <string name="nav_chat">Chat</string>
+    <!-- ChatPage: the Chat tab, messages to and from Muse. -->
     <string name="chat_help">Talk to Muse. Messages go to your main chat.</string>
     <string name="chat_messages">Chat messages</string>
     <string name="chat_hint">Message for Muse</string>
+    <!-- Also in the share window. short: button label -->
     <string name="chat_send">Send</string>
+    <!-- short: button label -->
     <string name="chat_attach">Attach photo</string>
+    <!-- short: button label -->
     <string name="chat_last_photo">Use last camera photo</string>
+    <!-- short: button label -->
     <string name="chat_dictate">Dictate</string>
     <string name="chat_empty">No messages yet.</string>
+    <!-- %1$s: the message you sent. -->
     <string name="chat_you">You: %1$s</string>
     <string name="chat_answering">Muse is answering…</string>
     <string name="chat_no_reply">Muse sent no reply.</string>
+    <!-- %1$s: why it could not be sent. -->
     <string name="chat_failed">Couldn\'t send: %1$s</string>
     <string name="chat_history_unavailable">Earlier messages aren\'t available on this device.</string>
+    <!-- Sent to Muse as the message when a photo goes without text. -->
     <string name="chat_photo_only">Please look at this photo.</string>
+    <!-- %1$s: the message that went with the photo. -->
     <string name="chat_with_photo">%1$s (with photo)</string>
     <string name="chat_preparing">Preparing the photo…</string>
+    <!-- %1$d: the size of the photo in kilobytes. -->
     <string name="chat_photo_ready">Photo ready to send (%1$d KB).</string>
     <string name="chat_image_failed">Couldn\'t use this photo.</string>
+    <!-- short: button label -->
     <string name="chat_remove_photo">Remove photo</string>
     <string name="chat_no_picker">No photo picker is available on this device.</string>
     <string name="chat_no_camera_photo">No camera photo yet. Take one from Device, then Camera.</string>
+    <!-- ControlActivity: the Home page. -->
     <string name="home_title">A new life for this device.</string>
     <string name="home_intro">Show a message. Play something. Put your Android to work.</string>
+    <!-- short: button label -->
     <string name="home_pair">Pair with Muse</string>
     <string name="home_try">Start with one small thing</string>
     <string name="home_try_help">Display a card on this screen. No Muse pairing needed; just start the service.</string>
+    <!-- short: button label -->
     <string name="home_try_card">Try a card</string>
     <string name="home_cloud">Then, ask Muse</string>
     <string name="home_cloud_help">Pair once to control this device from your Muse chat. Ask Muse to show a welcome message on this device; use its name if you have several.</string>
@@ -208,13 +318,18 @@
     <string name="home_connected_help">Ready for commands from Muse. Local controls are available here, too.</string>
     <string name="home_unpaired_help">Local controls are ready. Pair with the Muse phone app when you want remote control.</string>
     <string name="home_connecting_help">Local controls remain available while the connection recovers. If this continues, check Wi-Fi and Device → Diagnostics.</string>
+    <!-- ControlActivity: the text first put in the message field, the page descriptions and the buttons under them. -->
     <string name="demo_message">Hello from your Muse gadget.</string>
     <string name="display_help">Leave a message on screen, or let this device read it aloud.</string>
     <string name="media_help">Play a direct media link or a file saved in this device’s workspace.</string>
     <string name="device_help">Manage integrations and find out what this device can do.</string>
+    <!-- short: button label -->
     <string name="clear_card">Clear card</string>
+    <!-- short: button label -->
     <string name="screen_status">Check display</string>
+    <!-- short: button label -->
     <string name="speech_status">Check speech</string>
+    <!-- short: button label -->
     <string name="media_status">Check playback</string>
     <string name="check_activity">Check progress</string>
     <string name="message_required">Enter a message first.</string>
@@ -222,33 +337,44 @@
     <string name="path_required">Enter a workspace filename.</string>
     <string name="cast_heading">Another Cast device</string>
     <string name="cast_empty">Discover receivers on the same Wi-Fi, then choose where to play.</string>
+    <!-- %1$s: the name of the Cast receiver. -->
     <string name="cast_selected">Selected: %1$s</string>
     <string name="cast_not_found">No Cast receivers found. Check that both devices are on the same Wi-Fi, then try again.</string>
+    <!-- Title of the Diagnostics & setup screen and the button that opens it. -->
+    <!-- short: button label -->
     <string name="diagnostics">Diagnostics &amp; setup</string>
+    <!-- ControlActivity: headings, and what the last action returned. -->
     <string name="device_tools">Use this device</string>
     <string name="device_inspect">Inspect activity</string>
     <string name="result_title">Activity</string>
     <string name="result_empty">Your next action will appear here. Open result details for the full response.</string>
     <string name="result_accepted">Request accepted. Check progress to confirm completion.</string>
     <string name="result_received">Response received. Open result details to inspect it.</string>
+    <!-- %1$s: a state word, in English. -->
     <string name="result_state">State: %1$s</string>
+    <!-- %1$s: why it failed. -->
     <string name="result_failed">Could not complete: %1$s</string>
     <string name="apps_empty">No launchable apps found on this device.</string>
     <string name="scenes_empty">No saved scenes yet. Add a message and scene ID above, then save your first scene.</string>
     <string name="scene_invalid_name">Use 1–64 letters, digits, underscores or hyphens.</string>
     <string name="scene_invalid_interval">Use 60–604800 seconds, or leave blank to run manually.</string>
+    <!-- %1$s: the scene ID. -->
     <string name="scene_delete_confirm">Delete “%1$s”? This removes its schedule and cannot be undone.</string>
+    <!-- PairActivity: the two numbered steps. "Settings → ..." names menus of gadgets.muse.ai and of the Muse phone app. -->
     <string name="pair_intro">Connect this device to your Muse account. Keep the Muse phone app nearby.</string>
     <string name="pair_step_token">1. Save your SDK token</string>
     <string name="pair_token_help">Get a token at gadgets.muse.ai → Settings → SDK tokens. It stays in this app’s private storage.</string>
     <string name="pair_step_phone">2. Pair from your phone</string>
     <string name="pair_phone_help">Open setup below. In the Muse phone app, go to Settings → Devices → Add Device. While setup is open, this device\'s Bluetooth name changes to one the Muse app lists. It gets its own name back afterwards.</string>
+    <!-- short: button label -->
     <string name="pair_start_controls">Start service &amp; open controls</string>
     <string name="pair_invalid_token">Invalid SDK token. Copy it again from gadgets.muse.ai.</string>
     <string name="pair_already">This device has a saved pairing. You can open controls; only pair again if the connection needs it.</string>
     <string name="pair_retry_permissions">Bluetooth permission is needed to pair. Open setup again to retry, or allow Nearby devices in Android app settings.</string>
+    <!-- ProbeActivity, Diagnostics & setup: the reset dialog and the introduction. -->
     <string name="reset_confirm">Remove the saved Muse pairing? You will need the Muse phone app to pair again. Your SDK token and local settings stay saved.</string>
     <string name="diagnostics_intro">Device readiness and optional Android settings. Pairing and local controls are available from Home.</string>
+    <!-- SettingsActivity: section titles and their explanations. -->
     <string name="settings_home">Home Assistant</string>
     <string name="settings_mqtt">MQTT</string>
     <string name="settings_privacy">Events &amp; advanced access</string>
@@ -256,16 +382,24 @@
     <string name="settings_mqtt_help">Optional. Connect to your broker. Publishing stays off unless you enable it below.</string>
     <string name="settings_privacy_help">Keep these off until you need them. Camera and microphone need Android permission, and the camera works only on a visible screen.</string>
     <string name="settings_save_failed">Settings could not be saved. Please try again.</string>
+    <!-- ProbeActivity: the Health check card of Diagnostics & setup. -->
     <string name="health_title">Health check</string>
     <string name="health_running">Checking…</string>
+    <!-- %1$s: the kind of error, in English. -->
     <string name="health_failed">The health check could not run (%1$s).</string>
+    <!-- short: button label -->
     <string name="health_run_again">Run again</string>
+    <!-- Phones only. short: button label -->
     <string name="health_share">Share report</string>
+    <!-- short: button label -->
     <string name="health_save">Save report</string>
     <string name="health_share_title">Share health check report</string>
+    <!-- %1$s: where the file is. -->
     <string name="health_saved">Saved to %1$s</string>
     <string name="health_save_failed">Could not save the report.</string>
+    <!-- %1$s: what to do about a check. -->
     <string name="health_next">Next: %1$s</string>
+    <!-- Doctor: the checks listed on the Health check card, each a name, what was found and what to do next. -->
     <string name="doctor_check_unknown">Android check</string>
     <string name="doctor_unknown_detail">This check could not be read on this device.</string>
     <string name="doctor_notifications">Notifications</string>
@@ -297,6 +431,7 @@
     <string name="doctor_microphone_no">No microphone found; voice commands are unavailable.</string>
     <string name="doctor_wake">Hey Muse</string>
     <string name="doctor_wake_yes">available</string>
+    <!-- %1$s: why the feature is missing. Used for Hey Muse and for video calls. -->
     <string name="doctor_wake_no">not available on this device (%1$s)</string>
     <string name="doctor_wake_no_mic">no microphone</string>
     <string name="doctor_video">Video calls</string>
@@ -306,23 +441,29 @@
     <string name="doctor_optional_next">Optional; nothing else depends on it.</string>
     <string name="doctor_proxy">Network proxy</string>
     <string name="doctor_proxy_none">No proxy is set on this network.</string>
+    <!-- %1$s: the address of the proxy. -->
     <string name="doctor_proxy_set">Using the network proxy %1$s.</string>
     <string name="doctor_proxy_pac">This network uses a proxy script, which the app cannot follow.</string>
     <string name="doctor_proxy_pac_next">Use a manual proxy or no proxy on this network.</string>
     <string name="doctor_proxy_restart">The service reads the proxy when it starts; after changing it, stop and start the service.</string>
+    <!-- ShareActivity: the window opened when another app shares text, a photo or a file to Muse. -->
     <string name="share_unsafe">This item can\'t be shared from here.</string>
+    <!-- The name of this target in the share list of other apps. -->
     <string name="share_label">Muse</string>
     <string name="share_title_message">Send to Muse</string>
     <string name="share_title_file">Save to Muse files</string>
+    <!-- short: button label -->
     <string name="share_save">Save to Muse files</string>
     <string name="share_caption_hint">Add a note (optional)</string>
     <string name="share_start_first">Start the service first</string>
+    <!-- short: button label -->
     <string name="share_open_app">Open the app</string>
     <string name="share_nothing">Nothing to share was found in this request.</string>
     <string name="share_too_large">This file is too large (8 MB max)</string>
     <string name="share_text_too_long">This text is too long to send as a message (32 KB limit).</string>
     <string name="share_unreadable">Can\'t read this file</string>
     <string name="share_refused">Your Muse doesn\'t accept files from this device.</string>
+    <!-- %1$s: why it could not be saved. -->
     <string name="share_upload_failed">Couldn\'t save: %1$s</string>
     <string name="share_saved">Saved to your Muse files.</string>
     <string name="share_loading">Loading…</string>
@@ -330,20 +471,30 @@
     <string name="share_maybe_sent">This may already have been sent.</string>
     <string name="share_sending">Sending...</string>
     <string name="share_saving">Saving...</string>
+    <!-- %1$s: the file name; %2$s: its size. -->
     <string name="share_file_line">%1$s (%2$s)</string>
     <string name="share_photo_line">Photo ready to send</string>
     <string name="share_size_unknown">size unknown</string>
+    <!-- SettingsActivity: the Automation section, for other apps on this device. -->
     <string name="settings_automation">Automation</string>
     <string name="settings_automation_help">Lets another app on this device send a message to your Muse. Off by default. Only apps that know the key below can use it, and anything they send goes to your Muse like a message you typed.</string>
     <string name="automation_api">Allow other apps to message Muse</string>
     <string name="automation_key_label">Automation key</string>
     <string name="automation_key_hint">Press Save to use the new key. Saving stops the service; start it again to apply.</string>
+    <!-- short: button label -->
     <string name="automation_new_key">New key</string>
+    <!-- ChatPage: calling Muse and voice notes. -->
+    <!-- short: button label -->
     <string name="chat_call">Call Muse</string>
+    <!-- short: button label -->
     <string name="chat_voice_record">Record voice note</string>
+    <!-- short: button label -->
     <string name="chat_voice_stop">Stop and send</string>
+    <!-- short: button label -->
     <string name="chat_voice_cancel">Cancel</string>
+    <!-- %1$d: seconds recorded so far. -->
     <string name="chat_voice_recording">Recording… %1$d s</string>
+    <!-- %1$d: length of the voice note in seconds. -->
     <string name="chat_voice_line">(voice note, %1$d s)</string>
     <string name="chat_voice_mic_stopped">The microphone stopped.</string>
     <string name="chat_voice_busy">Wait for Muse\'s reply, then record again.</string>
@@ -351,10 +502,15 @@
     <string name="chat_voice_permission">Voice notes need microphone permission.</string>
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
     <string name="chat_call_needs_mic">Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset.</string>
+    <!-- CallActivity: a voice or video call. The first half of the two-colour title; a space and call_title_b follow. -->
     <string name="call_title_a">Call</string>
+    <!-- The second half of the title: the name Muse. -->
     <string name="call_title_b">Muse</string>
+    <!-- short: button label -->
     <string name="call_dial">Call</string>
+    <!-- short: button label -->
     <string name="call_dial_video">Video call</string>
+    <!-- Also on the notification. short: button label -->
     <string name="call_hang_up">Hang up</string>
     <string name="call_state_idle">Ready to call</string>
     <string name="call_state_connecting">Connecting…</string>
@@ -369,7 +525,9 @@
     <string name="call_picture">Video from Muse</string>
     <string name="call_video_stopped">Video stopped</string>
     <string name="call_notice">Muse can be on one call at a time. Calling from here ends a call that\'s going on in the Muse app.</string>
+    <!-- short: button label -->
     <string name="call_notice_ok">OK</string>
+    <!-- short: button label -->
     <string name="call_notice_cancel">Cancel</string>
     <string name="call_needs_permission">Calls need microphone permission.</string>
     <string name="call_end_remote">Muse ended the call</string>
@@ -382,43 +540,67 @@
     <string name="call_start_service_hint">Start the service first.</string>
     <string name="call_audio_failed">Couldn\'t start the microphone or speaker</string>
 
+    <!-- CallActivity: offered when a call cannot be made. -->
+    <!-- short: button label -->
     <string name="call_fallback_talk">Push to talk instead</string>
+    <!-- short: button label -->
     <string name="call_fallback_note">Send a voice note instead</string>
+    <!-- Alarms: the ringing screen and notification, and the Alarms and timers screen. -->
     <string name="alarm_title">Alarm</string>
     <string name="alarm_ringing">Ringing now</string>
     <string name="alarm_channel">Alarms and timers</string>
+    <!-- short: button label -->
     <string name="alarm_stop">Stop</string>
+    <!-- short: button label -->
     <string name="alarm_snooze">Snooze 9 minutes</string>
+    <!-- %1$s: the name of the alarm. -->
     <string name="alarm_after_call">%1$s: rings when the call is over</string>
+    <!-- AlarmsActivity. The title is also the button on Home. -->
+    <!-- short: button label -->
     <string name="alarms_title">Alarms and timers</string>
     <string name="alarms_help">They ring on this device, also without a network and while the service is stopped. Muse can set them too.</string>
     <string name="alarms_none">Nothing is set.</string>
     <string name="alarms_label">Name (optional)</string>
     <string name="alarms_time">Time, such as 07:30</string>
+    <!-- Also the heading above it. short: button label -->
     <string name="alarms_add">Add an alarm</string>
+    <!-- Also the heading above it. short: button label -->
     <string name="alarms_timer">Start a timer</string>
     <string name="alarms_timer_name">Timer</string>
     <string name="alarms_minutes">Minutes</string>
     <string name="alarms_bad_minutes">Enter 1 to 10080 minutes.</string>
+    <!-- %1$s: the day and time it rings. -->
     <string name="alarms_set">Rings %1$s</string>
+    <!-- %1$s: the day and time it rings next; %2$s: the days it repeats on. -->
     <string name="alarms_repeats">%1$s. Repeats: %2$s</string>
     <string name="alarms_every_day">every day</string>
+    <!-- %1$s: the time and, if it has one, the name of the alarm. -->
     <string name="alarms_missed">Missed while this device was off: %1$s</string>
+    <!-- short: button label -->
     <string name="alarms_delete">Delete</string>
+    <!-- Read out by screen readers. %1$s: the name of the alarm. -->
     <string name="alarms_delete_one">Delete %1$s</string>
 
     <string name="alarm_missed">Missed while this device was off</string>
+    <!-- A call from Muse: its notification and the ringing screen. -->
     <string name="incoming_channel">Calls from Muse</string>
     <string name="incoming_title">Muse is calling</string>
     <string name="incoming_help">The microphone stays off until you answer.</string>
     <string name="incoming_locked">Unlock this device to see why and to answer.</string>
+    <!-- short: button label -->
     <string name="incoming_answer">Answer</string>
+    <!-- short: button label -->
     <string name="incoming_decline">Decline</string>
+    <!-- A switch in Settings. -->
     <string name="incoming_block">Don\'t let Muse call this device</string>
+    <!-- The standby screen (also the Android screen saver). -->
     <string name="standby_name">Muse standby</string>
+    <!-- %1$s: the time and, if it has one, the name of the alarm. -->
     <string name="standby_next">Next alarm: %1$s</string>
     <string name="standby_call">On a call with Muse: the microphone is on</string>
+    <!-- On Home. short: button label -->
     <string name="standby_open">Standby screen</string>
+    <!-- A switch in Settings. -->
     <string name="standby_no_card">Don\'t keep Muse\'s last card on the standby screen</string>
 
     <!-- SelfTest, run from the report screen: the sentence it speaks, the test card, and the camera preview without access. -->
@@ -433,16 +615,16 @@
          short: button label -->
     <string name="report_open">Report this device</string>
     <string name="report_title">Report this device</string>
-    <string name="report_intro">Tell others how Muse Gadget Everywhere works here. The app fills in a report about this device. You see all of it first, and you send it yourself from GitHub.</string>
+    <string name="report_intro">Tell others how Muse Gadget Everywhere works here. The app fills in a report about this device. You see all of it first, and nothing is sent unless you send it.</string>
     <string name="report_holds_title">What the report holds</string>
     <string name="report_holds">The model, the Android and app versions, the hardware the app found, your self-test answers and the status of each health check.</string>
     <string name="report_never_title">What it never holds</string>
-    <string name="report_never">Your SDK token, the pairing, the device ID, network addresses, accounts, the recording or camera pictures. The self-test keeps none of them.</string>
+    <string name="report_never">Your SDK token, the pairing keys, the device ID, network addresses, accounts, the recording or camera pictures. The self-test keeps none of them.</string>
     <string name="report_test_about">The self-test takes about two minutes. It says a sentence, records three seconds and plays them back, opens the camera, shows a card and rings the alarm. You can skip any step.</string>
     <!-- short: button label -->
     <string name="report_start">Start self-test</string>
     <!-- Skips the whole self-test. short: button label -->
-    <string name="report_skip_test">Skip</string>
+    <string name="report_skip_test">Skip the self-test</string>
 
     <!-- ReportActivity, self-test page: one step at a time. -->
     <string name="report_test_title">Self-test</string>
@@ -487,7 +669,7 @@
     <string name="report_next">Next</string>
     <string name="report_advertising_ok">This device can advertise over Bluetooth LE.</string>
     <string name="report_advertising_problem">This device cannot advertise over Bluetooth LE.</string>
-    <string name="report_advertising_skipped">Skipped: Bluetooth is off, or the Nearby devices permission is not granted.</string>
+    <string name="report_advertising_skipped">Skipped: Bluetooth is off, or the Bluetooth permission is not granted.</string>
     <string name="report_cast_looking">Looking for Cast receivers…</string>
     <!-- %1$d: how many Cast receivers answered. -->
     <plurals name="report_cast_found">
@@ -500,7 +682,7 @@
     <string name="report_spoke_tone">There is no voice for this language, so it played a tone.</string>
     <string name="report_spoke_none">Nothing could be played.</string>
     <!-- Shown the whole time the microphone is open and the recording plays back. -->
-    <string name="report_recording">Recording 3 seconds, then playing them back…</string>
+    <string name="report_recording">Recording three seconds, then playing them back…</string>
     <string name="report_record_failed">The recording did not work.</string>
     <string name="report_ringing">Ringing for 5 seconds…</string>
     <string name="report_absent">Not on this device.</string>
@@ -517,9 +699,13 @@
     <!-- ReportActivity, send page. A TV, and a phone without a browser, show QR codes to scan with a phone. -->
     <string name="report_send_title">Send the report</string>
     <string name="report_send_about">GitHub opens with the report filled in. Choose the remaining answers there and submit it with your GitHub account.</string>
+    <!-- Phones only. short: button label -->
     <string name="report_open_github">Open in GitHub</string>
+    <!-- Phones only. short: button label -->
     <string name="report_show_qr">Show QR code</string>
+    <!-- Phones only. short: button label -->
     <string name="report_hide_qr">Hide QR code</string>
+    <!-- Phones only. short: button label -->
     <string name="report_share">Share report</string>
     <!-- The title of the system share sheet. -->
     <string name="report_share_title">Share device report</string>
@@ -533,13 +719,13 @@
     <string name="report_qr_link_description">QR code with a link to the report on GitHub</string>
     <!-- Read out by screen readers for the QR code. -->
     <string name="report_qr_text_description">QR code with the report as text</string>
-    <string name="report_no_account">No GitHub account? Share the report, or show it as a text QR code, and paste it anywhere.</string>
-    <string name="report_no_account_tv">No GitHub account? Show the report as text, scan it and paste it anywhere.</string>
+    <string name="report_no_account">No GitHub account? Share the report, or show it as a text QR code, and paste it into a message or a forum post.</string>
+    <string name="report_no_account_tv">No GitHub account? Show the report as text, scan it and paste it into a message or a forum post.</string>
     <!-- %1$s: the web address of the list. -->
     <string name="report_devices">Devices others have reported: %1$s</string>
 
     <!-- ControlActivity, home page: an invitation shown once, after the first connection to Muse. -->
-    <string name="home_report_title">Help others with this device</string>
+    <string name="home_report_title">Help others with the same device</string>
     <string name="home_report_help">Tell others how this device works with Muse. It takes about two minutes.</string>
     <!-- Opens the report screen. short: button label -->
     <string name="home_report_open">Report this device</string>

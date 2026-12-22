@@ -18,6 +18,8 @@ jobs:
           python3 scripts/check_public.py
           python3 scripts/check_docs.py
           python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Check translations
+        run: python3 scripts/check_translations.py
       - name: Scan the published tree for credentials
         env:
           GITLEAKS_VERSION: 8.30.1

@@ -101,7 +101,13 @@ android {
             isUniversalApk = true
         }
     }
+    // The system's per-app language list comes from the values-* folders (res/resources.properties names the default).
+    androidResources { generateLocaleConfig = true }
     buildTypes {
+        debug {
+            // en-XA (long, accented) and ar-XB (right to left) show layouts a translation would break.
+            isPseudoLocalesEnabled = true
+        }
         release {
             isMinifyEnabled = false
             if (releaseStore != null) signingConfig = signingConfigs.getByName("production")
@@ -116,6 +122,8 @@ android {
         // images exist, but their behavior changes have not been validated here.
         // New issues still fail the build; only baselined ones are silent.
         baseline = file("lint-baseline.xml")
+        // scripts/check_translations.py decides which languages must be complete.
+        warning += "MissingTranslation"
     }
 }
 
