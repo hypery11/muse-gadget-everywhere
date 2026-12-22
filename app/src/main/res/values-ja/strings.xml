@@ -1,0 +1,665 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Japanese. The comments that say where each string shows are in values/strings.xml. -->
+<resources>
+    <string name="app_name">Muse Gadget Everywhere</string>
+    <string name="err_no_detail">詳細情報なし</string>
+
+    <!-- PairActivity -->
+    <string name="pair_title_a">このデバイスを</string>
+    <string name="pair_title_b">ペア設定</string>
+    <string name="pair_token_label">SDK token</string>
+    <string name="pair_token_staged">保存済み</string>
+    <string name="pair_token_missing">未保存</string>
+    <string name="pair_ready">SDK token を保存してからペア設定を開始し、このデバイスを他のデバイスから検出できるようにしてください。</string>
+    <string name="pair_open_setup">ペア設定を開始（10 分）</string>
+    <string name="pair_cancel">キャンセル</string>
+    <string name="pair_starting">開始しています…</string>
+    <string name="pair_failed">ペア設定に失敗しました：\n%1$s：%2$s</string>
+    <string name="pair_no_adapter">Bluetooth アダプターがありません（エミュレーターか、Bluetooth のないデバイスです）。</string>
+    <string name="pair_bt_off">Bluetooth がオフになっています。先にオンにしてください。</string>
+    <string name="pair_no_peripheral">この Bluetooth チップはアドバタイズできない（ペリフェラルモードに対応していない）ため、Muse アプリからこのデバイスが見えません。</string>
+    <string name="pair_perm_revoked">ペア設定の途中で Bluetooth の権限が取り消されました（%1$s）。</string>
+    <string name="pair_cant_pair">このデバイスではペア設定できません：\n\n%1$s\n\nペア設定には、Bluetooth チップがペリフェラルモードに対応したスマートフォン、タブレット、テレビが必要です。</string>
+    <string name="pair_setup_open">ペア設定を受け付けています。表示名：\n\n%1$s\n\nMuse アプリで Settings &gt; Devices &gt; Add Device を開いてください。\n\n待機中（受付時間 10 分）…</string>
+    <string name="pair_setup_rename">ペア設定を受け付けていますが、このデバイスの名前はまだ %2$s です。Muse アプリには、名前が MuseGadget で始まるデバイスだけが表示されます。\n\nBluetooth またはデバイス名の設定で、このデバイスの名前を %1$s に変更してから、もう一度ペア設定を開始してください。</string>
+    <string name="pair_paired">ペア設定が完了しました。Muse に接続するには、下でサービスを開始してください。</string>
+    <string name="pair_window_closed">ペア設定されないまま受付時間が終了しました。</string>
+
+    <!-- ProbeActivity -->
+    <string name="probe_section_device">デバイス</string>
+    <string name="probe_section_bluetooth">Bluetooth の状態</string>
+    <string name="probe_section_prereqs">前提条件</string>
+    <string name="probe_section_python">Python ランタイム</string>
+    <string name="probe_version">バージョン %1$s</string>
+    <string name="probe_start_service">サービスを開始</string>
+    <string name="probe_pair">ペア設定</string>
+    <string name="probe_reset">ペア設定をリセット</string>
+    <string name="probe_demo">デモ tv.*</string>
+    <string name="probe_grant_overlay">重ねて表示を許可</string>
+    <string name="probe_battery">バッテリー設定</string>
+    <string name="probe_settings_missing">このデバイスにはこの設定ページがありません。</string>
+    <string name="probe_reset_done">ペア設定を削除しました。再接続するには、もう一度ペア設定してください。</string>
+    <string name="probe_demo_append">%1$s\n\nデモ：%2$s</string>
+    <string name="probe_demo_failed">%1$s\n\nデモ失敗：%2$s</string>
+    <string name="probe_python_waiting">Python を起動しています…</string>
+
+    <!-- GadgetService notification; voice calls -->
+    <string name="notif_channel">Muse Gadget Everywhere</string>
+    <string name="notif_in_call">Muse と通話中</string>
+    <string name="settings_calls">音声通話</string>
+    <string name="settings_calls_help">全二重にすると、Muse が話している最中でもこちらの声を聞き取れます。ヘッドホンを使用してください。使用しないと、Muse が自分の声を拾うことがあります。</string>
+    <string name="call_full_duplex">全二重（ヘッドホンを使用）</string>
+    <string name="notif_connected">Muse に接続済み</string>
+
+    <!-- Hey Muse -->
+    <string name="settings_wake">Hey Muse</string>
+    <string name="settings_wake_help">「Hey Muse」と話しかけると音声通話が始まります。このスイッチと感度は、「設定を保存」を押さなくてもすぐに反映されます。</string>
+    <string name="wake_switch">Hey Muse の待ち受け</string>
+    <string name="wake_sensitivity">Hey Muse の感度</string>
+    <string name="wake_low">低</string>
+    <string name="wake_default">標準</string>
+    <string name="wake_high">高</string>
+    <string name="wake_disclosure">Hey Muse は試験運用中の機能です。SDK 自体のテストでは、合成音声 100 件のうち 71～80 件を聞き取り、誤って反応した回数は 1 時間に約 0.3～1.4 回でした（感度「低」～「高」の場合）。実際の人の声では測定していません。Hey Muse が反応するたびに通話が始まり、反応する直前の 1 秒間から音声が Muse に送られます。最初の 5 秒間に話し声が聞こえない通話は終了します。また、Muse アプリで進行中の通話は終了します。待ち受け中はマイクがオンのままになるため、バッテリーを消費します。</string>
+    <string name="wake_turn_on">オンにする</string>
+    <string name="wake_cancel">キャンセル</string>
+    <string name="wake_needs_overlay">テレビでは、Hey Muse の待ち受け中に小さな表示が出ます。先に「他のアプリの上に重ねて表示」を許可してください。</string>
+    <string name="wake_needs_notifications">Hey Muse の待ち受け中は通知が表示されます。先に通知を許可してください。</string>
+    <string name="wake_needs_permission">Hey Muse にはマイクの権限が必要です。</string>
+    <string name="wake_notification_settings">通知設定</string>
+    <string name="wake_needs_service">Hey Muse はサービスの実行中だけ待ち受けます。ホームでサービスを開始してください。</string>
+    <string name="wake_stopped">待ち受けが停止しました。再開するには、Hey Muse をオフにしてからオンにしてください。</string>
+    <string name="wake_listening">Hey Muse を待ち受けています</string>
+    <string name="wake_paused">Hey Muse は一時停止中です</string>
+    <string name="wake_stop">待ち受けを停止</string>
+    <string name="wake_resume">タップすると Hey Muse の待ち受けを再開します</string>
+    <string name="wake_resume_restarted">デバイスの再起動またはアプリの更新により、待ち受けが停止しました。</string>
+    <string name="wake_resume_stopped">待ち受けが停止しました。ここをタップすると再開します。</string>
+    <string name="stop_service">サービスを停止</string>
+
+    <!-- SettingsActivity -->
+    <string name="settings_title">設定</string>
+    <string name="settings_help">設定はこのデバイスにだけ保存されます。変更を保存するとサービスが停止します。変更を反映するには、サービスをもう一度開始してください。可能であれば HTTPS または MQTT の TLS を使用してください。暗号化されていない HTTP や MQTT では、ローカルネットワーク上で通信内容を見られるおそれがあります。ネットワークのプロキシは Android のネットワーク設定から取得され、サービスの開始時に読み込まれます。そのため、プロキシを変更した場合は、サービスを停止してから開始すると反映されます。</string>
+    <string name="ha_url">Home Assistant の URL</string>
+    <string name="ha_token">Home Assistant のアクセストークン</string>
+    <string name="ha_entities">監視するエンティティ ID（カンマ区切り、空欄にするとすべてを監視）</string>
+    <string name="ha_events">Home Assistant の状態イベントを受信</string>
+    <string name="ha_actions">Home Assistant のアクションを許可</string>
+    <string name="mqtt_host">MQTT ブローカーのホスト</string>
+    <string name="mqtt_port">MQTT ポート（1883、TLS の場合は 8883）</string>
+    <string name="mqtt_prefix">MQTT トピックのプレフィックス（デフォルトは muse）</string>
+    <string name="mqtt_user">MQTT のユーザー名</string>
+    <string name="mqtt_password">MQTT のパスワード</string>
+    <string name="mqtt_tls">MQTT で TLS を使用し、証明書を検証</string>
+    <string name="mqtt_publish">MQTT のパブリッシュを許可</string>
+    <string name="notify_muse">デバイスのイベントを Muse に転送</string>
+    <string name="developer_mode">信頼できる開発者用シェル</string>
+    <string name="developer_warning">シェルコマンドはこのアプリとして実行され、ペア設定のトークン、連携サービスの認証情報、アプリのすべてのファイルにアクセスできます。Muse から送られるコマンドをすべて信頼できる場合にのみ、有効にしてください。有効にしたシェルは、ワークスペースのファイル制限では隔離されません。</string>
+    <string name="enable_developer">シェルを有効にする</string>
+
+    <!-- LicensesActivity -->
+    <string name="licenses_row">オープンソースライセンス</string>
+    <string name="licenses_title_a">オープンソース</string>
+    <string name="licenses_title_b">ライセンス</string>
+    <string name="licenses_help">このアプリで使用しているソフトウェアと、そのライセンスです。</string>
+    <string name="licenses_missing">ライセンスの本文を読み込めませんでした。</string>
+
+    <!-- SettingsActivity: saving -->
+    <string name="save_settings">設定を保存</string>
+    <string name="invalid_port">ポートは 1～65535 の範囲で入力してください。</string>
+    <string name="settings_saved">保存しました。設定を反映するには、サービスをもう一度開始してください。</string>
+    <string name="settings_saved_unchanged">保存しました。</string>
+
+    <!-- GadgetService: the state of the service -->
+    <string name="service_start_failed">サービスを開始できませんでした。アプリを開いて権限を確認してください。</string>
+    <string name="service_unpaired">ペア設定されていません（ローカル操作は使用できます）</string>
+    <string name="service_reconnecting">Muse に再接続しています</string>
+    <string name="service_error">ランタイムが予期せず停止しました</string>
+    <string name="service_stopped">サービスは停止しています</string>
+    <string name="service_connecting">Muse に接続しています…</string>
+    <string name="close_screen">閉じる</string>
+
+    <!-- VoiceActivity -->
+    <string name="voice_title">デバイスに話しかける</string>
+    <string name="voice_help">「聞き取り開始」をタップするとマイクがオンになります。メインのチャットで Muse に送信する前に、文字起こしを確認してください。ローカルコマンドは Muse がなくても使えます。</string>
+    <string name="voice_offline">オンデバイス認識のみを使用</string>
+    <string name="voice_local_ready">オンデバイスの音声認識を使用できます。</string>
+    <string name="voice_engine_online">インストールされている音声認識エンジンは、音声をオンラインで処理する場合があります。オンデバイス認識は使用できません。</string>
+    <string name="voice_transcript">文字起こし、または入力したメッセージ</string>
+    <string name="voice_listen">聞き取り開始</string>
+    <string name="voice_stop">聞き取り終了</string>
+    <string name="voice_send">Muse に送信</string>
+    <string name="voice_local_action">ローカルコマンドを実行</string>
+    <string name="voice_local_commands">ローカルコマンド：pause / resume / stop、暫停 / 繼續 / 停止、または scene に続けてシーン ID。</string>
+    <string name="voice_unavailable">音声認識を使用できません。音声認識エンジンをインストールするか、設定してください。</string>
+    <string name="voice_recording">聞き取り中…</string>
+    <string name="voice_in_call">Muse と通話中です。先に通話を終了してください。</string>
+    <string name="voice_call_ending">通話を終了しています…</string>
+    <string name="voice_permission">マイクの権限が許可されませんでした。</string>
+    <string name="voice_review">文字起こしを確認してから、操作を選んでください。</string>
+    <string name="voice_error">音声認識がエラー %1$d で終了しました。もう一度お試しください。</string>
+
+    <!-- CameraActivity -->
+    <string name="camera_title">カメラとオフライン認識</string>
+    <string name="camera_help">カメラは、この画面が表示されている間だけ使用されます。「写真を撮影」をタップするとワークスペースに保存されます。「保存した写真を分析」では、文字とバーコードをこのデバイス上で読み取ります。</string>
+    <string name="camera_take">写真を撮影</string>
+    <string name="camera_analyze">保存した写真を分析</string>
+    <string name="camera_permission">「写真を撮影」をタップすると、カメラの権限を許可できます。</string>
+    <string name="camera_failed">カメラを使用できないか、撮影に失敗しました。この画面を開き直してください。</string>
+    <string name="camera_saved">%1$s を保存しました</string>
+
+    <!-- ControlActivity: Display and Media pages -->
+    <string name="control_display">カードと読み上げ</string>
+    <string name="control_message">表示または読み上げるテキスト</string>
+    <string name="control_show">カードを表示</string>
+    <string name="control_speak">テキストを読み上げ</string>
+    <string name="control_silence">読み上げを停止</string>
+    <string name="control_media">メディア</string>
+    <string name="control_media_url">メディアの URL またはワークスペースのパス</string>
+    <string name="control_play">このデバイスで再生</string>
+    <string name="control_pause">一時停止</string>
+    <string name="control_resume">再開</string>
+    <string name="control_stop">再生を停止</string>
+    <string name="control_cache">メディアをオフライン用に保存</string>
+    <string name="cache_filename">ワークスペースのファイル名（例：media/demo.mp4）</string>
+
+    <!-- ControlActivity: Device and Scenes pages -->
+    <string name="control_sensors">センサーを読み取る</string>
+    <string name="control_apps">アプリを選択</string>
+    <string name="control_cast">キャスト先を検索</string>
+    <string name="control_cast_select">先にキャスト先を選択してください</string>
+    <string name="control_cast_play">選択したキャスト先で再生</string>
+    <string name="control_scene">カードをシーンとして保存</string>
+    <string name="control_scenes">シーンを実行または削除</string>
+    <string name="run_scene">シーンを実行</string>
+    <string name="delete_scene">シーンを削除</string>
+    <string name="control_home">Home Assistant の状態を読み取る</string>
+    <string name="control_events">最近のイベント</string>
+    <string name="control_capabilities">デバイスの機能</string>
+    <string name="control_status">接続とコマンドの履歴</string>
+    <string name="control_details">結果の詳細</string>
+    <string name="control_working">処理中…</string>
+    <string name="scene_name">シーン ID（英字、数字、アンダースコア）</string>
+    <string name="scene_interval">N 秒ごとに繰り返す（任意、60 以上）</string>
+    <string name="scene_help">現在のカードのテキストを保存します。間隔を空欄にすると、手動で実行したときか Muse から要求されたときだけ実行されます。スケジュールされたシーンは、サービスの実行中にこのデバイス上で実行されます。</string>
+
+    <!-- PairActivity: saving the SDK token -->
+    <string name="pair_token_input">SDK token を貼り付け</string>
+    <string name="pair_save_token">SDK token を保存</string>
+    <string name="pair_token_saved_local">SDK token をアプリ専用の領域に保存しました。ペア設定を開始できます。</string>
+    <string name="probe_controls">デバイスの操作</string>
+
+    <!-- ControlActivity: tabs -->
+    <string name="nav_home">ホーム</string>
+    <string name="nav_display">表示</string>
+    <string name="nav_media">メディア</string>
+    <string name="nav_scenes">シーン</string>
+    <string name="nav_device">デバイス</string>
+    <string name="nav_chat">チャット</string>
+
+    <!-- ChatPage -->
+    <string name="chat_help">Muse とチャットできます。メッセージはメインのチャットに送信されます。</string>
+    <string name="chat_messages">チャットのメッセージ</string>
+    <string name="chat_hint">Muse へのメッセージ</string>
+    <string name="chat_send">送信</string>
+    <string name="chat_attach">写真を添付</string>
+    <string name="chat_last_photo">最後に撮った写真を使う</string>
+    <string name="chat_dictate">音声入力</string>
+    <string name="chat_empty">メッセージはまだありません。</string>
+    <string name="chat_you">あなた：%1$s</string>
+    <string name="chat_answering">Muse が返信しています…</string>
+    <string name="chat_no_reply">Muse から返信がありませんでした。</string>
+    <string name="chat_failed">送信できませんでした：%1$s</string>
+    <string name="chat_history_unavailable">このデバイスでは以前のメッセージを表示できません。</string>
+    <string name="chat_photo_only_shown">この写真を見てください。</string>
+    <string name="chat_with_photo">%1$s（写真付き）</string>
+    <string name="chat_preparing">写真を準備しています…</string>
+    <string name="chat_photo_ready">写真を送信できます（%1$d KB）。</string>
+    <string name="chat_image_failed">この写真は使用できません。</string>
+    <string name="chat_remove_photo">写真を外す</string>
+    <string name="chat_no_picker">このデバイスには写真を選択するアプリがありません。</string>
+    <string name="chat_no_camera_photo">カメラで撮った写真はまだありません。「デバイス」タブで「カメラとオフライン認識」をタップして撮影してください。</string>
+
+    <!-- ControlActivity: Home page -->
+    <string name="home_title">このデバイスに、新しい役目を。</string>
+    <string name="home_intro">メッセージを表示。何かを再生。お手持ちの Android をもう一度活躍させましょう。</string>
+    <string name="home_pair">Muse とペア設定</string>
+    <string name="home_try">まずは小さなことから</string>
+    <string name="home_try_help">この画面にカードを表示してみましょう。Muse とのペア設定は不要です。サービスを開始するだけで使えます。</string>
+    <string name="home_try_card">カードを試す</string>
+    <string name="home_cloud">次は Muse に頼んでみましょう</string>
+    <string name="home_cloud_help">一度ペア設定すれば、Muse のチャットからこのデバイスを操作できます。このデバイスに歓迎のメッセージを表示するよう、Muse に頼んでみてください。デバイスが複数ある場合は、このデバイスの名前を伝えてください。</string>
+    <string name="home_stopped_help">ローカル操作を使うか Muse に接続するには、サービスを開始してください。ペア設定と設定内容は保存されたままです。</string>
+    <string name="home_connected_help">Muse からのコマンドを受け付ける準備ができました。ここからローカル操作も使用できます。</string>
+    <string name="home_unpaired_help">ローカル操作を使用できます。リモートで操作したいときは、スマートフォンの Muse アプリでペア設定してください。</string>
+    <string name="home_connecting_help">接続が回復するまでの間も、ローカル操作は使用できます。この状態が続く場合は、Wi-Fi と「デバイス」→「診断と設定」を確認してください。</string>
+
+    <!-- ControlActivity: page descriptions and buttons -->
+    <string name="demo_message">Muse ガジェットからこんにちは。</string>
+    <string name="display_help">画面にメッセージを表示したり、このデバイスに読み上げさせたりできます。</string>
+    <string name="media_help">メディアへの直接リンク、またはこのデバイスのワークスペースに保存したファイルを再生します。</string>
+    <string name="device_help">連携サービスを管理したり、このデバイスでできることを確認したりできます。</string>
+    <string name="clear_card">カードを消去</string>
+    <string name="screen_status">表示状態を確認</string>
+    <string name="speech_status">読み上げ状態を確認</string>
+    <string name="media_status">再生状態を確認</string>
+    <string name="check_activity">進行状況の確認</string>
+    <string name="message_required">先にメッセージを入力してください。</string>
+    <string name="url_required">メディアの URL またはワークスペースのファイルパスを入力してください。</string>
+    <string name="path_required">ワークスペースのファイル名を入力してください。</string>
+    <string name="cast_heading">別のデバイスにキャスト</string>
+    <string name="cast_empty">同じ Wi-Fi にあるキャスト先を検索してから、再生する場所を選んでください。</string>
+    <string name="cast_selected">選択中：%1$s</string>
+    <string name="cast_not_found">キャスト先が見つかりません。両方のデバイスが同じ Wi-Fi に接続されていることを確認して、もう一度お試しください。</string>
+    <string name="diagnostics">診断と設定</string>
+
+    <!-- ControlActivity: headings and results -->
+    <string name="device_tools">このデバイスを使う</string>
+    <string name="device_inspect">アクティビティの確認</string>
+    <string name="result_title">アクティビティ</string>
+    <string name="result_empty">次に行う操作の結果がここに表示されます。応答の全文を見るには「結果の詳細」を開いてください。</string>
+    <string name="result_accepted">リクエストを受け付けました。完了したかどうかは「進行状況の確認」で確かめてください。</string>
+    <string name="result_received">応答を受信しました。内容を確認するには「結果の詳細」を開いてください。</string>
+    <string name="result_state">状態：%1$s</string>
+    <string name="result_failed">完了できませんでした：%1$s</string>
+    <string name="apps_empty">このデバイスには起動できるアプリが見つかりません。</string>
+    <string name="scenes_empty">保存されたシーンはまだありません。上でメッセージとシーン ID を入力して、最初のシーンを保存してください。</string>
+    <string name="scene_invalid_name">英字、数字、アンダースコア、ハイフンを 1～64 文字で入力してください。</string>
+    <string name="scene_invalid_interval">60～604800 秒の範囲で入力するか、手動で実行する場合は空欄にしてください。</string>
+    <string name="scene_delete_confirm">「%1$s」を削除しますか？スケジュールも削除され、元に戻すことはできません。</string>
+
+    <!-- PairActivity: the two steps -->
+    <string name="pair_intro">このデバイスを Muse アカウントに接続します。スマートフォンの Muse アプリを手元に用意してください。</string>
+    <string name="pair_step_token">1. SDK token を保存</string>
+    <string name="pair_token_help">SDK token は gadgets.muse.ai → Settings → SDK tokens で取得できます。このアプリ専用の保存領域に保存されます。</string>
+    <string name="pair_step_phone">2. スマートフォンからペア設定</string>
+    <string name="pair_phone_help">下の「ペア設定を開始」を押してください。スマートフォンの Muse アプリで Settings → Devices → Add Device を開きます。ペア設定の受付中は、このデバイスの Bluetooth 名が Muse アプリに表示される名前に変わり、終了後に元の名前に戻ります。</string>
+    <string name="pair_start_controls">サービスを開始して操作画面を開く</string>
+    <string name="pair_invalid_token">SDK token が無効です。gadgets.muse.ai からもう一度コピーしてください。</string>
+    <string name="pair_already">このデバイスには保存済みのペア設定があります。このまま操作画面を開けます。もう一度ペア設定するのは、接続に必要な場合だけにしてください。</string>
+    <string name="pair_retry_permissions">ペア設定には Bluetooth の権限が必要です。もう一度ペア設定を開始して再試行するか、Android のアプリ設定で「付近のデバイス」を許可してください。</string>
+
+    <!-- ProbeActivity: reset and introduction -->
+    <string name="reset_confirm">保存されている Muse のペア設定を削除しますか？もう一度ペア設定するには、スマートフォンの Muse アプリが必要です。SDK token とローカルの設定は保存されたままです。</string>
+    <string name="diagnostics_intro">デバイスの準備状況と、任意で変更できる Android の設定です。ペア設定とローカル操作はホームから使用できます。</string>
+
+    <!-- SettingsActivity: sections -->
+    <string name="settings_home">Home Assistant</string>
+    <string name="settings_mqtt">MQTT</string>
+    <string name="settings_privacy">イベントと高度なアクセス</string>
+    <string name="settings_home_help">任意の設定です。ご自身の Home Assistant に接続します。状態を読み取るだけなら、アクションを許可する必要はありません。</string>
+    <string name="settings_mqtt_help">任意の設定です。MQTT ブローカーに接続します。下で有効にしない限り、パブリッシュはオフのままです。</string>
+    <string name="settings_privacy_help">必要になるまでオフにしておいてください。カメラとマイクには Android の権限が必要です。また、カメラは画面が表示されているときだけ使用できます。</string>
+    <string name="settings_save_failed">設定を保存できませんでした。もう一度お試しください。</string>
+
+    <!-- ProbeActivity: the Health check card -->
+    <string name="health_title">動作チェック</string>
+    <string name="health_running">チェックしています…</string>
+    <string name="health_failed">動作チェックを実行できませんでした（%1$s）。</string>
+    <string name="health_run_again">再実行</string>
+    <string name="health_share">レポートを共有</string>
+    <string name="health_save">レポートを保存</string>
+    <string name="health_share_title">動作チェックのレポートを共有</string>
+    <string name="health_saved">%1$s に保存しました</string>
+    <string name="health_save_failed">レポートを保存できませんでした。</string>
+    <string name="health_next">次の手順：%1$s</string>
+    <string name="health_status_ok">正常</string>
+    <string name="health_status_warn">警告</string>
+    <string name="health_status_fail">失敗</string>
+
+    <!-- HealthText -->
+    <string name="health_name_pairing">ペア設定</string>
+    <string name="health_name_sdk_token">SDK token</string>
+    <string name="health_name_service">サービス</string>
+    <string name="health_name_network">ネットワーク</string>
+    <string name="health_name_root_cas">ルート証明書</string>
+    <string name="health_name_clock">時計</string>
+    <string name="health_detail_service_connected">サービスは Muse に接続しています。</string>
+    <string name="health_detail_service_waiting">サービスの状態：%1$s。</string>
+    <string name="health_detail_service_unpaired">サービスはペア設定されていません。</string>
+    <string name="health_detail_service_stopped">サービスは停止しています。</string>
+    <string name="health_detail_service_error">サービスはエラーで停止しました。</string>
+    <string name="health_detail_service_unknown">サービスからまだ状態が報告されていません。</string>
+    <string name="health_registered">%1$sMuse への最終登録：%2$s。</string>
+    <string name="health_device_tail">%1$s デバイス ID の末尾：%2$s。</string>
+    <string name="health_detail_clock_unreachable">Muse から時刻を取得できませんでした。</string>
+    <string name="health_detail_clock_missing">Muse から時刻が報告されませんでした。</string>
+    <plurals name="health_detail_clock_off">
+        <item quantity="other">このデバイスの時計は %1$d 分ずれています。</item>
+    </plurals>
+    <string name="health_detail_clock_ok">時計は Muse と一致しています。</string>
+    <string name="health_next_pairing_ok">このチェックは保存されたペア設定を確認するだけで、Muse に受け入れられるかどうかは確認しません。</string>
+    <string name="health_next_pairing_fix">ペア設定を解除してから、このアプリのペア設定画面で、スマートフォンの Muse アプリを使ってもう一度ペア設定してください。</string>
+    <string name="health_next_token_ok">SDK token の有効期限切れや取り消しは確認しません。</string>
+    <string name="health_next_token_fix">gadgets.muse.ai で取得した新しい SDK token を、このアプリの設定で入力してください。</string>
+    <string name="health_next_tcp_ok">TLS、SDK token の有効性、Muse への接続はテストしていません。</string>
+    <string name="health_next_tcp_fix">このデバイスのネットワーク接続、日付と時刻、プロキシの設定を確認してください。</string>
+    <string name="health_next_cas_ok">証明書のリストはこのアプリに含まれています。アプリを最新の状態に保ってください。</string>
+    <string name="health_next_cas_fix">このデバイスの日付と時刻を確認し、このアプリを最新バージョンに更新してください。</string>
+    <string name="health_next_generic_fix">このデバイスのネットワーク、日付と時刻を確認してください。</string>
+    <string name="health_next_service_wait">1 分ほど待ってください。この状態が続く場合は、下の「ネットワーク」を確認してください。</string>
+    <string name="health_next_service_pair">Muse アプリからこのデバイスをペア設定してください。</string>
+    <string name="health_next_service_start">「サービスを開始」を押してください。</string>
+    <string name="health_next_service_start_report">「サービスを開始」を押してください。再び失敗する場合は、デバイスのモデル名を報告してください。</string>
+    <string name="health_next_service_start_if">サービスが実行されていない場合は、「サービスを開始」を押してください。</string>
+    <string name="health_next_clock_fix_network">先にネットワークの問題を解決してから、日付と時刻の設定を確認してください。</string>
+    <string name="health_next_clock_check">接続に失敗する場合は、日付と時刻の設定を確認してください。</string>
+    <string name="health_next_clock_auto">システム設定で、日付と時刻の自動設定をオンにしてください。</string>
+
+    <!-- Doctor -->
+    <string name="doctor_check_unknown">Android のチェック</string>
+    <string name="doctor_unknown_detail">このデバイスでは、このチェックの結果を読み取れませんでした。</string>
+    <string name="doctor_notifications">通知</string>
+    <string name="doctor_notifications_on">通知は許可されています。</string>
+    <string name="doctor_notifications_off">通知がブロックされているため、サービスでエラーが起きても気づけません。</string>
+    <string name="doctor_notifications_next">システム設定で、このアプリの通知を許可してください。</string>
+    <string name="doctor_bluetooth">Bluetooth の状態</string>
+    <string name="doctor_bluetooth_on">Bluetooth はオンです。</string>
+    <string name="doctor_bluetooth_off">Bluetooth はオフです。</string>
+    <string name="doctor_bluetooth_off_next">ペア設定や再接続を行うには、Bluetooth をオンにしてください。</string>
+    <string name="doctor_bluetooth_none">このデバイスには Bluetooth がありません。</string>
+    <string name="doctor_bluetooth_none_next">ペア設定には Bluetooth LE が必要です。このデバイスではペア設定できません。</string>
+    <string name="doctor_bluetooth_permission">「付近のデバイス」の権限が許可されていません。</string>
+    <string name="doctor_bluetooth_permission_next">「ペア設定」を押し、許可を求められたら「付近のデバイス」を許可してください。</string>
+    <string name="doctor_advertising">Bluetooth のアドバタイズ</string>
+    <string name="doctor_advertising_yes">このデバイスは Bluetooth LE でアドバタイズできます。</string>
+    <string name="doctor_advertising_no">このデバイスは Bluetooth LE でアドバタイズできません。</string>
+    <string name="doctor_advertising_no_next">このデバイスでは、スマートフォンの Muse アプリとのペア設定はできません。</string>
+    <string name="doctor_battery">バッテリーの最適化</string>
+    <string name="doctor_battery_free">このアプリはバッテリーの最適化の対象外です。</string>
+    <string name="doctor_battery_limited">バッテリーを節約するため、システムがサービスを停止する場合があります。</string>
+    <string name="doctor_battery_next">「バッテリー設定」を押して許可してください。この状態が続く場合は、システム設定でこのアプリのバッテリーのページを開き、「制限なし」を選んでください。</string>
+    <string name="doctor_autostart">起動時に開始</string>
+    <string name="doctor_autostart_ready">デバイスの再起動後に、サービスが自動で開始されます。</string>
+    <string name="doctor_autostart_unpaired">ペア設定するまで、起動時にサービスは開始されません。</string>
+    <string name="doctor_autostart_next">先にこのデバイスをペア設定してください。</string>
+    <string name="doctor_microphone">マイク</string>
+    <string name="doctor_microphone_yes">マイクを使用できます。</string>
+    <string name="doctor_microphone_no">マイクが見つかりません。音声コマンドは使用できません。</string>
+    <string name="doctor_wake">Hey Muse</string>
+    <string name="doctor_wake_yes">使用できます</string>
+    <string name="doctor_wake_no">このデバイスでは使用できません（%1$s）</string>
+    <string name="doctor_wake_no_mic">このデバイスでは使用できません（マイクなし）</string>
+    <string name="doctor_video">ビデオ通話</string>
+    <string name="doctor_camera">カメラ</string>
+    <string name="doctor_camera_yes">カメラを使用できます。</string>
+    <string name="doctor_camera_no">カメラが見つかりません。カメラのコマンドは使用できません。</string>
+    <string name="doctor_optional_next">任意の機能です。他の機能には影響しません。</string>
+    <string name="doctor_proxy">ネットワークのプロキシ</string>
+    <string name="doctor_proxy_none">このネットワークにはプロキシが設定されていません。</string>
+    <string name="doctor_proxy_set">ネットワークのプロキシ %1$s を使用しています。</string>
+    <string name="doctor_proxy_pac">このネットワークはプロキシの自動設定（PAC）を使用していますが、このアプリは対応していません。</string>
+    <string name="doctor_proxy_pac_next">このネットワークのプロキシを「手動」または「なし」に設定してください。</string>
+    <string name="doctor_proxy_restart">サービスは開始時にプロキシを読み込みます。プロキシを変更したら、サービスを停止してから開始してください。</string>
+
+    <!-- ShareActivity -->
+    <string name="share_unsafe">この項目はここから共有できません。</string>
+    <string name="share_label">Muse</string>
+    <string name="share_title_message">Muse に送信</string>
+    <string name="share_title_file">Muse のファイルに保存</string>
+    <string name="share_save">Muse のファイルに保存</string>
+    <string name="share_caption_hint">メモを追加（任意）</string>
+    <string name="share_start_first">先にサービスを開始してください</string>
+    <string name="share_open_app">アプリを開く</string>
+    <string name="share_nothing">このリクエストには共有できるものが見つかりませんでした。</string>
+    <string name="share_too_large">ファイルが大きすぎます（上限 8 MB）</string>
+    <string name="share_text_too_long">テキストが長すぎるため、メッセージとして送信できません（上限 32 KB）。</string>
+    <string name="share_unreadable">このファイルを読み取れません</string>
+    <string name="share_refused">Muse はこのデバイスからのファイルを受け付けていません。</string>
+    <string name="share_upload_failed">保存できませんでした：%1$s</string>
+    <string name="share_saved">Muse のファイルに保存しました。</string>
+    <string name="share_loading">読み込んでいます…</string>
+    <string name="share_already_sent">これは送信済みです。</string>
+    <string name="share_maybe_sent">これはすでに送信された可能性があります。</string>
+    <string name="share_sending">送信しています…</string>
+    <string name="share_saving">保存しています…</string>
+    <string name="share_file_line">%1$s（%2$s）</string>
+    <string name="share_photo_line">写真を送信できます</string>
+    <string name="share_size_unknown">サイズ不明</string>
+
+    <!-- SettingsActivity: Automation -->
+    <string name="settings_automation">自動化</string>
+    <string name="settings_automation_help">このデバイス上の他のアプリから Muse にメッセージを送れるようにします。デフォルトではオフです。下のキーを知っているアプリだけが使用でき、送られた内容は、入力したメッセージと同じように Muse に届きます。</string>
+    <string name="automation_api">他のアプリから Muse へのメッセージ送信を許可</string>
+    <string name="automation_key_label">自動化キー</string>
+    <string name="automation_key_hint">新しいキーを使うには「設定を保存」を押してください。保存するとサービスが停止します。反映するには、サービスをもう一度開始してください。</string>
+    <string name="automation_new_key">新しいキー</string>
+
+    <!-- ChatPage: calls and voice notes -->
+    <string name="chat_call">Muse と通話</string>
+    <string name="chat_voice_record">音声メッセージを録音</string>
+    <string name="chat_voice_stop">停止して送信</string>
+    <string name="chat_voice_cancel">キャンセル</string>
+    <string name="chat_voice_recording">録音中… %1$d 秒</string>
+    <string name="chat_voice_line">（音声メッセージ、%1$d 秒）</string>
+    <string name="chat_voice_mic_stopped">マイクが停止しました。</string>
+    <string name="chat_voice_busy">Muse の返信を待ってから、もう一度録音してください。</string>
+    <string name="chat_voice_empty">何も録音されませんでした。</string>
+    <string name="chat_voice_permission">音声メッセージにはマイクの権限が必要です。</string>
+    <string name="chat_voice_mic_failed">マイクを開始できませんでした。</string>
+    <string name="chat_call_needs_mic">通話、音声メッセージ、Hey Muse にはマイクが必要です。テレビの場合は、USB または有線のヘッドセットを接続してください。</string>
+
+    <!-- CallActivity -->
+    <string name="call_title_a">Muse と</string>
+    <string name="call_title_b">通話</string>
+    <string name="call_dial">音声通話</string>
+    <string name="call_dial_video">ビデオ通話</string>
+    <string name="call_hang_up">通話終了</string>
+    <string name="call_state_idle">発信できます</string>
+    <string name="call_state_connecting">接続しています…</string>
+    <string name="call_state_listening">聞いています</string>
+    <string name="call_state_thinking">考えています…</string>
+    <string name="call_state_speaking">Muse が話しています</string>
+    <string name="call_state_video">ビデオ通話中</string>
+    <string name="call_state_ended">通話が終了しました</string>
+    <string name="call_transcript_empty">Muse の発言がここに表示されます。</string>
+    <string name="call_transcript_label">通話の文字起こし</string>
+    <string name="call_mic_level">マイクの入力レベル</string>
+    <string name="call_picture">Muse からの映像</string>
+    <string name="call_video_stopped">映像が停止しました</string>
+    <string name="call_notice">Muse が同時に参加できる通話は 1 件だけです。ここから発信すると、Muse アプリで進行中の通話は終了します。</string>
+    <string name="call_notice_ok">発信</string>
+    <string name="call_notice_cancel">キャンセル</string>
+    <string name="call_needs_permission">通話にはマイクの権限が必要です。</string>
+    <string name="call_end_remote">Muse が通話を終了しました</string>
+    <string name="call_end_idle">しばらく音声がなかったため、通話を終了しました</string>
+    <string name="call_end_limit">通話が時間の上限に達しました</string>
+    <string name="call_end_lost">接続が切れました</string>
+    <string name="call_end_no_speech">話し声が聞こえませんでした</string>
+    <string name="call_end_mic_lost">マイクの接続が切れました</string>
+    <string name="call_end_service_stopped">サービスが停止したため、通話を終了しました</string>
+    <string name="call_start_service_hint">先にサービスを開始してください。</string>
+    <string name="call_audio_failed">マイクまたはスピーカーを開始できませんでした</string>
+    <string name="call_fallback_talk">代わりに音声入力を使う</string>
+    <string name="call_fallback_note">代わりに音声メッセージを送る</string>
+
+    <!-- Alarms -->
+    <string name="alarm_title">アラーム</string>
+    <string name="alarm_ringing">鳴っています</string>
+    <string name="alarm_channel">アラームとタイマー</string>
+    <string name="alarm_stop">停止</string>
+    <string name="alarm_snooze">スヌーズ（9 分）</string>
+    <string name="alarm_after_call">%1$s：通話が終わったら鳴ります</string>
+    <string name="alarms_title">アラームとタイマー</string>
+    <string name="alarms_help">アラームとタイマーはこのデバイスで鳴ります。ネットワークがないときや、サービスの停止中でも鳴ります。Muse から設定することもできます。</string>
+    <string name="alarms_none">何も設定されていません。</string>
+    <string name="alarms_label">名前（任意）</string>
+    <string name="alarms_time">時刻（例：07:30）</string>
+    <string name="alarms_add">アラームを追加</string>
+    <string name="alarms_timer">タイマーを開始</string>
+    <string name="alarms_timer_name">タイマー</string>
+    <string name="alarms_minutes">時間（分）</string>
+    <string name="alarms_bad_minutes">1～10080 分の範囲で入力してください。</string>
+    <string name="alarms_set">%1$s に鳴ります</string>
+    <string name="alarms_repeats">%1$s。繰り返し：%2$s</string>
+    <string name="alarms_every_day">毎日</string>
+    <string name="alarms_missed">このデバイスの電源オフ中に鳴らなかったアラーム：%1$s</string>
+    <string name="alarms_delete">削除</string>
+    <string name="alarms_delete_one">%1$s を削除</string>
+    <string name="alarm_missed">このデバイスの電源オフ中に鳴らなかったアラーム</string>
+
+    <!-- A call from Muse -->
+    <string name="incoming_channel">Muse からの通話</string>
+    <string name="incoming_title">Muse から着信中</string>
+    <string name="incoming_help">応答するまで、マイクはオフのままです。</string>
+    <string name="incoming_locked">着信の理由を確認して応答するには、このデバイスのロックを解除してください。</string>
+    <string name="incoming_answer">応答</string>
+    <string name="incoming_decline">拒否</string>
+    <string name="incoming_block">Muse からこのデバイスへの着信を許可しない</string>
+
+    <!-- The standby screen -->
+    <string name="standby_name">Muse 待機画面</string>
+    <string name="standby_next">次のアラーム：%1$s</string>
+    <string name="standby_call">Muse と通話中：マイクはオンです</string>
+    <string name="standby_open">待機画面</string>
+    <string name="standby_no_card">Muse の最後のカードを待機画面に残さない</string>
+
+    <!-- SelfTest -->
+    <string name="selftest_sentence">これはスピーカーのテストです。</string>
+    <string name="selftest_card_text">これはテスト用のカードです。この文字が読めれば、この画面にカードを表示できます。</string>
+    <string name="selftest_camera_permission">プレビューを表示するには、カメラの権限を許可してください。</string>
+
+    <!-- ReportActivity: what the report holds -->
+    <string name="report_open">このデバイスについて報告</string>
+    <string name="report_title">このデバイスについて報告</string>
+    <string name="report_intro">Muse Gadget Everywhere がこのデバイスでどう動くかを、他の人に伝えましょう。アプリがこのデバイスのレポートを作成します。送信する前に内容をすべて確認でき、自分で送信しない限り何も送られません。</string>
+    <string name="report_holds_title">レポートに含まれるもの</string>
+    <string name="report_holds">モデル名、Android とアプリのバージョン、アプリが検出したハードウェア、セルフテストの回答、各動作チェックの状態です。</string>
+    <string name="report_never_title">決して含まれないもの</string>
+    <string name="report_never">SDK token、ペア設定のキー、デバイス ID、ネットワークアドレス、アカウント、録音、カメラの画像です。セルフテストでも、これらは一切保存されません。</string>
+    <string name="report_test_about">セルフテストには 2 分ほどかかります。文章を 1 つ読み上げ、3 秒間録音して再生し、カメラを開き、カードを表示し、アラームを鳴らします。どのステップもスキップできます。</string>
+    <string name="report_start">セルフテストを開始</string>
+    <string name="report_skip_test">セルフテストをスキップ</string>
+
+    <!-- ReportActivity: the self-test -->
+    <string name="report_test_title">セルフテスト</string>
+    <string name="report_step_count">ステップ %1$d / %2$d</string>
+    <string name="report_step_advertising">Bluetooth のアドバタイズ</string>
+    <string name="report_step_cast">キャスト先</string>
+    <string name="report_step_speaker">スピーカー</string>
+    <string name="report_step_microphone">マイク</string>
+    <string name="report_step_camera">カメラ</string>
+    <string name="report_step_card">画面上のカード</string>
+    <string name="report_step_alarm">アラーム音</string>
+    <string name="report_about_advertising">スマートフォンの Muse アプリとペア設定するには、Bluetooth LE のアドバタイズが必要です。アプリが自動で確認します。</string>
+    <string name="report_about_cast">アプリがこのネットワーク上のキャスト先を数秒間探します。見つからなくても問題ありません。レポートに記録されるのは、見つかった数だけです。</string>
+    <string name="report_about_speaker">このデバイスが文章を 1 つ読み上げます。この言語の音声がない場合は、代わりにテスト音を鳴らします。</string>
+    <string name="report_about_microphone">このデバイスで 3 秒間録音して再生します。録音はメモリ内にだけ保持され、終わると消去されます。</string>
+    <string name="report_about_camera">カメラのプレビューが開きます。何も保存されません。「戻る」を押すとここに戻ります。</string>
+    <string name="report_about_card">Muse がカードを表示するときと同じように、テスト用のカードが開きます。「戻る」を押すとここに戻ります。</string>
+    <string name="report_about_alarm">通常のアラームと同じように、5 秒間アラームが鳴ります。</string>
+    <string name="report_action_speaker">文章を読み上げる</string>
+    <string name="report_action_microphone">録音して再生</string>
+    <string name="report_action_camera">カメラを開く</string>
+    <string name="report_action_card">テスト用のカードを表示</string>
+    <string name="report_action_alarm">アラームを鳴らす</string>
+    <string name="report_ask_speaker">聞こえましたか？</string>
+    <string name="report_ask_microphone">自分の声が聞こえましたか？</string>
+    <string name="report_ask_camera">映像は正常に見えましたか？</string>
+    <string name="report_ask_card">カードが見えましたか？</string>
+    <string name="report_ask_alarm">アラームは鳴りましたか？</string>
+    <string name="report_yes">はい</string>
+    <string name="report_no">いいえ</string>
+    <string name="report_skip">スキップ</string>
+    <string name="report_next">次へ</string>
+    <string name="report_advertising_ok">このデバイスは Bluetooth LE でアドバタイズできます。</string>
+    <string name="report_advertising_problem">このデバイスは Bluetooth LE でアドバタイズできません。</string>
+    <string name="report_advertising_skipped">スキップしました：Bluetooth がオフか、Bluetooth の権限が許可されていません。</string>
+    <string name="report_cast_looking">キャスト先を探しています…</string>
+    <plurals name="report_cast_found">
+        <item quantity="other">キャスト先が %1$d 台見つかりました。</item>
+    </plurals>
+    <string name="report_cast_problem">キャスト先を検索できませんでした。</string>
+    <string name="report_speaking">読み上げています…</string>
+    <string name="report_spoke_speech">文章を読み上げました。</string>
+    <string name="report_spoke_tone">この言語の音声がないため、代わりにテスト音を鳴らしました。</string>
+    <string name="report_spoke_none">何も再生できませんでした。</string>
+    <string name="report_recording">3 秒間録音してから再生しています…</string>
+    <string name="report_record_failed">録音できませんでした。</string>
+    <string name="report_ringing">5 秒間鳴らしています…</string>
+    <string name="report_absent">このデバイスにはありません。</string>
+    <string name="report_skipped_call">通話中のため、スキップしました。</string>
+    <string name="report_skipped_permission">スキップしました：マイクの権限が許可されませんでした。</string>
+
+    <!-- ReportActivity: preview -->
+    <string name="report_preview_title">プレビュー</string>
+    <string name="report_preview_about">これがレポートの全内容です。レポートを読むすべての人が読めるように、英語のままにしています。</string>
+    <string name="report_checking">動作チェックを実行しています…</string>
+    <string name="report_continue">続行</string>
+
+    <!-- ReportActivity: sending -->
+    <string name="report_send_title">レポートを送信</string>
+    <string name="report_send_about">レポートが入力された状態で GitHub が開きます。残りの項目を GitHub で選び、ご自身の GitHub アカウントで送信してください。</string>
+    <string name="report_open_github">GitHub で開く</string>
+    <string name="report_show_qr">QR コードを表示</string>
+    <string name="report_hide_qr">QR コードを非表示</string>
+    <string name="report_share">レポートを共有</string>
+    <string name="report_share_title">デバイスのレポートを共有</string>
+    <string name="report_scan_link">スマートフォンでスキャンすると、GitHub でレポートが開きます。</string>
+    <string name="report_scan_text">スマートフォンでスキャンすると、レポートをテキストとしてコピーできます。</string>
+    <string name="report_qr_as_text">テキストで表示</string>
+    <string name="report_qr_as_link">GitHub のリンクを表示</string>
+    <string name="report_qr_link_description">GitHub のレポートへのリンクを含む QR コード</string>
+    <string name="report_qr_text_description">レポートのテキストを含む QR コード</string>
+    <string name="report_no_account">GitHub アカウントをお持ちでない場合は、レポートを共有するか、テキストの QR コードで表示して、メッセージやフォーラムの投稿に貼り付けてください。</string>
+    <string name="report_no_account_tv">GitHub アカウントをお持ちでない場合は、レポートをテキストで表示し、スキャンしてメッセージやフォーラムの投稿に貼り付けてください。</string>
+    <string name="report_devices">他の人が報告したデバイス：%1$s</string>
+
+    <!-- ControlActivity: the invitation on Home -->
+    <string name="home_report_title">同じデバイスを使う人のために</string>
+    <string name="home_report_help">このデバイスが Muse でどう動くかを、他の人に伝えてください。所要時間は 2 分ほどです。</string>
+    <string name="home_report_open">このデバイスについて報告</string>
+    <string name="home_report_dismiss">後で</string>
+
+    <!-- Errors in chat, the share window and on the call screen -->
+    <string name="error_not_connected">Muse に接続していません</string>
+    <string name="error_no_answer">Muse から時間内に応答がありませんでした</string>
+    <string name="error_unreadable_reply">サービスから読み取れない応答が返されました</string>
+    <string name="error_voice_note">音声メッセージを送信できませんでした</string>
+    <string name="error_recording">この録音は送信できません</string>
+    <string name="error_image_use">この画像は使用できません</string>
+    <string name="error_image_read">この画像を読み取れません</string>
+    <string name="error_image_too_large">この画像は大きすぎます</string>
+    <string name="error_file_empty">ファイルが空です</string>
+    <string name="error_file_too_large">ファイルは 8 MiB 以下にしてください</string>
+    <string name="error_file_exists">同じ名前のファイルがすでに Muse のファイルにあります</string>
+    <string name="error_history_unavailable">このデバイスでは履歴を取得できません</string>
+    <string name="error_call_in_progress">すでに通話中です</string>
+    <string name="error_no_computer">Muse のコンピューターが見つかりませんでした。繰り返し発生する場合は、もう一度ペア設定してください</string>
+    <string name="error_no_pickup">Muse が時間内に応答しませんでした</string>
+    <string name="error_mic_stopped">マイクが停止しました</string>
+    <string name="error_call_audio_start">通話の音声を開始できませんでした</string>
+    <string name="error_call_audio_stopped">通話の音声が停止しました</string>
+    <string name="error_no_video">このデバイスではビデオ通話を使用できません</string>
+    <string name="error_call_options">通話のオプションが無効です</string>
+    <string name="error_upload_refused">Muse がアップロードを拒否しました（HTTP %1$d）</string>
+    <string name="error_call_refused">Muse が通話を拒否しました（HTTP %1$d）。お使いのアカウントでは、まだ通話が有効になっていない可能性があります。</string>
+    <string name="error_generic">問題が発生しました</string>
+    <string name="error_with_hint">%1$s。%2$s</string>
+
+    <!-- PairActivity: after "Pairing failed:" -->
+    <string name="pair_import_too_large">インポートする SDK token が大きすぎます</string>
+    <string name="pair_import_not_removed">インポートした SDK token を削除できませんでした</string>
+    <string name="pair_token_needed">ペア設定を開始する前に SDK token を保存してください</string>
+    <string name="error_ble_no_adapter">Bluetooth アダプターがありません</string>
+    <string name="error_ble_off">Bluetooth がオフです</string>
+    <string name="error_ble_unsupported">BLE のアドバタイズに対応していません</string>
+    <string name="error_ble_gatt_server">openGattServer に失敗しました</string>
+    <string name="error_ble_add_service">addService に失敗しました</string>
+    <string name="error_ble_registration">GATT サービスの登録に失敗したか、キャンセルされました</string>
+    <string name="error_ble_cancelled">ペア設定がキャンセルされました</string>
+    <string name="error_ble_advertising">BLE のアドバタイズが失敗またはキャンセルされました（%1$d）</string>
+
+    <!-- ControlActivity: after "Could not complete:" -->
+    <string name="error_service_not_started">先にサービスを開始してください</string>
+    <string name="error_command_failed">コマンドが失敗しました。サービスの状態を確認してください</string>
+    <string name="error_card_too_long">カードのテキストが長すぎます</string>
+    <string name="error_path_required">ワークスペースのパスが必要です</string>
+    <string name="error_path_outside">パスがワークスペースの外にあります</string>
+    <string name="error_path_reserved">予約済みのワークスペースパスです</string>
+    <string name="error_url_invalid">メディアの URL が無効です</string>
+    <string name="error_url_scheme">HTTP(S) またはワークスペースのファイルにのみ対応しています</string>
+    <string name="error_file_missing">ワークスペースのファイルが存在しません</string>
+    <string name="error_no_microphone">このデバイスにはマイクがありません</string>
+    <string name="error_no_recognizer">このデバイスには音声認識エンジンがありません。Google アプリなどの音声認識エンジンをインストールするか、有効にしてください。</string>
+    <string name="error_no_camera">このデバイスにはカメラがありません</string>
+</resources>
