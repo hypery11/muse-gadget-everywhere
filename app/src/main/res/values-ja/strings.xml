@@ -330,6 +330,9 @@
     <string name="health_name_clock">時計</string>
     <string name="health_detail_service_connected">サービスは Muse に接続しています。</string>
     <string name="health_detail_service_waiting">サービスの状態：%1$s。</string>
+    <string name="health_state_connecting">接続中</string>
+    <string name="health_state_reconnecting">再接続中</string>
+    <string name="health_state_starting">起動中</string>
     <string name="health_detail_service_unpaired">サービスはペア設定されていません。</string>
     <string name="health_detail_service_stopped">サービスは停止しています。</string>
     <string name="health_detail_service_error">サービスはエラーで停止しました。</string>
@@ -679,4 +682,8 @@
     <string name="error_no_microphone">このデバイスにはマイクがありません</string>
     <string name="error_no_recognizer">このデバイスには音声認識エンジンがありません。Google アプリなどの音声認識エンジンをインストールするか、有効にしてください。</string>
     <string name="error_no_camera">このデバイスにはカメラがありません</string>
+    <string name="error_alarm_time">時刻は 24 時間制の HH:MM で入力してください</string>
+    <string name="error_alarm_label">名前は 100 文字以内にしてください</string>
+    <string name="error_alarm_count">アラームとタイマーは合わせて %1$d 件までです</string>
+    <string name="error_timer_seconds">秒数は 1～%1$d の範囲で指定してください</string>
 </resources>

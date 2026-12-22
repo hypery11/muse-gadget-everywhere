@@ -34,10 +34,21 @@ class ErrorTextTest {
             "The Muse refused the upload (HTTP 500)" to 500,
             "The Muse refused the upload (HTTP 0)" to 0,
             "BLE advertising failed (-1) or cancelled" to -1,
+            "at most 50 alarms and timers" to 50,
+            "seconds must be 1..604800" to 604800,
         )) {
             val found = ErrorText.resourceFor(raw) ?: throw AssertionError("no resource: $raw")
             assertEquals(raw, code, found.second)
             assertEquals(raw, englishOf(found.first).first.replace("%1\$d", code.toString()))
+        }
+    }
+
+    @Test fun theAlarmsPageCanSayWhyInItsLanguage() {
+        // As the Alarms and timers page gets them; Muse gets the same English sentences.
+        val time = runCatching { AlarmTimes.parseTime("7:61") }.exceptionOrNull()!!.message!!
+        for (raw in listOf(time, "label must be 100 characters or less", "at most ${Alarms.MAX} alarms and timers", "seconds must be 1..${Alarms.MAX_TIMER_S}")) {
+            val (res, code) = ErrorText.resourceFor(raw) ?: throw AssertionError("no resource: $raw")
+            assertEquals(raw, englishOf(res).first.replace("%1\$d", code.toString()))
         }
     }
 

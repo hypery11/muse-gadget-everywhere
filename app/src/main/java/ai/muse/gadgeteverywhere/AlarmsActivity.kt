@@ -60,8 +60,8 @@ class AlarmsActivity : Activity() {
 
     private fun attempt(set: () -> Alarm) {
         line.text = try { getString(R.string.alarms_set, whenIt(set())) }
-        // Only this app's own checks: a wrong time, a label that is too long, too many of them.
-        catch (e: IllegalArgumentException) { e.message }
+        // Only this app's own checks: a wrong time, a label that is too long, too many of them. In the screen's language.
+        catch (e: IllegalArgumentException) { e.message?.let { ErrorText.translated(this, it) } }
         catch (_: IllegalStateException) { getString(R.string.settings_save_failed) }
         refresh()
     }

@@ -330,6 +330,9 @@
     <string name="health_name_clock">時鐘</string>
     <string name="health_detail_service_connected">服務已連線到 Muse。</string>
     <string name="health_detail_service_waiting">服務狀態：%1$s。</string>
+    <string name="health_state_connecting">連線中</string>
+    <string name="health_state_reconnecting">重新連線中</string>
+    <string name="health_state_starting">啟動中</string>
     <string name="health_detail_service_unpaired">服務尚未配對。</string>
     <string name="health_detail_service_stopped">服務已停止。</string>
     <string name="health_detail_service_error">服務因錯誤而停止。</string>
@@ -679,4 +682,8 @@
     <string name="error_no_microphone">這台裝置沒有麥克風</string>
     <string name="error_no_recognizer">這台裝置沒有語音辨識器。請安裝或啟用語音辨識器，例如 Google 應用程式。</string>
     <string name="error_no_camera">這台裝置沒有相機</string>
+    <string name="error_alarm_time">時間須為 24 小時制的 HH:MM</string>
+    <string name="error_alarm_label">名稱不能超過 100 個字元</string>
+    <string name="error_alarm_count">鬧鐘和計時器最多只能設定 %1$d 個</string>
+    <string name="error_timer_seconds">秒數須介於 1 到 %1$d 之間</string>
 </resources>

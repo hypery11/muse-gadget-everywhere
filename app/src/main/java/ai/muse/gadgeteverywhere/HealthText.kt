@@ -51,6 +51,12 @@ object HealthText {
         "clock_check" to R.string.health_next_clock_check,
         "clock_auto" to R.string.health_next_clock_auto,
     )
+    /** What the service is doing, in service_waiting: doctor.py sends the English word, which the report keeps. */
+    private val STATES = mapOf(
+        "connecting" to R.string.health_state_connecting,
+        "reconnecting" to R.string.health_state_reconnecting,
+        "starting" to R.string.health_state_starting,
+    )
 
     /** The name, the detail and the next step ("" for none) of [check]. */
     fun render(context: Context, check: JSONObject): Triple<String, String, String> {
@@ -65,6 +71,8 @@ object HealthText {
             )
         }
         val name = NAMES[check.optString("key")]?.let(context::getString) ?: check.optString("name")
+        if (check.optString("detail_key") == "service_waiting")
+            (args.firstOrNull() as? String)?.let { STATES[it] }?.let { args[0] = context.getString(it) }
         var detail = DETAILS[check.optString("detail_key")]?.let { text(context, it, args) }
             ?.let { sentence -> registered(context, sentence, check.optLong("registered_at")) }
             ?: check.optString("detail")   // with whatever doctor.py added in English
@@ -93,10 +101,11 @@ object HealthText {
         else context.getString(id, *args)
     } catch (_: IllegalFormatException) { null }
 
-    /** [sentence], and when the service last registered with Muse: [at] in seconds, 0 for never. */
+    /** [sentence], and when the service last registered with Muse: [at] in seconds, 0 for never. Never later than now. */
     private fun registered(context: Context, sentence: String, at: Long): String {
         if (at <= 0) return sentence
-        val ago = DateUtils.getRelativeTimeSpanString(at * 1000, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
+        val now = System.currentTimeMillis()
+        val ago = DateUtils.getRelativeTimeSpanString(minOf(at * 1000, now), now, DateUtils.SECOND_IN_MILLIS)
         return context.getString(R.string.health_registered, sentence, ago)
     }
 }

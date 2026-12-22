@@ -2,8 +2,11 @@ package ai.muse.gadgeteverywhere
 
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.LocaleList
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -18,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -377,6 +381,52 @@ class AlarmDeviceTest {
         refused { Alarms.setTimer(context, 60, "") }
         onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)); Ringer.snooze() }
         assertTrue("one that rings is not lost for that", onMain { Alarms.all(context) }.any { it.label == "Tea" })
+    }
+
+    /** The app's language is the pseudo-locale en-XA, in which every translated string is accented, while [body] runs. */
+    private fun inAnotherLanguage(body: () -> Unit) {
+        assumeTrue("an app language of its own: Android 13 and later", Build.VERSION.SDK_INT >= 33)
+        val manager = context.getSystemService(LocaleManager::class.java)
+        val before = manager.applicationLocales
+        fun now() = context.resources.configuration.locales[0].toLanguageTag()
+        try {
+            manager.applicationLocales = LocaleList.forLanguageTags("en-XA")
+            eventually("the app speaks en-XA") { now() == "en-XA" }
+            body()
+        } finally {
+            manager.applicationLocales = before
+            eventually("the app's language is back") { now() != "en-XA" || before.toLanguageTags() == "en-XA" }
+        }
+    }
+
+    /** The page says in its own language why an alarm or timer was not set; Muse, which sets them too, gets the English. */
+    @Test fun thePageSaysWhatIsWrongInItsLanguage() = inAnotherLanguage {
+        ActivityScenario.launch<Activity>(Intent(context, AlarmsActivity::class.java)).use { scenario ->
+            fun <T> page(block: (Activity) -> T): T { var out: T? = null; scenario.onActivity { out = block(it) }; return out!! }
+            fun type(tag: String, text: String) = page { it.window.decorView.findViewWithTag<TextView>(tag).text = text }
+            fun press(tag: String) = page { it.window.decorView.findViewWithTag<View>(tag).performClick() }
+            fun line() = page { it.window.decorView.findViewWithTag<TextView>("alarms_line").text.toString() }
+            fun words(id: Int, vararg args: Any) = page { it.getString(id, *args) }
+
+            type("alarms_time", "7:61"); press("alarms_add")
+            assertEquals(words(R.string.error_alarm_time), line())
+            type("alarms_time", "07:30"); type("alarms_label", "x".repeat(101)); press("alarms_add")
+            assertEquals(words(R.string.error_alarm_label), line())
+            type("alarms_label", "")
+            repeat(Alarms.MAX) { onMain { Alarms.setTimer(context, 3600 + it, "") } }
+            type("alarms_minutes", "5"); press("alarms_timer")
+            assertEquals(words(R.string.error_alarm_count, Alarms.MAX), line())
+            assertEquals(Alarms.MAX, onMain { Alarms.all(context) }.size)
+            // The page never asks for a timer out of range, but its sentence is there too.
+            val seconds = runCatching { onMain { Alarms.setTimer(context, 0, "") } }.exceptionOrNull()?.message!!
+            assertEquals(words(R.string.error_timer_seconds, Alarms.MAX_TIMER_S), page { ErrorText.translated(it, seconds) })
+        }
+        // What Muse is told stays English.
+        fun refusal(block: () -> Unit) = runCatching { onMain(block) }.exceptionOrNull()?.message
+        assertEquals("time must be HH:MM on the 24-hour clock", refusal { Alarms.setAlarm(context, "7:61", emptyList(), "") })
+        assertEquals("label must be 100 characters or less", refusal { Alarms.setTimer(context, 60, "x".repeat(101)) })
+        assertEquals("at most ${Alarms.MAX} alarms and timers", refusal { Alarms.setTimer(context, 60, "") })
+        assertEquals("seconds must be 1..${Alarms.MAX_TIMER_S}", refusal { Alarms.setTimer(context, 0, "") })
     }
 
     @Test fun withARemoteThePageAlwaysHasAPlaceToGoOn() = withApp {

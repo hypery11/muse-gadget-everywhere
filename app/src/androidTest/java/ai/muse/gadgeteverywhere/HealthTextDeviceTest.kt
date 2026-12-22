@@ -165,6 +165,29 @@ class HealthTextDeviceTest {
         val at = System.currentTimeMillis() / 1000 - 300
         val service = row("key" to "service", "detail_key" to "service_waiting", "args" to JSONArray().put("starting"), "registered_at" to at)
         val ago = DateUtils.getRelativeTimeSpanString(at * 1000, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
-        assertEquals(other.getString(R.string.health_registered, other.getString(R.string.health_detail_service_waiting, "starting"), ago), service.second)
+        val starting = other.getString(R.string.health_detail_service_waiting, other.getString(R.string.health_state_starting))
+        assertEquals(other.getString(R.string.health_registered, starting, ago), service.second)
+    }
+
+    @Test fun whatTheServiceDoesIsSaidInTheLanguage() {
+        fun waiting(context: Context, state: String) = HealthText.render(context, JSONObject().put("key", "service")
+            .put("detail_key", "service_waiting").put("args", JSONArray().put(state))).second
+        val english = Locales.english(context)
+        for ((state, word) in listOf("connecting" to R.string.health_state_connecting,
+            "reconnecting" to R.string.health_state_reconnecting, "starting" to R.string.health_state_starting)) {
+            assertEquals(other.getString(R.string.health_detail_service_waiting, other.getString(word)), waiting(other, state))
+            // English as doctor.py wrote it, which is also what the report says.
+            assertEquals("The service is $state.", waiting(english, state))
+        }
+        // A word the app does not know stays as it came.
+        assertEquals(other.getString(R.string.health_detail_service_waiting, "warming up"), waiting(other, "warming up"))
+    }
+
+    @Test fun aRegistrationAheadOfThisClockIsNow() {
+        // The service's clock and this one can disagree a little: never "In 10 minutes".
+        val ahead = System.currentTimeMillis() / 1000 + 600
+        val service = HealthText.render(other, JSONObject().put("key", "service").put("detail_key", "service_connected").put("registered_at", ahead))
+        val now = DateUtils.getRelativeTimeSpanString(0L, 0L, DateUtils.SECOND_IN_MILLIS)
+        assertEquals(other.getString(R.string.health_registered, other.getString(R.string.health_detail_service_connected), now), service.second)
     }
 }

@@ -173,12 +173,17 @@ object ErrorText {
         "No microphone on this device" to R.string.error_no_microphone,
         "No speech recognizer on this device. Install or enable one, for example the Google app." to R.string.error_no_recognizer,
         "No camera on this device" to R.string.error_no_camera,
+        // The Alarms and timers page: Alarms and AlarmTimes refuse a new one with these, and Muse gets them as they are.
+        "time must be HH:MM on the 24-hour clock" to R.string.error_alarm_time,
+        "label must be 100 characters or less" to R.string.error_alarm_label,
     )
     /** The known sentences that carry a number, which is the first group. */
     private val coded = listOf(
         Regex("""The Muse refused the upload \(HTTP (\d{1,3})\)""") to R.string.error_upload_refused,
         Regex("""Muse refused the call \(HTTP (\d{3})\)\. Calls may not be turned on for your account yet\.""") to R.string.error_call_refused,
         Regex("""BLE advertising failed \((-?\d{1,3})\) or cancelled""") to R.string.error_ble_advertising,
+        Regex("""at most (\d{1,4}) alarms and timers""") to R.string.error_alarm_count,
+        Regex("""seconds must be 1\.\.(\d{1,7})""") to R.string.error_timer_seconds,
     )
 
     /** The string resource of a known sentence, with the number to format it with if it has one; null for any other text. */

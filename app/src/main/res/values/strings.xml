@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Notes for translators: "Muse", "Hey Muse", "SDK token" and "Muse Gadget Everywhere" are names and stay as they are.
          Comments marked "short: button label" are buttons, tabs or notification actions. A TV shows them across the room:
          keep them about as short as the English.
@@ -447,8 +447,12 @@
     <string name="health_name_clock">Clock</string>
     <!-- What the Service check found. -->
     <string name="health_detail_service_connected">The service is connected to Muse.</string>
-    <!-- %1$s: what the service is doing, an English word: connecting, reconnecting or starting. -->
+    <!-- %1$s: what the service is doing, one of the three words below. -->
     <string name="health_detail_service_waiting">The service is %1$s.</string>
+    <!-- What the service is doing, in health_detail_service_waiting. -->
+    <string name="health_state_connecting">connecting</string>
+    <string name="health_state_reconnecting">reconnecting</string>
+    <string name="health_state_starting">starting</string>
     <!-- What the Service check found, continued. -->
     <string name="health_detail_service_unpaired">The service has no pairing.</string>
     <string name="health_detail_service_stopped">The service is stopped.</string>
@@ -884,4 +888,11 @@
     <string name="error_no_microphone">No microphone on this device</string>
     <string name="error_no_recognizer">No speech recognizer on this device. Install or enable one, for example the Google app.</string>
     <string name="error_no_camera">No camera on this device</string>
+    <!-- The Alarms and timers screen: why a new alarm or timer was not set. -->
+    <string name="error_alarm_time">time must be HH:MM on the 24-hour clock</string>
+    <string name="error_alarm_label">label must be 100 characters or less</string>
+    <!-- %1$d: the most there can be, always 50. -->
+    <string name="error_alarm_count" tools:ignore="PluralsCandidate">at most %1$d alarms and timers</string>
+    <!-- %1$d: the longest timer in seconds, seven days. -->
+    <string name="error_timer_seconds">seconds must be 1..%1$d</string>
 </resources>
