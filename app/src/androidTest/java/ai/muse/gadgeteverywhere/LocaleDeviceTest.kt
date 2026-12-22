@@ -83,16 +83,21 @@ class LocaleDeviceTest {
         }
     }
 
-    /** One text on one screen: what it said, why it may be English, and why not all of it can be seen (null when it can). */
-    private class Seen(val screen: String, val text: String, val tag: String?, val english: String?, val cut: String?) {
+    /**
+     * One text on one screen: what it said, why it may be English, why not all of it can be seen (null when it can), and where
+     * its lines end, but the last.
+     */
+    private class Seen(val screen: String, val text: String, val tag: String?, val english: String?, val cut: String?, val breaks: List<Int>) {
         override fun toString() = "$screen${tag?.let { " [$it]" } ?: ""}: \"${text.replace("\n", "\\n").take(160)}\"" + (cut?.let { " — $it" } ?: "")
+        /** The text as its lines show it, a slash between them. */
+        val lines get() = (listOf(0) + breaks + text.length).zipWithNext { a, b -> text.substring(a, b).trim() }.joinToString(" / ")
     }
 
     /**
      * One language's tour: all it saw; the test's data and the device's, which every screen shows as it is; and the health
      * check's own English words, which Diagnostics shows where the app has no translation for them, by design.
      */
-    private class Tour(val seen: List<Seen>, val own: Set<String>, val health: Set<String>, val screens: List<String>) {
+    private class Tour(val seen: List<Seen>, val own: Set<String>, val health: Set<String>, val screens: List<String>, val grayed: List<String>) {
         /** [seen] without what stays as it is in every language. */
         fun rest(seen: Seen) = Exceptions.rest(seen.text, if (seen.screen == "diagnostics") own + health else own)
     }
@@ -202,8 +207,8 @@ class LocaleDeviceTest {
     /** A line may break before and after [c]. */
     private fun asian(c: Char) = Character.UnicodeScript.of(c.code) in asianScripts || Character.UnicodeBlock.of(c) in asianMarks
 
-    /** Why [view] does not show all of its text, or null when it does. */
-    private fun cut(view: TextView, text: String): String? {
+    /** Why [view] does not show all of its text, or null when it does. [page] scrolls the screen's page. */
+    private fun cut(view: TextView, text: String, page: ScrollView?): String? {
         val layout = view.layout ?: return "not laid out"
         val lines = layout.lineCount
         (0 until lines).firstOrNull { layout.getEllipsisCount(it) > 0 }?.let { return "cut short with … on line ${it + 1}" }
@@ -238,17 +243,28 @@ class LocaleDeviceTest {
                 .maxByOrNull { view.paint.measureText(it) }
             if (word != null && view.paint.measureText(word) > across + 1) return "\"$word\" needs ${view.paint.measureText(word).toInt()} px of $across"
         }
-        return outside(view)
+        return outside(view, page)
     }
 
-    /** The ancestor that cuts [view] off, or null. Inside a view that scrolls, only the sides count. */
-    private fun outside(view: View): String? {
+    /**
+     * The ancestor that cuts [view] off, or null. Inside a view that scrolls, only the sides count: the remote scrolls the
+     * page on past its last button, Down by Down. On a TV a column that scrolls beside the page, as the home screen's does,
+     * is another matter: it is meant to fit, and a text at its end that takes no focus, with nothing after it that does,
+     * shows only after one more press of Down at its last button, which nothing on the screen suggests.
+     */
+    private fun outside(view: View, page: ScrollView?): String? {
         var left = view.left + view.translationX; var top = view.top + view.translationY
         var right = left + view.width; var bottom = top + view.height
         var upright = true
         var parent = view.parent as? ViewGroup
         while (parent != null) {
-            if (parent is ScrollView || parent is AbsListView) upright = false
+            if (parent is ScrollView || parent is AbsListView) {
+                if (upright && tv && parent is ScrollView && parent !== page && !view.isFocusable && lastToFocus(view, parent)) {
+                    val end = parent.scrollY + parent.height - parent.paddingBottom
+                    if (bottom > end + 1) return "outside the ScrollView beside the page by ${(bottom - end).toInt()} px at the bottom, nothing after it takes the focus"
+                }
+                upright = false
+            }
             val x = parent.scrollX; val y = parent.scrollY
             val over = listOf("left" to -(left - x), "right" to right - x - parent.width).let {
                 if (upright) it + listOf("top" to -(top - y), "bottom" to bottom - y - parent.height) else it
@@ -262,15 +278,26 @@ class LocaleDeviceTest {
         return null
     }
 
+    /** Nothing in [scroll] after [view] can take the focus. */
+    private fun lastToFocus(view: View, scroll: ScrollView): Boolean =
+        views(scroll).let { all -> all.drop(all.indexOf(view) + 1).none { it.isFocusable && it.isEnabled && it.isShown } }
+
     /** Every text that shows on [screen], with what may be said about it. */
     private fun look(name: String, screen: Activity, seen: MutableList<Seen>) = onMain {
+        val page = page(screen)
         for (view in views(screen.window.decorView)) {
             if (view !is TextView || !view.isShown) continue
             val text = shownText(view)
             if (text.isBlank()) continue
-            seen.add(Seen(name, text, view.tag as? String, Exceptions.englishByDesign(view, text), cut(view, text)))
+            val layout = view.layout
+            val breaks = if (layout != null && layout.text.toString() == text) (0 until layout.lineCount - 1).map { layout.getLineEnd(it) } else emptyList()
+            seen.add(Seen(name, text, view.tag as? String, Exceptions.englishByDesign(view, text), cut(view, text, page), breaks))
         }
     }
+
+    /** The view that scrolls [screen]'s page: the largest. On a TV the home screen's side column scrolls too. */
+    private fun page(screen: Activity): ScrollView? =
+        views(screen.window.decorView).filterIsInstance<ScrollView>().filter { it.isShown }.maxByOrNull { it.width * it.height }
 
     // Screenshots.
 
@@ -281,7 +308,7 @@ class LocaleDeviceTest {
 
     /** The screen, then the rest of a long page one screenful at a time, back at the top afterwards. */
     private fun shootPage(folder: String, name: String, screen: Activity) {
-        val scroller = onMain { views(screen.window.decorView).filterIsInstance<ScrollView>().filter { it.isShown }.maxByOrNull { it.width * it.height } }
+        val scroller = onMain { page(screen) }
         if (scroller == null) { shoot(folder, name); return }
         onMain { scroller.scrollTo(0, 0) }
         settle()
@@ -335,9 +362,11 @@ class LocaleDeviceTest {
         val screens = mutableListOf<String>()
         val mine = own(folder)
         val health = mutableSetOf<String>()
+        val grayed = mutableListOf<String>()
         var count = 0
         fun at(name: String, screen: Activity, whole: Boolean = true) {
             look(name, screen, seen)
+            if (Build.VERSION.SDK_INT >= 26 && onMain { page(screen)?.defaultFocusHighlightEnabled == true }) grayed.add(name)
             screens.add(name)
             val file = "%02d-%s".format(Locale.ROOT, ++count, name)
             if (whole) shootPage(folder, file, screen) else shoot(folder, file)
@@ -439,7 +468,7 @@ class LocaleDeviceTest {
             alarm?.let { onMain { Alarms.delete(context, it.id) } }
             invite.edit().apply { if (inviteBefore == null) remove("state") else putString("state", inviteBefore) }.commit()
         }
-        return Tour(seen, mine.all.toSet() + "${Build.MANUFACTURER} ${Build.MODEL}", health, screens)
+        return Tour(seen, mine.all.toSet() + "${Build.MANUFACTURER} ${Build.MODEL}", health, screens, grayed)
     }
 
     /** Every page of the report: the intro, each step of the self-test, the microphone while it records, the preview, sending. */
@@ -515,7 +544,10 @@ class LocaleDeviceTest {
     /** Every English string, and each formatted one as a pattern its filled-in text would match. */
     private val englishStrings: Pair<Set<String>, List<Regex>> by lazy {
         val res = english.resources
-        val texts = R.string::class.java.fields.map { res.getString(it.getInt(null)) } +
+        val strings = R.string::class.java.fields.associate { it.name to res.getString(it.getInt(null)) }
+        // A title in two colours is one text: the two strings joined.
+        val titles = strings.keys.filter { it.endsWith("_a") }.mapNotNull { a -> strings[a.dropLast(2) + "_b"]?.let { TwoTone.join(strings.getValue(a), it) } }
+        val texts = strings.values + titles +
             R.plurals::class.java.fields.flatMap { field -> listOf(1, 2).map { res.getQuantityText(field.getInt(null), it).toString() } }
         val placeholder = Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z%]")
         val patterns = texts.filter { placeholder.containsMatchIn(it) }.mapNotNull { format ->
@@ -532,8 +564,9 @@ class LocaleDeviceTest {
         val found = listOf("zh-TW", "ja").flatMap { folder ->
             val tour = tour(folder).complete(folder)
             tour.seen.filter { seen ->
-                seen.english == null && tour.rest(seen).any { it.isLetter() } &&
-                    (seen.text in texts || patterns.any { it.matches(seen.text) })
+                // A title of one part ends in a space: TwoTone.join(a, "").
+                val text = seen.text.trim()
+                seen.english == null && tour.rest(seen).any { it.isLetter() } && (text in texts || patterns.any { it.matches(text) })
             }.map { "$folder $it" }
         }
         assertTrue(failures("English on a translated screen", found.distinct()), found.isEmpty())
@@ -544,6 +577,76 @@ class LocaleDeviceTest {
             tour(folder).complete(folder).seen.filter { it.cut != null && it.tag !in Exceptions.mayBeCut }.map { "$folder $it" }
         }
         assertTrue(failures("Texts that do not show whole", found.distinct()), found.isEmpty())
+    }
+
+    @Test fun alarmDaysAreSeparatedTheWayEachLanguageDoes() {
+        // The tour's alarm rings Monday to Friday.
+        val found = listOf("en" to ", ", "zh-TW" to "、", "ja" to "、").mapNotNull { (folder, separator) ->
+            val names = DateFormatSymbols.getInstance(Locale.forLanguageTag(LANGUAGES.getValue(folder))).shortWeekdays
+            val days = (java.util.Calendar.MONDAY..java.util.Calendar.FRIDAY).joinToString(separator) { names[it] }
+            val alarms = tour(folder).complete(folder).seen.filter { it.screen == "alarms" }
+            if (alarms.any { days in it.text }) null else "$folder: no \"$days\" in ${alarms.map { it.text }}"
+        }
+        assertTrue(failures("Alarm days", found), found.isEmpty())
+    }
+
+    /** The home screen in Japanese while the service runs unpaired: the longest status it shows. */
+    private fun unpairedHome(): List<Seen> = inLanguage("ja") {
+        val unpaired = configured("ja").getString(R.string.service_unpaired)
+        // As ReportDeviceTest does: the state the screens show, without a service.
+        val state = GadgetService::class.java.getDeclaredField("lastState").apply { isAccessible = true }
+        val before = GadgetService.lastState
+        state.set(null, "unpaired")
+        try {
+            open(ControlActivity::class.java) { _, home ->
+                eventually("the unpaired status") { unpaired in texts(home) }
+                mutableListOf<Seen>().also { look("home-unpaired", home, it) }
+            }
+        } finally {
+            state.set(null, before)
+        }
+    }
+
+    @Test fun japaneseTitlesButtonsAndStatusBreakBetweenWords() {
+        assumeTrue("breaks between phrases: Android 13 and later", Build.VERSION.SDK_INT >= 33)
+        // Seen broken inside a word: 新しい役 / 目を。 in the home title, このデバイスについて報 / 告 in a button.
+        val japanese = configured("ja")
+        val texts = listOf(R.string.home_title, R.string.home_report_open, R.string.report_open, R.string.service_unpaired)
+            .map { japanese.getString(it) }.distinct()
+        val seen = tour("ja").complete("ja").seen + unpairedHome()
+        val missing = texts.filter { text -> seen.none { text in it.text } }
+        assertTrue("not seen: $missing", missing.isEmpty())
+        // Where Android's own dictionary says a Japanese word ends.
+        val words = android.icu.text.BreakIterator.getWordInstance(android.icu.util.ULocale.JAPANESE)
+        val found = seen.filter { one ->
+            texts.any { text ->
+                val at = one.text.indexOf(text)
+                words.setText(text)
+                at >= 0 && one.breaks.any { it in at + 1 until at + text.length && !words.isBoundary(it - at) }
+            }
+        }.map { "$it, shown as ${it.lines}" }
+        assertTrue(failures("Japanese words broken over two lines", found), found.isEmpty())
+    }
+
+    @Test fun noPageTurnsGrayUnderTheFocus() {
+        assumeTrue("a highlight of its own for the focus: Android 8 and later", Build.VERSION.SDK_INT >= 26)
+        val grayed = tour("en").complete("en").grayed
+        assertTrue("Pages whose scroll view is drawn gray when it has the focus: $grayed", grayed.isEmpty())
+    }
+
+    @Test fun aFinishedCallIsDescribedInTheScreensLanguage() {
+        // A call ended after a quiet stretch while the app spoke English; now it speaks Japanese, and Call opens from the chat.
+        val fields = listOf("state", "endReason", "endMessage").associateWith { CallSession::class.java.getDeclaredField(it).apply { isAccessible = true } }
+        val before = fields.mapValues { it.value.get(null) }
+        try {
+            fields.getValue("state").set(null, "ended")
+            fields.getValue("endReason").set(null, "idle_timeout")
+            fields.getValue("endMessage").set(null, english.getString(R.string.call_end_idle))
+            val shown = inLanguage("ja") { open(CallActivity::class.java) { _, call -> text(call, "call_message") } }
+            assertTrue("the end of the call in Japanese: $shown", shown == configured("ja").getString(R.string.call_end_idle))
+        } finally {
+            for ((name, value) in before) fields.getValue(name).set(null, value)
+        }
     }
 
     /** The home screen in [tag], with a screenshot in its own folder. */
