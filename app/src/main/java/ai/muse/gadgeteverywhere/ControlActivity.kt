@@ -111,7 +111,12 @@ class ControlActivity : Activity() {
             navigation.add(button); nav.addView(button)
         }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(24)) }
-        scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+            // As in Ui.screenFrame: a page that has the focus while it scrolls should not turn gray all over.
+            if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+        }
         if (wide) {
             sidebar.addView(nav)
             sidebar.addView(Ui.bodyText(this, 12f).apply {
