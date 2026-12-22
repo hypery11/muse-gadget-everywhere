@@ -40,12 +40,12 @@ The app's screens are in English, Traditional Chinese and Japanese. Corrections 
 
 | Language | File |
 | --- | --- |
-| English (the source) | `app/src/main/res/values/strings.xml` |
-| Traditional Chinese | `app/src/main/res/values-zh-rTW/strings.xml` |
-| Japanese | `app/src/main/res/values-ja/strings.xml` |
+| English (the source) | [`app/src/main/res/values/strings.xml`](app/src/main/res/values/strings.xml) |
+| Traditional Chinese | [`app/src/main/res/values-zh-rTW/strings.xml`](app/src/main/res/values-zh-rTW/strings.xml) |
+| Japanese | [`app/src/main/res/values-ja/strings.xml`](app/src/main/res/values-ja/strings.xml) |
 | A new language | `app/src/main/res/values-<code>/strings.xml`, such as `values-de` or `values-pt-rBR` |
 
-A new translation does not have to be complete: strings you leave out show in English. Traditional Chinese and Japanese are kept complete, so a change that adds an English string adds it there too.
+Without Git, open a file above and use GitHub's download button to get a copy to edit. A new translation does not have to be complete: strings you leave out show in English. Traditional Chinese and Japanese are kept complete, so a change that adds an English string adds it there too.
 
 Read the comments in the English file: they say where a string appears and which ones have to stay short, such as button labels. Reports, logs and text sent to Muse or other apps stay in English.
 
@@ -70,11 +70,11 @@ These names may stay as in English: Muse, Hey Muse, SDK token, Muse Gadget Every
 - Keep placeholders such as `%1$s`, `%2$d` and `%%` exactly as in English. Numbered ones may change places.
 - Leave out strings marked `translatable="false"`.
 - Every `<plurals>` needs an item with `quantity="other"`.
-- Write an apostrophe as `\'` and `&` as `&amp;`.
+- Write an apostrophe as `\'`, a double quote as `\"` and `&` as `&amp;`.
 
 ### Check and send
 
-Run `python3 scripts/check_translations.py`; the build checks in CI run it too. To see how a layout holds up with long or right-to-left text, install a debug build and choose the en-XA or ar-XB pseudo-locale as the device language.
+Checking first is optional: the checks run on every pull request. If you like, run `python3 scripts/check_translations.py`, which finds placeholders that differ from English and missing strings. Installing a debug build is optional too: choose the en-XA or ar-XB pseudo-locale as the device language to see how a layout holds up with long or right-to-left text.
 
 Send a pull request. If you don't use Git, open a [feature request](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=feature_request.yml), name the language, and paste your file under **Suggested behavior** or attach it as a ZIP.
 

@@ -11,7 +11,7 @@
   a card and rings the alarm; you can skip any step.
 - You see the whole report before you send it. It is in English and holds no token,
   device ID, IP address or account. A phone opens the filled-in GitHub form, or
-  shares or copies the text; a TV shows QR codes.
+  shares the text; a TV shows QR codes.
 - See what others reported in [Devices people have tried](docs/DEVICES.md).
 - Use the app in Traditional Chinese or Japanese. Hong Kong and Macau get
   Traditional Chinese; Simplified Chinese and other languages get English. On

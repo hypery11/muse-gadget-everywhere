@@ -107,7 +107,7 @@ cd muse-gadget-everywhere
 
 ## 一起讓它更好
 
-在應用程式裡用**回報這台裝置**回報你的裝置（[方法](#大家試過的裝置)）、[翻譯應用程式](CONTRIBUTING.md#translate-the-app)、改善安裝步驟、翻譯文件，或在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)分享場景，英文或繁體中文都歡迎。想寫程式請看 [CONTRIBUTING](CONTRIBUTING.md)。
+用應用程式裡的**回報這台裝置**告訴大家你的使用結果（[方法](#大家試過的裝置)）、[翻譯應用程式](CONTRIBUTING.md#translate-the-app)或文件、改善安裝步驟，或在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)分享場景，英文或繁體中文都歡迎。想寫程式請看 [CONTRIBUTING](CONTRIBUTING.md)。
 
 如果你的舊平板有了新工作，給一顆 ⭐，讓更多人找得到這個專案。
 

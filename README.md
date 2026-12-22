@@ -111,7 +111,7 @@ The 0.3 upgrade restricts file commands to an app workspace and makes the truste
 
 ## Help out
 
-Report your device with **Report this device** in the app ([how](#devices-people-have-tried)), [translate the app](CONTRIBUTING.md#translate-the-app), improve a setup step, translate a guide or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
+Report your device with **Report this device** in the app ([how](#devices-people-have-tried)), [translate the app](CONTRIBUTING.md#translate-the-app) or a guide, improve a setup step, or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
 If your old tablet has a new job now, a ⭐ helps others find this project.
 
