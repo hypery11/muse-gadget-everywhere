@@ -122,49 +122,89 @@ object ChatClient {
 }
 
 /**
- * What a screen may show of a result's "error". Upstream and the runtime can relay texts that carry an exception class name
- * ("the reply stream failed (ClientConnectorError)"), so only the fixed texts below pass through; anything else is [GENERIC].
+ * What a screen may show of an error. The Python modules and this app report fixed English sentences, which also serve as
+ * their codes: a known one is shown from the string resources, in the device's language. Upstream and the runtime can relay
+ * texts that carry an exception class name ("the reply stream failed (ClientConnectorError)"), so [safe] shows anything
+ * unknown as a generic sentence. What goes back to Muse or another app never passes through here and stays English.
  */
 object ErrorText {
     const val GENERIC = "Something went wrong"
 
-    /** Every fixed error the Python modules and this app produce for chat, voice notes, uploads, history and calls. */
-    private val known = setOf(
-        "Not connected to Muse",
-        "The Muse did not answer in time",
-        "The service gave an unreadable reply",
-        "Couldn't send the voice note",
-        "That recording can't be sent",
-        "Can't use this image",
-        "Can't read this image",
-        "This image is too large",
-        "the file is empty",
-        "files must be 8 MiB or less",
-        "A file with this name is already in Muse's files",
-        "History isn't available to this device",
-        "A call is already in progress",
-        "Couldn't find your Muse's computer; pair again if this keeps happening",
-        "Muse didn't pick up in time",
-        "Microphone stopped",
-        "Couldn't start call audio",
-        "Call audio stopped",
-        "Video calls aren't available on this device",
-        "Invalid call options",
+    internal val known = mapOf(
+        // Chat, voice notes, uploads, history and calls.
+        "Not connected to Muse" to R.string.error_not_connected,
+        "The Muse did not answer in time" to R.string.error_no_answer,
+        "The service gave an unreadable reply" to R.string.error_unreadable_reply,
+        "Couldn't send the voice note" to R.string.error_voice_note,
+        "That recording can't be sent" to R.string.error_recording,
+        "Can't use this image" to R.string.error_image_use,
+        "Can't read this image" to R.string.error_image_read,
+        "This image is too large" to R.string.error_image_too_large,
+        "the file is empty" to R.string.error_file_empty,
+        "files must be 8 MiB or less" to R.string.error_file_too_large,
+        "A file with this name is already in Muse's files" to R.string.error_file_exists,
+        "History isn't available to this device" to R.string.error_history_unavailable,
+        "A call is already in progress" to R.string.error_call_in_progress,
+        "Couldn't find your Muse's computer; pair again if this keeps happening" to R.string.error_no_computer,
+        "Muse didn't pick up in time" to R.string.error_no_pickup,
+        "Microphone stopped" to R.string.error_mic_stopped,
+        "Couldn't start call audio" to R.string.error_call_audio_start,
+        "Call audio stopped" to R.string.error_call_audio_stopped,
+        "Video calls aren't available on this device" to R.string.error_no_video,
+        "Invalid call options" to R.string.error_call_options,
+        // Pairing: BleTransport.
+        "no Bluetooth adapter" to R.string.error_ble_no_adapter,
+        "Bluetooth is off" to R.string.error_ble_off,
+        "BLE advertising not supported" to R.string.error_ble_unsupported,
+        "openGattServer failed" to R.string.error_ble_gatt_server,
+        "addService failed" to R.string.error_ble_add_service,
+        "GATT service registration failed or cancelled" to R.string.error_ble_registration,
+        "setup was cancelled" to R.string.error_ble_cancelled,
+        // The result of a local command on the controls screen.
+        "Start the gadget service first" to R.string.error_service_not_started,
+        "Command failed; check service status" to R.string.error_command_failed,
+        "card text is too long" to R.string.error_card_too_long,
+        "workspace path is required" to R.string.error_path_required,
+        "path is outside the workspace" to R.string.error_path_outside,
+        "reserved workspace path" to R.string.error_path_reserved,
+        "invalid media URL" to R.string.error_url_invalid,
+        "only HTTP(S) or workspace files are supported" to R.string.error_url_scheme,
+        "workspace file does not exist" to R.string.error_file_missing,
+        "No microphone on this device" to R.string.error_no_microphone,
+        "No speech recognizer on this device. Install or enable one, for example the Google app." to R.string.error_no_recognizer,
+        "No camera on this device" to R.string.error_no_camera,
     )
-    private val refused = Regex("""The Muse refused the upload \(HTTP \d{1,3}\)|Muse refused the call \(HTTP \d{3}\)\. Calls may not be turned on for your account yet\.""")
+    /** The known sentences that carry a number, which is the first group. */
+    private val coded = listOf(
+        Regex("""The Muse refused the upload \(HTTP (\d{1,3})\)""") to R.string.error_upload_refused,
+        Regex("""Muse refused the call \(HTTP (\d{3})\)\. Calls may not be turned on for your account yet\.""") to R.string.error_call_refused,
+        Regex("""BLE advertising failed \((-?\d{1,3})\) or cancelled""") to R.string.error_ble_advertising,
+    )
 
+    /** The string resource of a known sentence, with the number to format it with if it has one; null for any other text. */
+    fun resourceFor(raw: String): Pair<Int, Int?>? {
+        known[raw]?.let { return it to null }
+        for ((pattern, resource) in coded) pattern.matchEntire(raw)?.let { return resource to it.groupValues[1].toInt() }
+        return null
+    }
+
+    private fun shown(context: Context, raw: String): String? = resourceFor(raw)?.let { (resource, number) ->
+        if (number == null) context.getString(resource) else context.getString(resource, number)
+    }
+
+    /** For chat, calls, sharing and pairing: the sentence in the device's language, or the generic one. */
     fun safe(context: Context, raw: String?): String {
         val text = raw?.trim().orEmpty()
-        return when {
-            text.isEmpty() -> GENERIC
-            text in known || refused.matches(text) -> text
-            text == context.getString(R.string.call_audio_failed) || text == context.getString(R.string.chat_call_needs_mic) -> text
-            else -> {
-                // Only the class name inside the parentheses is logged, never the text around it.
-                hiddenName.find(text)?.let { android.util.Log.w("ErrorText", "hid ${it.value}") }
-                GENERIC
-            }
-        }
+        shown(context, text)?.let { return it }
+        // Already from the resources: the app's own call errors.
+        if (text == context.getString(R.string.call_audio_failed) || text == context.getString(R.string.chat_call_needs_mic)) return text
+        // Only the class name inside the parentheses is logged, never the text around it.
+        hiddenName.find(text)?.let { android.util.Log.w("ErrorText", "hid ${it.value}") }
+        return context.getString(R.string.error_generic)
     }
+
+    /** For screens that show an unknown error as it came: a known one is translated. */
+    fun translated(context: Context, raw: String): String = shown(context, raw) ?: raw
+
     private val hiddenName = Regex("""[A-Z][A-Za-z0-9]*(Error|Exception)""")
 }

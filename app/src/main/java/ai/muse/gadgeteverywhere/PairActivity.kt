@@ -250,12 +250,12 @@ class PairActivity : Activity() {
             val module = py.getModule("androidtv.pairing")
             val importFile = getExternalFilesDir("import")?.let { File(it, "muse_token.txt") }
             if (importFile?.isFile == true) {
-                require(importFile.length() <= 4096) { "SDK token import is too large" }
+                require(importFile.length() <= 4096) { getString(R.string.pair_import_too_large) }
                 module.callAttr("save_sdk_token", filesDir, importFile.readText())
-                check(importFile.delete()) { "Could not remove imported token" }
+                check(importFile.delete()) { getString(R.string.pair_import_not_removed) }
             }
             val sdkToken = module.callAttr("get_sdk_token", filesDir)?.toJava(String::class.java)
-                ?: throw IllegalStateException("Save an SDK token before opening setup")
+                ?: throw IllegalStateException(getString(R.string.pair_token_needed))
             runOnUiThread { updateTokenRow() }
             if (closed) return
 
@@ -290,7 +290,8 @@ class PairActivity : Activity() {
                 else getString(R.string.pair_window_closed),
             )
         } catch (e: Exception) {
-            showFailure(getString(R.string.pair_failed, e.javaClass.simpleName, e.message ?: getString(R.string.err_no_detail)))
+            val detail = e.message?.let { ErrorText.translated(this, it) } ?: getString(R.string.err_no_detail)
+            showFailure(getString(R.string.pair_failed, e.javaClass.simpleName, detail))
         } finally {
             pairing = false
             try {

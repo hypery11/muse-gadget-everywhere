@@ -291,8 +291,10 @@
     <!-- %1$s: why it could not be sent. -->
     <string name="chat_failed">Couldn\'t send: %1$s</string>
     <string name="chat_history_unavailable">Earlier messages aren\'t available on this device.</string>
-    <!-- Sent to Muse as the message when a photo goes without text. -->
-    <string name="chat_photo_only">Please look at this photo.</string>
+    <!-- Sent to Muse as the message when a photo goes without text, so it stays English. -->
+    <string name="chat_photo_only" translatable="false">Please look at this photo.</string>
+    <!-- ChatPage: what your own line shows for a photo sent without text. -->
+    <string name="chat_photo_only_shown">Please look at this photo.</string>
     <!-- %1$s: the message that went with the photo. -->
     <string name="chat_with_photo">%1$s (with photo)</string>
     <string name="chat_preparing">Preparing the photo…</string>
@@ -731,4 +733,62 @@
     <string name="home_report_open">Report this device</string>
     <!-- Closes the invitation for good. short: button label -->
     <string name="home_report_dismiss">Not now</string>
+
+    <!-- Errors in chat, the share window and on the call screen. -->
+    <string name="error_not_connected">Not connected to Muse</string>
+    <string name="error_no_answer">The Muse did not answer in time</string>
+    <string name="error_unreadable_reply">The service gave an unreadable reply</string>
+    <string name="error_voice_note">Couldn\'t send the voice note</string>
+    <string name="error_recording">That recording can\'t be sent</string>
+    <string name="error_image_use">Can\'t use this image</string>
+    <string name="error_image_read">Can\'t read this image</string>
+    <string name="error_image_too_large">This image is too large</string>
+    <string name="error_file_empty">the file is empty</string>
+    <string name="error_file_too_large">files must be 8 MiB or less</string>
+    <string name="error_file_exists">A file with this name is already in Muse\'s files</string>
+    <string name="error_history_unavailable">History isn\'t available to this device</string>
+    <string name="error_call_in_progress">A call is already in progress</string>
+    <string name="error_no_computer">Couldn\'t find your Muse\'s computer; pair again if this keeps happening</string>
+    <string name="error_no_pickup">Muse didn\'t pick up in time</string>
+    <string name="error_mic_stopped">Microphone stopped</string>
+    <string name="error_call_audio_start">Couldn\'t start call audio</string>
+    <string name="error_call_audio_stopped">Call audio stopped</string>
+    <string name="error_no_video">Video calls aren\'t available on this device</string>
+    <string name="error_call_options">Invalid call options</string>
+    <!-- %1$d: the HTTP status code. -->
+    <string name="error_upload_refused">The Muse refused the upload (HTTP %1$d)</string>
+    <!-- %1$d: the HTTP status code. -->
+    <string name="error_call_refused">Muse refused the call (HTTP %1$d). Calls may not be turned on for your account yet.</string>
+    <!-- Shown for any error that has no sentence of its own. -->
+    <string name="error_generic">Something went wrong</string>
+    <!-- Call screen: %1$s: what went wrong; %2$s: what to do about it, itself a sentence. -->
+    <string name="error_with_hint">%1$s. %2$s</string>
+
+    <!-- PairActivity: shown after "Pairing failed:" and the kind of error. -->
+    <string name="pair_import_too_large">SDK token import is too large</string>
+    <string name="pair_import_not_removed">Could not remove imported token</string>
+    <string name="pair_token_needed">Save an SDK token before opening setup</string>
+    <string name="error_ble_no_adapter">no Bluetooth adapter</string>
+    <string name="error_ble_off">Bluetooth is off</string>
+    <string name="error_ble_unsupported">BLE advertising not supported</string>
+    <string name="error_ble_gatt_server">openGattServer failed</string>
+    <string name="error_ble_add_service">addService failed</string>
+    <string name="error_ble_registration">GATT service registration failed or cancelled</string>
+    <string name="error_ble_cancelled">setup was cancelled</string>
+    <!-- %1$d: the error number Android gave. -->
+    <string name="error_ble_advertising">BLE advertising failed (%1$d) or cancelled</string>
+
+    <!-- ControlActivity: shown after "Could not complete:" when a button there fails. -->
+    <string name="error_service_not_started">Start the gadget service first</string>
+    <string name="error_command_failed">Command failed; check service status</string>
+    <string name="error_card_too_long">card text is too long</string>
+    <string name="error_path_required">workspace path is required</string>
+    <string name="error_path_outside">path is outside the workspace</string>
+    <string name="error_path_reserved">reserved workspace path</string>
+    <string name="error_url_invalid">invalid media URL</string>
+    <string name="error_url_scheme">only HTTP(S) or workspace files are supported</string>
+    <string name="error_file_missing">workspace file does not exist</string>
+    <string name="error_no_microphone">No microphone on this device</string>
+    <string name="error_no_recognizer">No speech recognizer on this device. Install or enable one, for example the Google app.</string>
+    <string name="error_no_camera">No camera on this device</string>
 </resources>

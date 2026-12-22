@@ -438,9 +438,11 @@ class ChatPage(private val activity: Activity) {
         list.removeAllViews()
         model.historyNote?.let { list.addView(note(it)) }
         if (model.lines.isEmpty() && model.historyNote == null) list.addView(note(activity.getString(R.string.chat_empty)))
+        val photoOnly = activity.getString(R.string.chat_photo_only)
         model.lines.forEach { line ->
+            val said = line.shownText(photoOnly, activity.getString(R.string.chat_photo_only_shown))
             list.addView(Ui.bodyText(activity, 16f).apply {
-                text = if (line.mine) activity.getString(R.string.chat_you, line.text) else line.text
+                text = if (line.mine) activity.getString(R.string.chat_you, said) else said
                 setTextColor(activity.getColor(if (line.failed) R.color.bad else if (line.mine || line.pending) R.color.ink_dim else R.color.ink))
                 setPadding(0, activity.dp(6), 0, activity.dp(6))
             })

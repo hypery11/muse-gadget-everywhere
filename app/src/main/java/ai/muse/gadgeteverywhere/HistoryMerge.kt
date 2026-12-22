@@ -20,6 +20,12 @@ class ChatLine(val mine: Boolean, var text: String, var pending: Boolean = false
 }
 
 /**
+ * What the screen shows for a line. A photo sent without text carries the English [forMuse] as its message, which the
+ * user's own line shows as [shown]; the line's text and [ChatLine.raw] keep the English, which [HistoryMerge] matches on.
+ */
+fun ChatLine.shownText(forMuse: String, shown: String): String = if (mine && raw.trim() == forMuse) text.replace(forMuse, shown) else text
+
+/**
  * Merging a history snapshot with the lines the page made since the request (live events, sends). The snapshot may be
  * older than the live lines, so the live lines win and the rows they already show are left out.
  *

@@ -318,9 +318,10 @@ object CallSession {
                 reason = result.optString("reason", "hung_up").ifEmpty { "hung_up" }
                 message = messageFor(app, reason)
             } else {
-                val error = ErrorText.safe(app, result?.optString("error"))
+                val raw = result?.optString("error").orEmpty()
+                val error = ErrorText.safe(app, raw)
                 reason = if (result?.optString("code") == "calls_refused") "refused" else "error"
-                message = if (error == "Not connected to Muse") "$error. ${app.getString(R.string.call_start_service_hint)}" else error
+                message = if (raw.trim() == "Not connected to Muse") app.getString(R.string.error_with_hint, error, app.getString(R.string.call_start_service_hint)) else error
             }
             endReason = reason
             endMessage = message

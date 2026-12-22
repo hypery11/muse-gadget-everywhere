@@ -327,7 +327,7 @@ class ControlActivity : Activity() {
         details?.text = result.toString(2).take(16000)
         val payload = result.optJSONObject("payload")
         val summary = when {
-            !result.optBoolean("ok") -> getString(R.string.result_failed, result.optString("error", getString(R.string.err_no_detail)))
+            !result.optBoolean("ok") -> getString(R.string.result_failed, ErrorText.translated(this, result.optString("error", getString(R.string.err_no_detail))))
             payload?.has("state") == true -> getString(R.string.result_state, payload.optString("state"))
             payload?.has("job_id") == true -> getString(R.string.result_accepted)
             else -> getString(R.string.result_received)

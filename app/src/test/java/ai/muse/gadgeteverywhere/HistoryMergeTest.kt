@@ -184,4 +184,15 @@ class HistoryMergeTest {
         assertNull("a row taken by an earlier message", HistoryMerge.matchReply(rows, setOf(stored), "r-new", "Sure, here it is"))
         assertSame(rows[0], HistoryMerge.matchUser(rows, emptySet(), "q"))
     }
+
+    @Test fun aPhotoWithoutTextIsShownInTheScreensLanguage() {
+        val english = "Please look at this photo."
+        fun line(mine: Boolean, text: String, raw: String) = ChatLine(mine, text).also { it.raw = raw }
+        // Sent from here (the wrapper is already in the screen's language), and a row from the history.
+        assertEquals("TWIN (photo)", line(true, "$english (photo)", english).shownText(english, "TWIN"))
+        assertEquals("TWIN", line(true, english, english).shownText(english, "TWIN"))
+        // A caption that only contains the sentence, and Muse saying it, stay as they are.
+        assertEquals("$english Now.", line(true, "$english Now.", "$english Now.").shownText(english, "TWIN"))
+        assertEquals(english, line(false, english, "").shownText(english, "TWIN"))
+    }
 }

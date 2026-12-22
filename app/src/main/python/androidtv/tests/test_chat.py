@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import pathlib
+import re
 import socket
 import sys
 import threading
@@ -16,7 +19,7 @@ sys.path.insert(0, "app/src/main/python")
 
 from musegadget.link_client import MAX_IMAGE_BYTES  # noqa: E402
 
-from androidtv import chat, service  # noqa: E402
+from androidtv import chat, service, voice  # noqa: E402
 
 
 @pytest.fixture
@@ -464,3 +467,41 @@ def test_send_voice_counts_as_in_flight(monkeypatch):
         raise TimeoutError("x")
     monkeypatch.setattr(service, "with_service", boom)
     assert chat.send_voice(wav_bytes(), 5)["ok"] is False and chat.in_flight() == 0
+
+
+def test_every_shown_error_is_known_to_the_app():
+    """The screens translate these sentences by their exact English text (ErrorText in ChatClient.kt)."""
+    app = pathlib.Path(__file__).resolve().parents[3]
+    kotlin = (app / "java/ai/muse/gadgeteverywhere/ChatClient.kt").read_text()
+    known = set(re.findall(r'^\s*"(.+)" to R\.string\.\w+,', kotlin, re.M))
+    patterns = re.findall(r'Regex\("""(.+?)"""\) to R\.string\.\w+,', kotlin)
+    sentences: set[str] = set()
+    for name in ("chat.py", "voice.py", "wake.py", "service.py"):
+        tree = ast.parse((app / "python/androidtv" / name).read_text())
+        constants = {t.id: node.value.value for node in tree.body
+                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                     for t in node.targets if isinstance(t, ast.Name)}
+
+        def text(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return node.value
+            return constants.get(node.id) if isinstance(node, ast.Name) else None
+
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Dict):
+                found += [v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value == "error"]
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("_failed", "ConnectionError", "TimeoutError"):
+                found += node.args[:1]
+        sentences.update(filter(None, map(text, found)))
+        # Reach the screens through error_text or an exception's text rather than one of the calls above.
+        sentences.update(v for k, v in constants.items() if k in (
+            "NOT_CONNECTED", "IN_PROGRESS", "NO_VM", "NO_PICKUP", "MIC_STOPPED", "CALL_AUDIO_STOPPED", "BAD_OPTIONS",
+            "NO_VIDEO", "NO_CALL_AUDIO", "HISTORY_UNAVAILABLE", "EXISTS"))
+    assert len(sentences) >= 15, sentences
+    # Never on a screen: send_voice answers NOT_CONNECTED for the first; the second is the call session's answer to Muse.
+    sentences -= {"the pairing changed before the message went; it was not sent", "unsupported command"}
+    assert sentences - known == set()
+    for formatted in (voice.REFUSED.format(403), voice.REFUSED.format(404), "The Muse refused the upload (HTTP 500)"):
+        assert any(re.fullmatch(p, formatted) for p in patterns), formatted
+
