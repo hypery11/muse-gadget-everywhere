@@ -1,0 +1,665 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Traditional Chinese (Taiwan). The comments that say where each string shows are in values/strings.xml. -->
+<resources>
+    <string name="app_name">Muse Gadget Everywhere</string>
+    <string name="err_no_detail">沒有詳細資訊</string>
+
+    <!-- PairActivity -->
+    <string name="pair_title_a">配對這台</string>
+    <string name="pair_title_b">裝置</string>
+    <string name="pair_token_label">SDK token</string>
+    <string name="pair_token_staged">已儲存</string>
+    <string name="pair_token_missing">未儲存</string>
+    <string name="pair_ready">請先儲存 SDK token，再開啟配對，讓這台裝置可被偵測。</string>
+    <string name="pair_open_setup">開啟配對（10 分鐘）</string>
+    <string name="pair_cancel">取消</string>
+    <string name="pair_starting">正在啟動…</string>
+    <string name="pair_failed">配對失敗：\n%1$s：%2$s</string>
+    <string name="pair_no_adapter">找不到藍牙介面卡（模擬器或沒有藍牙的裝置）。</string>
+    <string name="pair_bt_off">藍牙已關閉，請先開啟藍牙。</string>
+    <string name="pair_no_peripheral">這台裝置的藍牙晶片無法廣播（不支援周邊裝置模式），所以 Muse 應用程式找不到這台裝置。</string>
+    <string name="pair_perm_revoked">藍牙權限在配對過程中被撤銷（%1$s）。</string>
+    <string name="pair_cant_pair">這台裝置無法配對：\n\n%1$s\n\n配對需要藍牙晶片支援周邊裝置模式的手機、平板或電視。</string>
+    <string name="pair_setup_open">配對已開啟，名稱為：\n\n%1$s\n\n請在 Muse 應用程式中前往 Settings &gt; Devices &gt; Add Device。\n\n等待中（開放 10 分鐘）…</string>
+    <string name="pair_setup_rename">配對已開啟，但這台裝置的名稱仍是 %2$s。Muse 應用程式只會列出名稱開頭為 MuseGadget 的裝置。\n\n請在藍牙或裝置名稱設定中，將這台裝置重新命名為 %1$s，然後再次開啟配對。</string>
+    <string name="pair_paired">已配對。請啟動下方的服務，連線到 Muse。</string>
+    <string name="pair_window_closed">配對時間已結束，沒有完成配對。</string>
+
+    <!-- ProbeActivity -->
+    <string name="probe_section_device">裝置</string>
+    <string name="probe_section_bluetooth">藍牙</string>
+    <string name="probe_section_prereqs">必要條件</string>
+    <string name="probe_section_python">Python 執行環境</string>
+    <string name="probe_version">版本 %1$s</string>
+    <string name="probe_start_service">啟動服務</string>
+    <string name="probe_pair">配對</string>
+    <string name="probe_reset">重設配對</string>
+    <string name="probe_demo">示範 tv.*</string>
+    <string name="probe_grant_overlay">允許上層顯示</string>
+    <string name="probe_battery">電池設定</string>
+    <string name="probe_settings_missing">這台裝置沒有這個設定頁面。</string>
+    <string name="probe_reset_done">已清除配對。請重新配對以恢復連線。</string>
+    <string name="probe_demo_append">%1$s\n\n示範：%2$s</string>
+    <string name="probe_demo_failed">%1$s\n\n示範失敗：%2$s</string>
+    <string name="probe_python_waiting">正在啟動 Python…</string>
+
+    <!-- GadgetService notification; voice calls -->
+    <string name="notif_channel">Muse Gadget Everywhere</string>
+    <string name="notif_in_call">正在與 Muse 通話</string>
+    <string name="settings_calls">語音通話</string>
+    <string name="settings_calls_help">全雙工可讓 Muse 在說話時也聽得到你。請使用耳機，否則 Muse 可能會聽到自己的聲音。</string>
+    <string name="call_full_duplex">全雙工（請使用耳機）</string>
+    <string name="notif_connected">已連線到你的 Muse</string>
+
+    <!-- Hey Muse -->
+    <string name="settings_wake">Hey Muse</string>
+    <string name="settings_wake_help">說「Hey Muse」即可開始語音通話。這個開關和靈敏度會立即生效，不必按「儲存設定」。</string>
+    <string name="wake_switch">聆聽 Hey Muse</string>
+    <string name="wake_sensitivity">Hey Muse 靈敏度</string>
+    <string name="wake_low">低</string>
+    <string name="wake_default">預設</string>
+    <string name="wake_high">高</string>
+    <string name="wake_disclosure">Hey Muse 是實驗功能。在 SDK 本身的測試中，100 個合成語音裡它聽出了 71 到 80 個，每小時誤觸發約 0.3 到 1.4 次（靈敏度由低到高）；真人語音還沒有測量過。每次喚醒都會開始一通通話，把聲音傳給 Muse，並從喚醒前的最後一秒開始傳送。通話開始後 5 秒內沒有聽到說話，就會自動結束。喚醒時也會結束 Muse 應用程式中正在進行的通話。聆聽期間麥克風會保持開啟，比較耗電。</string>
+    <string name="wake_turn_on">開啟</string>
+    <string name="wake_cancel">取消</string>
+    <string name="wake_needs_overlay">在電視上，Hey Muse 聆聽時會顯示一個小標示。請先允許「顯示在其他應用程式上層」。</string>
+    <string name="wake_needs_notifications">Hey Muse 聆聽時會顯示通知。請先允許通知。</string>
+    <string name="wake_needs_permission">Hey Muse 需要麥克風權限。</string>
+    <string name="wake_notification_settings">通知設定</string>
+    <string name="wake_needs_service">Hey Muse 只在服務執行時聆聽。請在首頁啟動服務。</string>
+    <string name="wake_stopped">已停止聆聽。請將 Hey Muse 關閉再開啟，即可重新開始。</string>
+    <string name="wake_listening">正在聆聽 Hey Muse</string>
+    <string name="wake_paused">Hey Muse 已暫停</string>
+    <string name="wake_stop">停止聆聽</string>
+    <string name="wake_resume">輕觸即可繼續聆聽 Hey Muse</string>
+    <string name="wake_resume_restarted">裝置重新啟動或應用程式更新後，已停止聆聽。</string>
+    <string name="wake_resume_stopped">已停止聆聽。輕觸這裡即可重新開始。</string>
+    <string name="stop_service">停止服務</string>
+
+    <!-- SettingsActivity -->
+    <string name="settings_title">設定</string>
+    <string name="settings_help">設定只會儲存在這台裝置上。儲存變更會停止服務，重新啟動服務後變更才會生效。可以的話，請使用 HTTPS 或 MQTT TLS；一般的 HTTP 和 MQTT 沒有加密，區域網路上的其他人可能看到傳輸內容。網路 Proxy 來自 Android 的網路設定，並在服務啟動時讀取，所以變更 Proxy 後，要停止再啟動服務才會生效。</string>
+    <string name="ha_url">Home Assistant 網址</string>
+    <string name="ha_token">Home Assistant 存取權杖</string>
+    <string name="ha_entities">要監看的實體 ID（以半形逗號分隔；留空則監看全部）</string>
+    <string name="ha_events">訂閱 Home Assistant 狀態事件</string>
+    <string name="ha_actions">允許執行 Home Assistant 動作</string>
+    <string name="mqtt_host">MQTT 伺服器主機</string>
+    <string name="mqtt_port">MQTT 通訊埠（1883；使用 TLS 時為 8883）</string>
+    <string name="mqtt_prefix">MQTT 主題前置字串（預設為 muse）</string>
+    <string name="mqtt_user">MQTT 使用者名稱</string>
+    <string name="mqtt_password">MQTT 密碼</string>
+    <string name="mqtt_tls">MQTT 使用 TLS 並驗證憑證</string>
+    <string name="mqtt_publish">允許發布 MQTT 訊息</string>
+    <string name="notify_muse">將裝置事件轉送給 Muse</string>
+    <string name="developer_mode">受信任的開發者 Shell</string>
+    <string name="developer_warning">Shell 指令會以這個應用程式的身分執行，能存取配對權杖、整合服務的登入資訊和應用程式的所有檔案。只有在你信任 Muse 送來的每一個指令時才啟用。啟用後，工作區的檔案限制無法隔離 Shell。</string>
+    <string name="enable_developer">啟用受信任的 Shell</string>
+
+    <!-- LicensesActivity -->
+    <string name="licenses_row">開放原始碼授權</string>
+    <string name="licenses_title_a">開放原始碼</string>
+    <string name="licenses_title_b">授權</string>
+    <string name="licenses_help">這個應用程式使用的軟體，以及它們的授權條款。</string>
+    <string name="licenses_missing">無法載入授權條款內容。</string>
+
+    <!-- SettingsActivity: saving -->
+    <string name="save_settings">儲存設定</string>
+    <string name="invalid_port">通訊埠必須介於 1 到 65535 之間。</string>
+    <string name="settings_saved">已儲存。重新啟動服務即可套用設定。</string>
+    <string name="settings_saved_unchanged">已儲存。</string>
+
+    <!-- GadgetService: the state of the service -->
+    <string name="service_start_failed">無法啟動服務。請開啟應用程式並檢查權限。</string>
+    <string name="service_unpaired">尚未配對，仍可使用本機控制</string>
+    <string name="service_reconnecting">正在重新連線到 Muse</string>
+    <string name="service_error">執行環境意外停止</string>
+    <string name="service_stopped">服務已停止</string>
+    <string name="service_connecting">正在連線到 Muse…</string>
+    <string name="close_screen">關閉</string>
+
+    <!-- VoiceActivity -->
+    <string name="voice_title">對裝置說話</string>
+    <string name="voice_help">輕觸「聆聽」即可開啟麥克風。傳送到 Muse 的主要對話前，請先確認轉錄文字。本機指令不需要 Muse 也能執行。</string>
+    <string name="voice_offline">只使用裝置端辨識</string>
+    <string name="voice_local_ready">可以使用裝置端語音辨識。</string>
+    <string name="voice_engine_online">已安裝的語音引擎可能會在線上處理音訊。無法使用裝置端辨識。</string>
+    <string name="voice_transcript">轉錄文字或輸入的訊息</string>
+    <string name="voice_listen">聆聽</string>
+    <string name="voice_stop">結束聆聽</string>
+    <string name="voice_send">傳送給 Muse</string>
+    <string name="voice_local_action">執行本機指令</string>
+    <string name="voice_local_commands">本機指令：pause / resume / stop、暫停 / 繼續 / 停止，或 scene 加上場景 ID。</string>
+    <string name="voice_unavailable">無法使用語音辨識。請安裝或設定語音引擎。</string>
+    <string name="voice_recording">正在聆聽…</string>
+    <string name="voice_in_call">你正在與 Muse 通話，請先掛斷。</string>
+    <string name="voice_call_ending">正在結束通話…</string>
+    <string name="voice_permission">沒有取得麥克風權限。</string>
+    <string name="voice_review">請確認轉錄文字，然後選擇要執行的動作。</string>
+    <string name="voice_error">語音辨識因錯誤 %1$d 而結束。你可以再試一次。</string>
+
+    <!-- CameraActivity -->
+    <string name="camera_title">相機和離線辨識</string>
+    <string name="camera_help">只有在這個畫面顯示時才會使用相機。輕觸「拍照」可將相片存到工作區；「分析已存相片」會在裝置上讀取文字和條碼。</string>
+    <string name="camera_take">拍照</string>
+    <string name="camera_analyze">分析已存相片</string>
+    <string name="camera_permission">輕觸「拍照」即可授予相機權限。</string>
+    <string name="camera_failed">無法使用相機或拍照失敗。請重新開啟這個畫面再試一次。</string>
+    <string name="camera_saved">已儲存 %1$s</string>
+
+    <!-- ControlActivity: Display and Media pages -->
+    <string name="control_display">卡片和朗讀</string>
+    <string name="control_message">要顯示或朗讀的文字</string>
+    <string name="control_show">顯示卡片</string>
+    <string name="control_speak">朗讀文字</string>
+    <string name="control_silence">停止朗讀</string>
+    <string name="control_media">媒體</string>
+    <string name="control_media_url">媒體網址或工作區路徑</string>
+    <string name="control_play">在此裝置播放</string>
+    <string name="control_pause">暫停</string>
+    <string name="control_resume">繼續</string>
+    <string name="control_stop">停止播放</string>
+    <string name="control_cache">下載供離線使用</string>
+    <string name="cache_filename">工作區檔名，例如 media/demo.mp4</string>
+
+    <!-- ControlActivity: Device and Scenes pages -->
+    <string name="control_sensors">讀取感應器</string>
+    <string name="control_apps">選擇應用程式</string>
+    <string name="control_cast">尋找投放裝置</string>
+    <string name="control_cast_select">請先選擇投放裝置</string>
+    <string name="control_cast_play">在所選裝置播放</string>
+    <string name="control_scene">將卡片存成場景</string>
+    <string name="control_scenes">執行或移除場景</string>
+    <string name="run_scene">執行場景</string>
+    <string name="delete_scene">刪除場景</string>
+    <string name="control_home">讀取 Home Assistant 狀態</string>
+    <string name="control_events">最近的事件</string>
+    <string name="control_capabilities">裝置功能</string>
+    <string name="control_status">連線和指令紀錄</string>
+    <string name="control_details">詳細結果</string>
+    <string name="control_working">處理中…</string>
+    <string name="scene_name">場景 ID（英文字母、數字、底線）</string>
+    <string name="scene_interval">每 N 秒重複一次（選填，至少 60）</string>
+    <string name="scene_help">儲存目前的卡片文字。間隔留空時，只會在要求時執行。排定的場景會在服務執行期間於本機執行。</string>
+
+    <!-- PairActivity: saving the SDK token -->
+    <string name="pair_token_input">貼上 SDK token</string>
+    <string name="pair_save_token">儲存 SDK token</string>
+    <string name="pair_token_saved_local">SDK token 已儲存在應用程式的私人空間。現在可以開啟配對了。</string>
+    <string name="probe_controls">裝置控制</string>
+
+    <!-- ControlActivity: tabs -->
+    <string name="nav_home">首頁</string>
+    <string name="nav_display">顯示</string>
+    <string name="nav_media">媒體</string>
+    <string name="nav_scenes">場景</string>
+    <string name="nav_device">裝置</string>
+    <string name="nav_chat">聊天</string>
+
+    <!-- ChatPage -->
+    <string name="chat_help">和 Muse 聊天。訊息會傳到你的主要對話。</string>
+    <string name="chat_messages">聊天訊息</string>
+    <string name="chat_hint">給 Muse 的訊息</string>
+    <string name="chat_send">傳送</string>
+    <string name="chat_attach">附加相片</string>
+    <string name="chat_last_photo">用上次拍的相片</string>
+    <string name="chat_dictate">語音輸入</string>
+    <string name="chat_empty">還沒有訊息。</string>
+    <string name="chat_you">你：%1$s</string>
+    <string name="chat_answering">Muse 正在回覆…</string>
+    <string name="chat_no_reply">Muse 沒有回覆。</string>
+    <string name="chat_failed">無法傳送：%1$s</string>
+    <string name="chat_history_unavailable">這台裝置無法顯示較早的訊息。</string>
+    <string name="chat_photo_only_shown">請看看這張相片。</string>
+    <string name="chat_with_photo">%1$s（附相片）</string>
+    <string name="chat_preparing">正在準備相片…</string>
+    <string name="chat_photo_ready">相片已可傳送（%1$d KB）。</string>
+    <string name="chat_image_failed">無法使用這張相片。</string>
+    <string name="chat_remove_photo">移除相片</string>
+    <string name="chat_no_picker">這台裝置沒有可用的相片挑選器。</string>
+    <string name="chat_no_camera_photo">還沒有用相機拍的相片。請到「裝置」分頁，點選「相機和離線辨識」拍一張。</string>
+
+    <!-- ControlActivity: Home page -->
+    <string name="home_title">讓這台裝置重獲新生。</string>
+    <string name="home_intro">顯示訊息。播放內容。讓你的 Android 有新工作。</string>
+    <string name="home_pair">與 Muse 配對</string>
+    <string name="home_try">先從一件小事開始</string>
+    <string name="home_try_help">在這個螢幕上顯示一張卡片。不必和 Muse 配對，只要啟動服務就行。</string>
+    <string name="home_try_card">試試卡片</string>
+    <string name="home_cloud">接著，問問 Muse</string>
+    <string name="home_cloud_help">只要配對一次，就能從 Muse 聊天控制這台裝置。請 Muse 在這台裝置上顯示歡迎訊息；如果你有好幾台裝置，請說出它的名稱。</string>
+    <string name="home_stopped_help">啟動服務即可使用本機控制或連線到 Muse。你的配對和設定都會保留。</string>
+    <string name="home_connected_help">已準備好接收 Muse 的指令。這裡也可以使用本機控制。</string>
+    <string name="home_unpaired_help">本機控制已就緒。想要遠端控制時，再用 Muse 手機應用程式配對。</string>
+    <string name="home_connecting_help">恢復連線期間仍可使用本機控制。如果一直連不上，請檢查 Wi-Fi 和「裝置」→「診斷與設定」。</string>
+
+    <!-- ControlActivity: page descriptions and buttons -->
+    <string name="demo_message">你好，我是你的 Muse 裝置。</string>
+    <string name="display_help">在螢幕上留下訊息，或讓這台裝置朗讀出來。</string>
+    <string name="media_help">播放媒體的直接連結，或這台裝置工作區中的檔案。</string>
+    <string name="device_help">管理整合服務，並了解這台裝置能做什麼。</string>
+    <string name="clear_card">清除卡片</string>
+    <string name="screen_status">檢查顯示狀態</string>
+    <string name="speech_status">檢查朗讀狀態</string>
+    <string name="media_status">檢查播放狀態</string>
+    <string name="check_activity">檢查進度</string>
+    <string name="message_required">請先輸入訊息。</string>
+    <string name="url_required">請輸入媒體網址或工作區檔案路徑。</string>
+    <string name="path_required">請輸入工作區檔名。</string>
+    <string name="cast_heading">其他投放裝置</string>
+    <string name="cast_empty">先尋找同一個 Wi-Fi 上的投放裝置，再選擇要在哪裡播放。</string>
+    <string name="cast_selected">已選擇：%1$s</string>
+    <string name="cast_not_found">找不到投放裝置。請確認兩台裝置連上同一個 Wi-Fi，然後再試一次。</string>
+    <string name="diagnostics">診斷與設定</string>
+
+    <!-- ControlActivity: headings and results -->
+    <string name="device_tools">使用這台裝置</string>
+    <string name="device_inspect">檢視活動</string>
+    <string name="result_title">活動</string>
+    <string name="result_empty">你接下來的操作會顯示在這裡。開啟「詳細結果」即可查看完整回應。</string>
+    <string name="result_accepted">已接受要求。請檢查進度，確認是否完成。</string>
+    <string name="result_received">已收到回應。開啟「詳細結果」即可查看。</string>
+    <string name="result_state">狀態：%1$s</string>
+    <string name="result_failed">無法完成：%1$s</string>
+    <string name="apps_empty">這台裝置上找不到可以開啟的應用程式。</string>
+    <string name="scenes_empty">還沒有儲存的場景。請在上方輸入訊息和場景 ID，然後儲存第一個場景。</string>
+    <string name="scene_invalid_name">請使用 1 到 64 個英文字母、數字、底線或連字號。</string>
+    <string name="scene_invalid_interval">請輸入 60 到 604800 秒，或留空改為手動執行。</string>
+    <string name="scene_delete_confirm">要刪除「%1$s」嗎？這會一併移除它的排程，而且無法復原。</string>
+
+    <!-- PairActivity: the two steps -->
+    <string name="pair_intro">將這台裝置連結到你的 Muse 帳號。請把裝有 Muse 應用程式的手機放在身邊。</string>
+    <string name="pair_step_token">1. 儲存你的 SDK token</string>
+    <string name="pair_token_help">到 gadgets.muse.ai → Settings → SDK tokens 取得 SDK token。它只會存放在這個應用程式的私人儲存空間。</string>
+    <string name="pair_step_phone">2. 從手機配對</string>
+    <string name="pair_phone_help">按下方的「開啟配對」。在 Muse 手機應用程式中，前往 Settings → Devices → Add Device。配對開啟期間，這台裝置的藍牙名稱會暫時改成 Muse 應用程式會列出的名稱，結束後就會改回原本的名稱。</string>
+    <string name="pair_start_controls">啟動服務並開啟控制畫面</string>
+    <string name="pair_invalid_token">SDK token 無效。請從 gadgets.muse.ai 重新複製。</string>
+    <string name="pair_already">這台裝置已有儲存的配對。你可以直接開啟控制畫面；只有在連線需要時才重新配對。</string>
+    <string name="pair_retry_permissions">配對需要藍牙權限。請再次開啟配對重試，或在 Android 的應用程式設定中允許「鄰近裝置」權限。</string>
+
+    <!-- ProbeActivity: reset and introduction -->
+    <string name="reset_confirm">要移除已儲存的 Muse 配對嗎？之後需要用 Muse 手機應用程式重新配對。你的 SDK token 和本機設定會保留。</string>
+    <string name="diagnostics_intro">裝置的準備狀態和選用的 Android 設定。配對和本機控制可以從首頁使用。</string>
+
+    <!-- SettingsActivity: sections -->
+    <string name="settings_home">Home Assistant</string>
+    <string name="settings_mqtt">MQTT</string>
+    <string name="settings_privacy">事件與進階存取</string>
+    <string name="settings_home_help">選用。連線到你自己的 Home Assistant。讀取狀態不需要開啟動作。</string>
+    <string name="settings_mqtt_help">選用。連線到你的 MQTT 伺服器。除非你在下方開啟，否則不會發布訊息。</string>
+    <string name="settings_privacy_help">需要時再開啟這些選項。相機和麥克風需要 Android 權限，而且相機只能在畫面顯示時使用。</string>
+    <string name="settings_save_failed">無法儲存設定，請再試一次。</string>
+
+    <!-- ProbeActivity: the Health check card -->
+    <string name="health_title">健康檢查</string>
+    <string name="health_running">檢查中…</string>
+    <string name="health_failed">無法執行健康檢查（%1$s）。</string>
+    <string name="health_run_again">重新檢查</string>
+    <string name="health_share">分享報告</string>
+    <string name="health_save">儲存報告</string>
+    <string name="health_share_title">分享健康檢查報告</string>
+    <string name="health_saved">已儲存到 %1$s</string>
+    <string name="health_save_failed">無法儲存報告。</string>
+    <string name="health_next">下一步：%1$s</string>
+    <string name="health_status_ok">正常</string>
+    <string name="health_status_warn">警告</string>
+    <string name="health_status_fail">失敗</string>
+
+    <!-- HealthText -->
+    <string name="health_name_pairing">配對</string>
+    <string name="health_name_sdk_token">SDK token</string>
+    <string name="health_name_service">服務</string>
+    <string name="health_name_network">網路</string>
+    <string name="health_name_root_cas">根憑證</string>
+    <string name="health_name_clock">時鐘</string>
+    <string name="health_detail_service_connected">服務已連線到 Muse。</string>
+    <string name="health_detail_service_waiting">服務狀態：%1$s。</string>
+    <string name="health_detail_service_unpaired">服務尚未配對。</string>
+    <string name="health_detail_service_stopped">服務已停止。</string>
+    <string name="health_detail_service_error">服務因錯誤而停止。</string>
+    <string name="health_detail_service_unknown">服務尚未回報狀態。</string>
+    <string name="health_registered">%1$s上次向 Muse 註冊：%2$s。</string>
+    <string name="health_device_tail">%1$s 裝置 ID 結尾為 %2$s。</string>
+    <string name="health_detail_clock_unreachable">無法從 Muse 取得時間。</string>
+    <string name="health_detail_clock_missing">Muse 沒有回報時間。</string>
+    <plurals name="health_detail_clock_off">
+        <item quantity="other">這台裝置的時鐘相差 %1$d 分鐘。</item>
+    </plurals>
+    <string name="health_detail_clock_ok">時鐘與 Muse 一致。</string>
+    <string name="health_next_pairing_ok">這只檢查已儲存的配對，不會確認 Muse 是否接受。</string>
+    <string name="health_next_pairing_fix">請先解除配對，再到這個應用程式的配對畫面，搭配 Muse 手機應用程式重新配對。</string>
+    <string name="health_next_token_ok">這不會檢查 SDK token 是否過期或已撤銷。</string>
+    <string name="health_next_token_fix">請在這個應用程式的設定中，輸入從 gadgets.muse.ai 取得的新 SDK token。</string>
+    <string name="health_next_tcp_ok">這不會測試 TLS、SDK token 是否有效，以及與 Muse 的連線。</string>
+    <string name="health_next_tcp_fix">請檢查這台裝置的網路連線、日期和時間，以及 Proxy 設定。</string>
+    <string name="health_next_cas_ok">憑證清單隨應用程式提供，請將應用程式保持在最新版本。</string>
+    <string name="health_next_cas_fix">請檢查這台裝置的日期和時間，並將這個應用程式更新到最新版本。</string>
+    <string name="health_next_generic_fix">請檢查這台裝置的網路、日期和時間。</string>
+    <string name="health_next_service_wait">請稍等一分鐘；如果一直是這樣，請查看下方的「網路」項目。</string>
+    <string name="health_next_service_pair">請從 Muse 應用程式配對這台裝置。</string>
+    <string name="health_next_service_start">請按「啟動服務」。</string>
+    <string name="health_next_service_start_report">請按「啟動服務」。如果再次失敗，請回報裝置型號。</string>
+    <string name="health_next_service_start_if">如果服務沒有執行，請按「啟動服務」。</string>
+    <string name="health_next_clock_fix_network">請先修正網路問題，再檢查日期和時間設定。</string>
+    <string name="health_next_clock_check">如果連線失敗，請檢查日期和時間設定。</string>
+    <string name="health_next_clock_auto">請在系統設定中開啟自動設定日期和時間。</string>
+
+    <!-- Doctor -->
+    <string name="doctor_check_unknown">Android 檢查</string>
+    <string name="doctor_unknown_detail">這台裝置無法讀取這項檢查。</string>
+    <string name="doctor_notifications">通知</string>
+    <string name="doctor_notifications_on">已允許通知。</string>
+    <string name="doctor_notifications_off">通知已被封鎖，服務發生錯誤時你不會看到。</string>
+    <string name="doctor_notifications_next">請在系統設定中允許這個應用程式的通知。</string>
+    <string name="doctor_bluetooth">藍牙</string>
+    <string name="doctor_bluetooth_on">藍牙已開啟。</string>
+    <string name="doctor_bluetooth_off">藍牙已關閉。</string>
+    <string name="doctor_bluetooth_off_next">請開啟藍牙，才能配對或重新連線。</string>
+    <string name="doctor_bluetooth_none">這台裝置沒有藍牙。</string>
+    <string name="doctor_bluetooth_none_next">配對需要藍牙低功耗；這台裝置無法配對。</string>
+    <string name="doctor_bluetooth_permission">未授予「鄰近裝置」權限。</string>
+    <string name="doctor_bluetooth_permission_next">請按「配對」，並在系統詢問時允許「鄰近裝置」權限。</string>
+    <string name="doctor_advertising">藍牙廣播</string>
+    <string name="doctor_advertising_yes">這台裝置可以透過藍牙低功耗廣播。</string>
+    <string name="doctor_advertising_no">這台裝置無法透過藍牙低功耗廣播。</string>
+    <string name="doctor_advertising_no_next">這台裝置無法和 Muse 手機應用程式配對。</string>
+    <string name="doctor_battery">電池最佳化</string>
+    <string name="doctor_battery_free">這個應用程式不受電池最佳化限制。</string>
+    <string name="doctor_battery_limited">系統可能會為了省電而停止服務。</string>
+    <string name="doctor_battery_next">請按「電池設定」並允許。如果仍然這樣，請到系統設定中這個應用程式的電池頁面，選擇「不受限制」。</string>
+    <string name="doctor_autostart">開機時啟動</string>
+    <string name="doctor_autostart_ready">裝置重新啟動後，服務會自動啟動。</string>
+    <string name="doctor_autostart_unpaired">完成配對後，服務才會在開機時啟動。</string>
+    <string name="doctor_autostart_next">請先配對這台裝置。</string>
+    <string name="doctor_microphone">麥克風</string>
+    <string name="doctor_microphone_yes">有可用的麥克風。</string>
+    <string name="doctor_microphone_no">找不到麥克風，無法使用語音指令。</string>
+    <string name="doctor_wake">Hey Muse</string>
+    <string name="doctor_wake_yes">可以使用</string>
+    <string name="doctor_wake_no">這台裝置無法使用（%1$s）</string>
+    <string name="doctor_wake_no_mic">這台裝置無法使用（沒有麥克風）</string>
+    <string name="doctor_video">視訊通話</string>
+    <string name="doctor_camera">相機</string>
+    <string name="doctor_camera_yes">有可用的相機。</string>
+    <string name="doctor_camera_no">找不到相機，無法使用相機指令。</string>
+    <string name="doctor_optional_next">選用功能，其他功能都不受影響。</string>
+    <string name="doctor_proxy">網路 Proxy</string>
+    <string name="doctor_proxy_none">這個網路沒有設定 Proxy。</string>
+    <string name="doctor_proxy_set">正在使用網路 Proxy %1$s。</string>
+    <string name="doctor_proxy_pac">這個網路使用 Proxy 自動設定（PAC），這個應用程式無法套用。</string>
+    <string name="doctor_proxy_pac_next">請將這個網路的 Proxy 設為「手動」或「無」。</string>
+    <string name="doctor_proxy_restart">服務會在啟動時讀取 Proxy；變更 Proxy 後，請停止再啟動服務。</string>
+
+    <!-- ShareActivity -->
+    <string name="share_unsafe">無法從這裡分享這個項目。</string>
+    <string name="share_label">Muse</string>
+    <string name="share_title_message">傳送給 Muse</string>
+    <string name="share_title_file">儲存到 Muse 檔案</string>
+    <string name="share_save">儲存到 Muse 檔案</string>
+    <string name="share_caption_hint">加上附註（選填）</string>
+    <string name="share_start_first">請先啟動服務</string>
+    <string name="share_open_app">開啟應用程式</string>
+    <string name="share_nothing">這次分享中沒有找到可分享的內容。</string>
+    <string name="share_too_large">這個檔案太大（上限 8 MB）</string>
+    <string name="share_text_too_long">這段文字太長，無法當成訊息傳送（上限 32 KB）。</string>
+    <string name="share_unreadable">無法讀取這個檔案</string>
+    <string name="share_refused">你的 Muse 不接受來自這台裝置的檔案。</string>
+    <string name="share_upload_failed">無法儲存：%1$s</string>
+    <string name="share_saved">已儲存到你的 Muse 檔案。</string>
+    <string name="share_loading">正在載入…</string>
+    <string name="share_already_sent">這已經傳送過了。</string>
+    <string name="share_maybe_sent">這可能已經傳送過了。</string>
+    <string name="share_sending">正在傳送…</string>
+    <string name="share_saving">正在儲存…</string>
+    <string name="share_file_line">%1$s（%2$s）</string>
+    <string name="share_photo_line">相片已可傳送</string>
+    <string name="share_size_unknown">大小不明</string>
+
+    <!-- SettingsActivity: Automation -->
+    <string name="settings_automation">自動化</string>
+    <string name="settings_automation_help">讓這台裝置上的其他應用程式傳送訊息給你的 Muse。預設為關閉。只有知道下方金鑰的應用程式才能使用，它們傳送的內容會像你輸入的訊息一樣送到你的 Muse。</string>
+    <string name="automation_api">允許其他應用程式傳訊息給 Muse</string>
+    <string name="automation_key_label">自動化金鑰</string>
+    <string name="automation_key_hint">按「儲存設定」即可使用新金鑰。儲存會停止服務，重新啟動後才會生效。</string>
+    <string name="automation_new_key">產生新金鑰</string>
+
+    <!-- ChatPage: calls and voice notes -->
+    <string name="chat_call">撥給 Muse</string>
+    <string name="chat_voice_record">錄製語音訊息</string>
+    <string name="chat_voice_stop">停止並傳送</string>
+    <string name="chat_voice_cancel">取消</string>
+    <string name="chat_voice_recording">錄音中… %1$d 秒</string>
+    <string name="chat_voice_line">（語音訊息，%1$d 秒）</string>
+    <string name="chat_voice_mic_stopped">麥克風已停止。</string>
+    <string name="chat_voice_busy">請等 Muse 回覆後再錄音。</string>
+    <string name="chat_voice_empty">沒有錄到任何聲音。</string>
+    <string name="chat_voice_permission">語音訊息需要麥克風權限。</string>
+    <string name="chat_voice_mic_failed">無法啟動麥克風。</string>
+    <string name="chat_call_needs_mic">通話、語音訊息和 Hey Muse 都需要麥克風。在電視上，請插入 USB 或有線耳機麥克風。</string>
+
+    <!-- CallActivity -->
+    <string name="call_title_a">撥給</string>
+    <string name="call_title_b">Muse</string>
+    <string name="call_dial">撥打</string>
+    <string name="call_dial_video">視訊通話</string>
+    <string name="call_hang_up">掛斷</string>
+    <string name="call_state_idle">可以開始通話</string>
+    <string name="call_state_connecting">正在連線…</string>
+    <string name="call_state_listening">正在聆聽</string>
+    <string name="call_state_thinking">思考中…</string>
+    <string name="call_state_speaking">Muse 正在說話</string>
+    <string name="call_state_video">視訊通話中</string>
+    <string name="call_state_ended">通話已結束</string>
+    <string name="call_transcript_empty">Muse 說的話會顯示在這裡。</string>
+    <string name="call_transcript_label">通話轉錄文字</string>
+    <string name="call_mic_level">麥克風音量</string>
+    <string name="call_picture">Muse 的視訊畫面</string>
+    <string name="call_video_stopped">視訊已停止</string>
+    <string name="call_notice">Muse 一次只能進行一通通話。從這裡撥打，會結束 Muse 應用程式中正在進行的通話。</string>
+    <string name="call_notice_ok">確定</string>
+    <string name="call_notice_cancel">取消</string>
+    <string name="call_needs_permission">通話需要麥克風權限。</string>
+    <string name="call_end_remote">Muse 已結束通話</string>
+    <string name="call_end_idle">一段時間沒有聲音，通話已結束</string>
+    <string name="call_end_limit">通話已達時間上限</string>
+    <string name="call_end_lost">連線已中斷</string>
+    <string name="call_end_no_speech">沒有聽到說話聲</string>
+    <string name="call_end_mic_lost">麥克風已中斷連線</string>
+    <string name="call_end_service_stopped">服務已停止，通話結束</string>
+    <string name="call_start_service_hint">請先啟動服務。</string>
+    <string name="call_audio_failed">無法啟動麥克風或喇叭</string>
+    <string name="call_fallback_talk">改用按鍵說話</string>
+    <string name="call_fallback_note">改傳語音訊息</string>
+
+    <!-- Alarms -->
+    <string name="alarm_title">鬧鐘</string>
+    <string name="alarm_ringing">正在響鈴</string>
+    <string name="alarm_channel">鬧鐘和計時器</string>
+    <string name="alarm_stop">停止</string>
+    <string name="alarm_snooze">延後 9 分鐘</string>
+    <string name="alarm_after_call">%1$s：通話結束後響鈴</string>
+    <string name="alarms_title">鬧鐘和計時器</string>
+    <string name="alarms_help">鬧鐘和計時器會在這台裝置上響起，沒有網路或服務停止時也一樣。Muse 也可以幫你設定。</string>
+    <string name="alarms_none">目前沒有設定任何項目。</string>
+    <string name="alarms_label">名稱（選填）</string>
+    <string name="alarms_time">時間，例如 07:30</string>
+    <string name="alarms_add">新增鬧鐘</string>
+    <string name="alarms_timer">開始計時</string>
+    <string name="alarms_timer_name">計時器</string>
+    <string name="alarms_minutes">分鐘</string>
+    <string name="alarms_bad_minutes">請輸入 1 到 10080 分鐘。</string>
+    <string name="alarms_set">將於 %1$s 響鈴</string>
+    <string name="alarms_repeats">%1$s。重複：%2$s</string>
+    <string name="alarms_every_day">每天</string>
+    <string name="alarms_missed">裝置關機期間錯過：%1$s</string>
+    <string name="alarms_delete">刪除</string>
+    <string name="alarms_delete_one">刪除 %1$s</string>
+    <string name="alarm_missed">裝置關機期間錯過的鬧鐘</string>
+
+    <!-- A call from Muse -->
+    <string name="incoming_channel">來自 Muse 的通話</string>
+    <string name="incoming_title">Muse 來電</string>
+    <string name="incoming_help">接聽前，麥克風會保持關閉。</string>
+    <string name="incoming_locked">解鎖這台裝置，即可查看來電原因並接聽。</string>
+    <string name="incoming_answer">接聽</string>
+    <string name="incoming_decline">拒絕</string>
+    <string name="incoming_block">不允許 Muse 打電話到這台裝置</string>
+
+    <!-- The standby screen -->
+    <string name="standby_name">Muse 待機畫面</string>
+    <string name="standby_next">下一個鬧鐘：%1$s</string>
+    <string name="standby_call">正在與 Muse 通話：麥克風已開啟</string>
+    <string name="standby_open">待機畫面</string>
+    <string name="standby_no_card">不要在待機畫面保留 Muse 的最後一張卡片</string>
+
+    <!-- SelfTest -->
+    <string name="selftest_sentence">這是喇叭測試。</string>
+    <string name="selftest_card_text">這是測試卡片。如果你看得到這段文字，表示卡片可以在這個螢幕上顯示。</string>
+    <string name="selftest_camera_permission">允許相機權限，即可查看預覽畫面。</string>
+
+    <!-- ReportActivity: what the report holds -->
+    <string name="report_open">回報這台裝置</string>
+    <string name="report_title">回報這台裝置</string>
+    <string name="report_intro">告訴其他人 Muse Gadget Everywhere 在這台裝置上運作得如何。應用程式會幫你填好這台裝置的報告。你會先看到完整內容，除非你自己送出，否則什麼都不會傳送。</string>
+    <string name="report_holds_title">報告包含的內容</string>
+    <string name="report_holds">型號、Android 和應用程式版本、應用程式偵測到的硬體、你的自我測試答案，以及每項健康檢查的狀態。</string>
+    <string name="report_never_title">報告絕不包含的內容</string>
+    <string name="report_never">你的 SDK token、配對金鑰、裝置 ID、網路位址、帳號、錄音或相機畫面。自我測試也不會保留這些資料。</string>
+    <string name="report_test_about">自我測試大約需要兩分鐘。它會說一句話、錄音三秒並播放出來、開啟相機、顯示一張卡片，並讓鬧鐘響起。每個步驟都可以略過。</string>
+    <string name="report_start">開始自我測試</string>
+    <string name="report_skip_test">略過自我測試</string>
+
+    <!-- ReportActivity: the self-test -->
+    <string name="report_test_title">自我測試</string>
+    <string name="report_step_count">第 %1$d 步，共 %2$d 步</string>
+    <string name="report_step_advertising">藍牙廣播</string>
+    <string name="report_step_cast">投放裝置</string>
+    <string name="report_step_speaker">喇叭</string>
+    <string name="report_step_microphone">麥克風</string>
+    <string name="report_step_camera">相機</string>
+    <string name="report_step_card">螢幕上的卡片</string>
+    <string name="report_step_alarm">鬧鐘鈴聲</string>
+    <string name="report_about_advertising">與 Muse 手機應用程式配對需要藍牙低功耗廣播。應用程式會自動檢查。</string>
+    <string name="report_about_cast">應用程式會花幾秒鐘尋找這個網路上的投放裝置。找不到也沒關係，報告只會記錄找到幾台。</string>
+    <string name="report_about_speaker">這台裝置會說一句話；如果沒有這個語言的語音，就會改為播放提示音。</string>
+    <string name="report_about_microphone">這台裝置會錄音三秒並播放出來。錄音只存在記憶體中，結束後就會消失。</string>
+    <string name="report_about_camera">相機預覽畫面會開啟，不會儲存任何內容。按「返回」即可回到這裡。</string>
+    <string name="report_about_card">測試卡片會像 Muse 顯示卡片時一樣開啟。按「返回」即可回到這裡。</string>
+    <string name="report_about_alarm">鬧鐘會像平常一樣響五秒。</string>
+    <string name="report_action_speaker">說一句話</string>
+    <string name="report_action_microphone">錄音並播放</string>
+    <string name="report_action_camera">開啟相機</string>
+    <string name="report_action_card">顯示測試卡片</string>
+    <string name="report_action_alarm">讓鬧鐘響起</string>
+    <string name="report_ask_speaker">你有聽到嗎？</string>
+    <string name="report_ask_microphone">你有聽到自己的聲音嗎？</string>
+    <string name="report_ask_camera">畫面看起來正常嗎？</string>
+    <string name="report_ask_card">你有看到卡片嗎？</string>
+    <string name="report_ask_alarm">鬧鐘有響嗎？</string>
+    <string name="report_yes">是</string>
+    <string name="report_no">否</string>
+    <string name="report_skip">略過</string>
+    <string name="report_next">下一步</string>
+    <string name="report_advertising_ok">這台裝置可以透過藍牙低功耗廣播。</string>
+    <string name="report_advertising_problem">這台裝置無法透過藍牙低功耗廣播。</string>
+    <string name="report_advertising_skipped">已略過：藍牙已關閉，或未授予藍牙權限。</string>
+    <string name="report_cast_looking">正在尋找投放裝置…</string>
+    <plurals name="report_cast_found">
+        <item quantity="other">找到 %1$d 台投放裝置。</item>
+    </plurals>
+    <string name="report_cast_problem">無法搜尋投放裝置。</string>
+    <string name="report_speaking">正在說話…</string>
+    <string name="report_spoke_speech">已說出一句話。</string>
+    <string name="report_spoke_tone">沒有這個語言的語音，所以改為播放提示音。</string>
+    <string name="report_spoke_none">無法播放任何聲音。</string>
+    <string name="report_recording">正在錄音三秒，接著會播放出來…</string>
+    <string name="report_record_failed">錄音失敗。</string>
+    <string name="report_ringing">響鈴 5 秒…</string>
+    <string name="report_absent">這台裝置沒有這項硬體。</string>
+    <string name="report_skipped_call">通話期間已略過。</string>
+    <string name="report_skipped_permission">已略過：未允許麥克風權限。</string>
+
+    <!-- ReportActivity: preview -->
+    <string name="report_preview_title">預覽</string>
+    <string name="report_preview_about">這就是完整的報告。報告會維持英文，讓所有閱讀報告的人都看得懂。</string>
+    <string name="report_checking">正在執行健康檢查…</string>
+    <string name="report_continue">繼續</string>
+
+    <!-- ReportActivity: sending -->
+    <string name="report_send_title">送出報告</string>
+    <string name="report_send_about">GitHub 會開啟已填好報告的頁面。請在那裡選好其餘的答案，再用你的 GitHub 帳號送出。</string>
+    <string name="report_open_github">在 GitHub 開啟</string>
+    <string name="report_show_qr">顯示 QR 圖碼</string>
+    <string name="report_hide_qr">隱藏 QR 圖碼</string>
+    <string name="report_share">分享報告</string>
+    <string name="report_share_title">分享裝置報告</string>
+    <string name="report_scan_link">用手機掃描，即可在 GitHub 開啟報告。</string>
+    <string name="report_scan_text">用手機掃描，即可將報告複製成文字。</string>
+    <string name="report_qr_as_text">以文字顯示</string>
+    <string name="report_qr_as_link">顯示 GitHub 連結</string>
+    <string name="report_qr_link_description">含有 GitHub 報告連結的 QR 圖碼</string>
+    <string name="report_qr_text_description">含有報告文字的 QR 圖碼</string>
+    <string name="report_no_account">沒有 GitHub 帳號嗎？你可以分享報告，或以文字 QR 圖碼顯示，再貼到訊息或論壇文章中。</string>
+    <string name="report_no_account_tv">沒有 GitHub 帳號嗎？請將報告以文字顯示，掃描後貼到訊息或論壇文章中。</string>
+    <string name="report_devices">其他人回報過的裝置：%1$s</string>
+
+    <!-- ControlActivity: the invitation on Home -->
+    <string name="home_report_title">幫助使用同款裝置的人</string>
+    <string name="home_report_help">告訴其他人這台裝置搭配 Muse 的使用情形，大約只需要兩分鐘。</string>
+    <string name="home_report_open">回報這台裝置</string>
+    <string name="home_report_dismiss">暫時不要</string>
+
+    <!-- Errors in chat, the share window and on the call screen -->
+    <string name="error_not_connected">未連線到 Muse</string>
+    <string name="error_no_answer">Muse 沒有及時回應</string>
+    <string name="error_unreadable_reply">服務傳回無法讀取的回應</string>
+    <string name="error_voice_note">無法傳送語音訊息</string>
+    <string name="error_recording">無法傳送這段錄音</string>
+    <string name="error_image_use">無法使用這張圖片</string>
+    <string name="error_image_read">無法讀取這張圖片</string>
+    <string name="error_image_too_large">這張圖片太大</string>
+    <string name="error_file_empty">檔案是空的</string>
+    <string name="error_file_too_large">檔案大小必須在 8 MiB 以內</string>
+    <string name="error_file_exists">Muse 檔案中已經有同名的檔案</string>
+    <string name="error_history_unavailable">這台裝置無法取得聊天紀錄</string>
+    <string name="error_call_in_progress">已經有通話正在進行</string>
+    <string name="error_no_computer">找不到你的 Muse 所在的電腦；如果一直發生，請重新配對</string>
+    <string name="error_no_pickup">Muse 沒有及時接聽</string>
+    <string name="error_mic_stopped">麥克風已停止</string>
+    <string name="error_call_audio_start">無法啟動通話音訊</string>
+    <string name="error_call_audio_stopped">通話音訊已停止</string>
+    <string name="error_no_video">這台裝置無法使用視訊通話</string>
+    <string name="error_call_options">通話選項無效</string>
+    <string name="error_upload_refused">Muse 拒絕了上傳（HTTP %1$d）</string>
+    <string name="error_call_refused">Muse 拒絕了通話（HTTP %1$d）。你的帳號可能還沒有開放通話功能。</string>
+    <string name="error_generic">發生錯誤</string>
+    <string name="error_with_hint">%1$s。%2$s</string>
+
+    <!-- PairActivity: after "Pairing failed:" -->
+    <string name="pair_import_too_large">匯入的 SDK token 太大</string>
+    <string name="pair_import_not_removed">無法移除匯入的 SDK token</string>
+    <string name="pair_token_needed">開啟配對前，請先儲存 SDK token</string>
+    <string name="error_ble_no_adapter">沒有藍牙介面卡</string>
+    <string name="error_ble_off">藍牙已關閉</string>
+    <string name="error_ble_unsupported">不支援 BLE 廣播</string>
+    <string name="error_ble_gatt_server">openGattServer 失敗</string>
+    <string name="error_ble_add_service">addService 失敗</string>
+    <string name="error_ble_registration">GATT 服務註冊失敗或已取消</string>
+    <string name="error_ble_cancelled">已取消配對</string>
+    <string name="error_ble_advertising">BLE 廣播失敗（%1$d）或已取消</string>
+
+    <!-- ControlActivity: after "Could not complete:" -->
+    <string name="error_service_not_started">請先啟動服務</string>
+    <string name="error_command_failed">指令失敗；請檢查服務狀態</string>
+    <string name="error_card_too_long">卡片文字太長</string>
+    <string name="error_path_required">需要工作區路徑</string>
+    <string name="error_path_outside">路徑不在工作區內</string>
+    <string name="error_path_reserved">這是保留的工作區路徑</string>
+    <string name="error_url_invalid">媒體網址無效</string>
+    <string name="error_url_scheme">只支援 HTTP(S) 網址或工作區檔案</string>
+    <string name="error_file_missing">工作區檔案不存在</string>
+    <string name="error_no_microphone">這台裝置沒有麥克風</string>
+    <string name="error_no_recognizer">這台裝置沒有語音辨識器。請安裝或啟用一個，例如 Google 應用程式。</string>
+    <string name="error_no_camera">這台裝置沒有相機</string>
+</resources>
