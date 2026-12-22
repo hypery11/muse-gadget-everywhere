@@ -291,5 +291,37 @@ class FetchTest(unittest.TestCase):
             self.assertEqual(out.read_text(encoding='utf-8'), device_list.render([report(9, 'Pixel 8')]))
 
 
+class WorkflowTest(unittest.TestCase):
+    def test_workflow_is_safe(self):
+        workflows = pathlib.Path(__file__).resolve().parents[1] / '.github/workflows'
+        text = (workflows / 'devices.yml').read_text()
+        self.assertIn('\npermissions:\n  contents: write\n  issues: read\n\n', text)
+        self.assertEqual(text.count('permissions:'), 1)
+        self.assertIn('\nconcurrency:\n  group: devices\n  cancel-in-progress: false\n', text)
+        self.assertIn('\n  issues:\n    types: [opened, edited, closed, reopened, labeled, unlabeled, deleted]\n', text)
+        self.assertIn("\n  schedule:\n    - cron: '17 3 * * 1'\n", text)
+        self.assertIn('\n  workflow_dispatch:\n', text)
+        # Anyone can open an issue, so nothing from the event may reach a step.
+        self.assertNotIn('github.event', text)
+        # The same pinned, checksummed scan as CI.
+        ci = (workflows / 'ci.yml').read_text()
+        scan = ci[ci.index('          GITLEAKS_VERSION:'):ci.index('--max-archive-depth 2')]
+        self.assertIn(scan, text)
+        # Pushes by this token do not start ci.yml, so everything is checked here before the push.
+        author = 'git -c user.name=johndoe -c user.email=email@example.com'
+        steps = [
+            'ref: main',
+            'device_list.py --repo "$GITHUB_REPOSITORY" --out docs/DEVICES.md',
+            '[ "$changes" != " M docs/DEVICES.md" ]',
+            'python3 scripts/check_public.py',
+            'python3 scripts/check_docs.py',
+            f'{author} commit -m "Update the device list" docs/DEVICES.md',
+            '"$RUNNER_TEMP/gitleaks" dir',
+            f'git push || {{ {author} pull --rebase origin main && git push; }}',
+        ]
+        positions = [text.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+
 if __name__ == '__main__':
     unittest.main()
