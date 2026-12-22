@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.LocaleList
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -26,6 +27,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Alarms and timers with Android's own alarm clock and sound, and without the service or Muse. */
 @RunWith(AndroidJUnit4::class)
@@ -381,6 +384,18 @@ class AlarmDeviceTest {
         refused { Alarms.setTimer(context, 60, "") }
         onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)); Ringer.snooze() }
         assertTrue("one that rings is not lost for that", onMain { Alarms.all(context) }.any { it.label == "Tea" })
+    }
+
+    /** During a call an alarm only hints, once and softly; its tone is let go of beside the main thread too. */
+    @Test fun theHintDuringACallLetsGoOfItsToneBesideTheMainThread() {
+        val released = CountDownLatch(1)
+        var onMainThread: Boolean? = null
+        toneReleased = { onMainThread = Looper.myLooper() == Looper.getMainLooper(); released.countDown() }
+        try {
+            onMain { RingSound(context).hint() }
+            assertTrue("the tone is let go of", released.await(5, TimeUnit.SECONDS))
+            assertEquals(false, onMainThread)
+        } finally { toneReleased = null }
     }
 
     /** The app's language is the pseudo-locale en-XA, in which every translated string is accented, while [body] runs. */

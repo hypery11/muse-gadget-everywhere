@@ -37,7 +37,11 @@ internal class StayAwake(context: Context, forMs: Long) {
  * For a tone that may still be sounding: letting go of it then can take Android three seconds (seen on the TV emulator,
  * "Stop timed out"), so that happens beside the main thread. The caller must not use the tone again.
  */
-internal fun ToneGenerator.releaseAside() = Thread({ release() }, "tone-release").start()
+internal fun ToneGenerator.releaseAside() = Thread({ release(); toneReleased?.invoke() }, "tone-release").start()
+
+/** Tests only: called on the thread that let go of a tone with [releaseAside], once it has. */
+@androidx.annotation.VisibleForTesting
+@Volatile internal var toneReleased: (() -> Unit)? = null
 
 /** The device's own alarm sound, or with [call] its ringtone, over and over; a plain tone where there is none or it cannot be played. Main thread. */
 class RingSound(private val context: Context, private val call: Boolean = false) {
@@ -97,7 +101,7 @@ class RingSound(private val context: Context, private val call: Boolean = false)
     fun hint() {
         val soft = try { ToneGenerator(stream, 40) } catch (_: RuntimeException) { return }
         soft.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
-        handler.postDelayed({ soft.release() }, 1000)
+        handler.postDelayed({ soft.releaseAside() }, 1000)
     }
 
     fun stop() {
