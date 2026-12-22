@@ -210,6 +210,25 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(device_list.cell(text), '—', text)
         self.assertEqual(rows(device_list.render([report(9, 'Pixel mgst_abc123')]))[0][0], '—')
 
+    def test_a_device_id_blanks_the_cell(self):
+        # An Android ID is 16 hex characters; typed into a field, it must not reach the page, in any case or place.
+        for text in ['Pixel 8 id 9774d56d682e549c', 'SSAID: 9774D56D682E549C', 'x_9774d56d682e549c_y', 'serial 0123456789abcdef0',
+                     'id:9774d56d682e549c,', '9774d56d682e549c']:
+            self.assertEqual(device_list.cell(text), '—', text)
+        self.assertEqual(rows(device_list.render([report(9, 'Pixel 8 (9774d56d682e549c)')]))[0][0], '—')
+
+    def test_words_numbers_and_versions_are_not_ids(self):
+        for text in ['Chromecast with Google TV', 'Android 14 / API 34', '0.6.0-beta.1, universal, arm64-v8a, 16384',
+                     'Build AP2A.240905.003', 'Galaxy Tab S9 FE+ 5G', '1234567890123456', 'deadbeefcafebabe',
+                     '9774d56d682e549', 'Fire TV Stick 4K Max (AFTKRT)']:
+            self.assertEqual(device_list.cell(text), text, text)
+
+    def test_dollar_signs_are_escaped(self):
+        # GitHub reads $...$ as math.
+        self.assertEqual(device_list.cell('Box $5 to $6'), 'Box \\$5 to \\$6')
+        row = rows(device_list.render([report(9, 'TV $x^2$', build='0.6.0, universal')]))[0]
+        self.assertEqual(row[0], 'TV \\$x^2\\$')
+
     def test_ordinary_names_are_kept(self):
         for text in ['Lenovo Tab M11 (TB330FU)', 'Meta Portal (1st gen)', 'Galaxy Tab S9 FE+ 5G']:
             self.assertEqual(device_list.cell(text), text)

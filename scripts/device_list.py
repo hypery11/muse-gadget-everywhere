@@ -59,11 +59,13 @@ WANTED = {
     'Car head unit': r'\bhead unit\b|\bcar\b',
 }
 # A cell containing any of these is dropped whole: tokens, addresses, ids, accounts and local paths.
+# A run of 16 or more hex characters with both digits and letters in it is a device id, such as an Android ID.
 SECRET = re.compile(
     r'mg[a-z]{1,3}_[\w-]{3}|gh[pousr]_\w{16}|github_pat_|\bsk-[\w-]{16}|eyJ[\w-]{10}'
     r'|homelink-[0-9a-f]{6}|musegadget[0-9a-f]{6}'
     r'|(?:\d{1,3}\.){3}\d|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{1,4}:){4}|[0-9a-f]::[0-9a-f]'
-    r'|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[\w.+-]@[\w-]+\.\w|/(?:users|volumes|home)/', re.I)
+    r'|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[\w.+-]@[\w-]+\.\w|/(?:users|volumes|home)/'
+    r'|(?<![0-9a-f])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{16,}(?![0-9a-f])', re.I)
 LONG_RUN = re.compile(r'[A-Za-z0-9_+=-]{32,}')
 # What GitHub would turn into a link or a mention.
 LINK = re.compile(r'(?:[a-z][a-z0-9+.-]*:)?//\S*|www\.\S*|https?\S*|@[\w-]+', re.I)
@@ -136,7 +138,7 @@ def cell(text: str, limit: int = 80) -> str:
     # Without square brackets there is no Markdown link or image.
     text = text.translate(str.maketrans('[]', '()'))
     entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;'}
-    pieces = [entities.get(char, '\\' + char if char in '\\|*_~`' else char) for char in text]
+    pieces = [entities.get(char, '\\' + char if char in '\\|*_~`$' else char) for char in text]
     if len(''.join(pieces)) > limit:
         # Drop whole pieces so an escape is never cut in half.
         while len(''.join(pieces)) > limit - 1:
