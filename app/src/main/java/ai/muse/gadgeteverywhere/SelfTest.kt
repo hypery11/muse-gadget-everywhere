@@ -27,6 +27,8 @@ import org.json.JSONObject
  * The device's own hardware, one thing at a time, for the report screen. Needs neither the service nor Muse, writes
  * nothing, and a result carries only fixed words. Main thread; every answer comes back there.
  *
+ * During a call ([callActive]) [ring] does nothing, [speak] answers "none" and [recordAndPlay] false.
+ *
  * [stopAll] is the end: nothing answers after it and every later call does nothing. A screen that goes on testing after
  * it was left makes a new one. What [showCard] and [openCamera] opened stays open.
  */
@@ -57,6 +59,9 @@ class SelfTest(private val activity: Activity) {
 
     /** Something records, plays, speaks or rings. */
     val busy: Boolean get() = speaking != null || recording != null || ringing != null
+
+    /** A call has the microphone and the speaker: nothing here sounds or records then. */
+    val callActive: Boolean get() = CallSession.isActive()
 
     /** Tests only: the open microphone. */
     internal val recordForTest: AudioRecord? get() = recording?.mic?.recordForTest
@@ -89,6 +94,7 @@ class SelfTest(private val activity: Activity) {
     fun speak(done: (with: String) -> Unit) {
         if (stopped) return
         endSpeech()
+        if (callActive) { handler.post { if (!stopped) done("none") }; return }
         val run = Speaking(done)
         speaking = run
         hold()
@@ -105,6 +111,7 @@ class SelfTest(private val activity: Activity) {
 
     private fun say(run: Speaking) {
         val tts = run.tts ?: return
+        if (callActive) return spoke(run, "none")   // it began while the engine got ready
         val started = try {
             tts.setAudioAttributes(attributes)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -127,6 +134,7 @@ class SelfTest(private val activity: Activity) {
         if (speaking !== run || run.tone != null) return
         handler.removeCallbacksAndMessages(run)
         release(run.tts); run.tts = null
+        if (callActive) return spoke(run, "none")
         val tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, ToneGenerator.MAX_VOLUME) } catch (_: RuntimeException) { null }
         run.tone = tone
         if (tone != null && tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, TONE_MS)) later(run, TONE_MS + 200L) { spoke(run, "tone") }
@@ -156,6 +164,7 @@ class SelfTest(private val activity: Activity) {
     fun recordAndPlay(seconds: Int = 3, done: (played: Boolean) -> Unit) {
         if (stopped) return
         endRecording()
+        if (callActive) { handler.post { if (!stopped) done(false) }; return }
         val run = Recording(done)
         recording = run
         val allowed = Hardware.micAvailable(app) && activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -188,7 +197,7 @@ class SelfTest(private val activity: Activity) {
 
     private fun play(run: Recording, pcm: ShortArray, count: Int) {
         closeMic(run)
-        if (count == 0) return played(run, false)
+        if (count == 0 || callActive) return played(run, false)
         takeFocus()
         try {
             val track = AudioTrack.Builder()
@@ -236,6 +245,7 @@ class SelfTest(private val activity: Activity) {
     fun ring(seconds: Int = 5) {
         if (stopped) return
         endRing()
+        if (callActive) return
         hold()
         ringing = RingSound(app).also { it.start() }
         handler.postDelayed(ringOver, seconds * 1000L)

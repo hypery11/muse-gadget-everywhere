@@ -148,6 +148,50 @@ class SelfTestDeviceTest {
         assertFalse(onMain { test.busy })
     }
 
+    /** A call as the app knows one, with no microphone or engine behind it. */
+    private fun duringACall(block: () -> Unit) {
+        assertTrue(onMain { CallSession.beginWakeCall(context) })
+        try { block() } finally { endCall() }
+    }
+    private fun endCall() {
+        onMain { if (CallSession.isActive()) CallSession.endWakeCall("hung_up", null) }
+        eventually("the call ends") { !CallSession.isActive() }
+    }
+
+    @Test fun duringACallNothingSoundsOrRecords() {
+        assertFalse(onMain { test.callActive })
+        duringACall {
+            val spoken = Answers<String>()
+            val played = Answers<Boolean>()
+            onMain {
+                assertTrue(test.callActive)
+                test.ring()
+                assertFalse("no ring", test.busy)
+                test.speak(spoken.take)
+                assertFalse("no voice", test.busy)
+                test.recordAndPlay(1, played.take)
+                assertFalse("no recording", test.busy)
+                assertNull(test.recordForTest)
+            }
+            eventually("both answer at once", 1000) { spoken.all.isNotEmpty() && played.all.isNotEmpty() }
+            assertEquals("none", spoken.single)
+            assertFalse(played.single)
+        }
+    }
+
+    @Test fun aCallThatBeginsWhileRecordingStopsThePlayback() {
+        assumeTrue("a microphone", microphoneWorks())
+        val answers = Answers<Boolean>()
+        onMain { test.recordAndPlay(1, answers.take) }
+        try {
+            duringACall {
+                eventually("an answer") { answers.all.isNotEmpty() }
+                assertFalse("not played into the call", answers.single)
+                assertFalse(onMain { test.busy })
+            }
+        } finally { endCall() }
+    }
+
     /** As the report screen does it: everything stops when it is paused. */
     private fun leave() {
         val app = context.applicationContext as Application
