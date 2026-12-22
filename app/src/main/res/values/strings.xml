@@ -537,4 +537,12 @@
     <string name="report_no_account_tv">No GitHub account? Show the report as text, scan it and paste it anywhere.</string>
     <!-- %1$s: the web address of the list. -->
     <string name="report_devices">Devices others have reported: %1$s</string>
+
+    <!-- ControlActivity, home page: an invitation shown once, after the first connection to Muse. -->
+    <string name="home_report_title">Help others with this device</string>
+    <string name="home_report_help">Tell others how this device works with Muse. It takes about two minutes.</string>
+    <!-- Opens the report screen. short: button label -->
+    <string name="home_report_open">Report this device</string>
+    <!-- Closes the invitation for good. short: button label -->
+    <string name="home_report_dismiss">Not now</string>
 </resources>

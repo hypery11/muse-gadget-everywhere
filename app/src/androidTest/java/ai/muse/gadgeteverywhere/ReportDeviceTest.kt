@@ -74,8 +74,16 @@ class ReportDeviceTest {
     private val realDiagnoser = ProbeActivity.diagnoser
     private val realBrowse = ReportActivity.canBrowse
     private val realMic = Hardware.micOverride
+    private val realState = GadgetService.lastState
+
+    /** What the service would report. Only the service sets it, so the test goes to the field behind it. */
+    private fun serviceSays(state: String) =
+        GadgetService::class.java.getDeclaredField("lastState").apply { isAccessible = true }.set(null, state)
+
+    private fun forgetInvite() = context.getSharedPreferences("report_invite", Context.MODE_PRIVATE).edit().clear().commit()
 
     @Before fun standIn() {
+        forgetInvite()
         ProbeActivity.diagnoser = {
             gate.await(20, TimeUnit.SECONDS)
             val checks = JSONArray()
@@ -89,6 +97,8 @@ class ReportDeviceTest {
         ProbeActivity.diagnoser = realDiagnoser
         ReportActivity.canBrowse = realBrowse
         Hardware.micOverride = realMic
+        serviceSays(realState)
+        forgetInvite()
     }
 
     private val tv get() = Hardware.isTv(context)
@@ -489,6 +499,59 @@ class ReportDeviceTest {
         } finally {
             onMain { if (CallSession.isActive()) CallSession.endWakeCall("hung_up", null) }
             eventually("the call ends") { !CallSession.isActive() }
+        }
+    }
+
+    // The invite on the home screen, shown once after the first connection.
+
+    private fun home(body: (ActivityScenario<ControlActivity>, ControlActivity) -> Unit) =
+        ActivityScenario.launch<ControlActivity>(Intent(context, ControlActivity::class.java)).use { scenario ->
+            var screen: ControlActivity? = null
+            scenario.onActivity { screen = it }
+            instrumentation.waitForIdleSync()
+            body(scenario, screen!!)
+        }
+
+    @Test fun homeShowsTheInviteOnceAfterConnecting() {
+        serviceSays("stopped")
+        home { _, screen ->
+            Thread.sleep(1_500)
+            assertFalse("not before the first connection", shown(screen, "home_report_invite"))
+            assertEquals(ReportInvite.State.WAITING, ReportInvite.state(context))
+            val before = onMain { find(screen, "open_alarms") }
+            val focus = focused(screen)
+            if (tv) assertEquals("nav_0", focus?.tag)
+            serviceSays("connected")
+            eventually("the invite", 5_000) { shown(screen, "home_report_invite") }
+            assertEquals(ReportInvite.State.SHOWING, ReportInvite.state(context))
+            Thread.sleep(2_500)   // two more ticks: nothing is built again
+            assertTrue("the home screen is not rebuilt", before === onMain { find(screen, "open_alarms") })
+            assertTrue("the focus stays", focus === focused(screen))
+            assertEquals(1, onMain { views(screen.window.decorView).count { it.tag == "home_report_invite" } })
+            if (tv) reachable(screen, "home")
+        }
+        serviceSays("stopped")
+        home { _, screen ->
+            assertTrue("it stays until answered, connected or not", shown(screen, "home_report_invite"))
+            if (tv) assertEquals("nav_0", focused(screen)?.tag)
+            if (tv) press(screen, "home_report_dismiss") else click(screen, "home_report_dismiss")
+            assertFalse(shown(screen, "home_report_invite"))
+            if (tv) assertEquals("the focus goes to the main control", context.getString(R.string.probe_start_service), (focused(screen) as? Button)?.text?.toString())
+        }
+        serviceSays("connected")
+        home { _, screen ->
+            Thread.sleep(1_500)
+            assertFalse("never again", shown(screen, "home_report_invite"))
+            assertEquals(ReportInvite.State.DONE, ReportInvite.state(context))
+        }
+    }
+
+    @Test fun reportingFromTheInviteEndsIt() {
+        ReportInvite.connectedSeen(context)
+        home { _, screen ->
+            opens(ReportActivity::class.java) { click(screen, "home_report_open") }
+            assertFalse(shown(screen, "home_report_invite"))
+            assertEquals(ReportInvite.State.DONE, ReportInvite.state(context))
         }
     }
 }

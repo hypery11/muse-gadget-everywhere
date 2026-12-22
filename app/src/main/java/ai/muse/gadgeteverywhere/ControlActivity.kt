@@ -42,6 +42,8 @@ class ControlActivity : Activity() {
     private var homeState: TextView? = null
     private var homeHelp: TextView? = null
     private var serviceButton: Button? = null
+    private var invite: View? = null
+    private var inviteAt = 0
     private var resultView: TextView? = null
     private var details: TextView? = null
     private var lastResult: JSONObject? = null
@@ -143,7 +145,7 @@ class ControlActivity : Activity() {
         page = index.coerceIn(0, 5)
         chat.detach()
         messageField = null; mediaField = null; nameField = null; intervalField = null
-        homeState = null; homeHelp = null; serviceButton = null; castLabel = null; resultView = null; details = null
+        homeState = null; homeHelp = null; serviceButton = null; invite = null; castLabel = null; resultView = null; details = null
         commandButtons.clear(); content.removeAllViews()
         navigation.forEachIndexed { i, button ->
             button.isSelected = i == page
@@ -189,6 +191,8 @@ class ControlActivity : Activity() {
         }
         statusPanel.addView(Ui.actions(this, serviceButton!!, action(R.string.home_pair, command = false) { startActivity(Intent(this, PairActivity::class.java)) }))
         content.addView(statusPanel)
+        inviteAt = content.childCount
+        showInvite()
         content.addView(Ui.sectionTitle(this, getString(R.string.home_try)))
         content.addView(text(R.string.home_try_help))
         content.addView(action(R.string.home_try_card, command = false) { selectPage(1) })
@@ -196,6 +200,28 @@ class ControlActivity : Activity() {
         content.addView(action(R.string.standby_open, command = false) { startActivity(Intent(this, StandbyActivity::class.java)) }.apply { tag = "open_standby" })
         content.addView(Ui.sectionTitle(this, getString(R.string.home_cloud)))
         content.addView(text(R.string.home_cloud_help))
+    }
+    /** Goes in under the status card. It is added to the page as it stands, so the focus and the scroll stay. */
+    private fun showInvite() {
+        if (invite != null || ReportInvite.state(this) != ReportInvite.State.SHOWING) return
+        val card = Ui.card(this).apply {
+            tag = "home_report_invite"
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        }
+        card.addView(Ui.bodyText(this, 18f).apply { setText(R.string.home_report_title); Ui.run { accessibilityHeadingCompat() } })
+        card.addView(text(R.string.home_report_help).apply { setPadding(0, dp(6), 0, dp(8)) })
+        card.addView(Ui.actions(this,
+            action(R.string.home_report_open, true, false) { ReportInvite.reported(this); hideInvite(); ReportActivity.open(this) }
+                .apply { tag = "home_report_open" },
+            action(R.string.home_report_dismiss, command = false) { ReportInvite.dismiss(this); hideInvite() }
+                .apply { tag = "home_report_dismiss" }))
+        invite = card
+        content.addView(card, inviteAt)
+    }
+    private fun hideInvite() {
+        content.removeView(invite)
+        invite = null
+        serviceButton?.requestFocus()   // a remote would otherwise be left wherever Android puts it
     }
     private fun display() {
         heading(R.string.control_display, R.string.display_help)
@@ -281,6 +307,10 @@ class ControlActivity : Activity() {
         update(connection, getString(label)); update(homeState, getString(label))
         val color = getColor(when(state) { "connected" -> R.color.ok; "error" -> R.color.bad; else -> R.color.ink_dim })
         connection.setTextColor(color)
+        if (state == "connected") {
+            ReportInvite.connectedSeen(this)
+            if (page == 0) showInvite()
+        }
         update(homeHelp, getString(when(state) { "connected" -> R.string.home_connected_help; "unpaired" -> R.string.home_unpaired_help; "stopped", "error", "stopping" -> R.string.home_stopped_help; else -> R.string.home_connecting_help }))
         update(serviceButton, getString(if (GadgetService.lastState in listOf("stopped", "error")) R.string.probe_start_service else R.string.stop_service))
     }
