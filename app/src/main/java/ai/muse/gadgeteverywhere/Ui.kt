@@ -48,7 +48,13 @@ object Ui {
             text = title
             textSize = sizeSp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            breakBetweenPhrases()
         }
+    }
+
+    /** A title or a button breaks between phrases, not inside a Japanese word such as 役目 (Android 13 and later). */
+    fun TextView.breakBetweenPhrases() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
     }
 
     fun sectionTitle(context: Context, text: String): TextView {
@@ -79,6 +85,7 @@ object Ui {
                 context.brand(if (primary) R.color.accent_ink else R.color.ink),
             )
             maxLines = 2
+            breakBetweenPhrases()
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) }
         }
     }

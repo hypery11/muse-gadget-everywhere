@@ -182,7 +182,7 @@ class ControlActivity : Activity() {
     private fun home() {
         heading(R.string.home_title, R.string.home_intro)
         val statusPanel = Ui.card(this)
-        homeState = Ui.bodyText(this, 22f).also { statusPanel.addView(it) }
+        homeState = Ui.bodyText(this, 22f).apply { Ui.run { breakBetweenPhrases() } }.also { statusPanel.addView(it) }
         homeHelp = text(R.string.home_stopped_help).also { it.setPadding(0, dp(6), 0, dp(8)); statusPanel.addView(it) }
         serviceButton = action(R.string.probe_start_service, true, false) {
             if (GadgetService.lastState in listOf("stopped", "error")) {
