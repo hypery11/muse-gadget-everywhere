@@ -183,11 +183,11 @@ class ProbeActivity : Activity() {
             val tone = Ui.run {
                 brand(when (check.getString("status")) { "ok" -> R.color.ok; "fail" -> R.color.bad; else -> R.color.warn })
             }
-            val name = check.getString("name")
-            val status = check.getString("status").uppercase()
-            healthRows.addView(Ui.statusRow(this, name, status, tone).first)
+            // In the screen's language; lastReport stays English.
+            val (name, detail, next) = HealthText.render(this, check)
+            healthRows.addView(Ui.statusRow(this, name, HealthText.status(this, check.getString("status")), tone).first)
             healthRows.addView(Ui.bodyText(this, 13f).apply {
-                text = check.getString("detail") + check.getString("next").let { if (it.isEmpty()) "" else "\n" + getString(R.string.health_next, it) }
+                text = detail + if (next.isEmpty()) "" else "\n" + getString(R.string.health_next, next)
                 setTextColor(Ui.run { brand(R.color.ink_dim) })
             })
         }

@@ -401,6 +401,55 @@
     <string name="health_save_failed">Could not save the report.</string>
     <!-- %1$s: what to do about a check. -->
     <string name="health_next">Next: %1$s</string>
+    <!-- HealthText: the result of a check, beside its name on the Health check card. One short word each. -->
+    <string name="health_status_ok">OK</string>
+    <string name="health_status_warn">WARN</string>
+    <string name="health_status_fail">FAIL</string>
+    <!-- HealthText: the checks the service side runs, shown on the Health check card. The shared and saved report keeps the English.
+         "Start service" is the button on the same screen, and "Pair screen" the screen its Pair button opens: use the same words. -->
+    <string name="health_name_pairing">Pairing</string>
+    <string name="health_name_sdk_token">SDK token</string>
+    <string name="health_name_service">Service</string>
+    <string name="health_name_network">Network</string>
+    <string name="health_name_root_cas">Root CAs</string>
+    <string name="health_name_clock">Clock</string>
+    <string name="health_detail_service_connected">The service is connected to Muse.</string>
+    <!-- %1$s: what the service is doing, an English word: connecting, reconnecting or starting. -->
+    <string name="health_detail_service_waiting">The service is %1$s.</string>
+    <string name="health_detail_service_unpaired">The service has no pairing.</string>
+    <string name="health_detail_service_stopped">The service is stopped.</string>
+    <string name="health_detail_service_error">The service stopped after an error.</string>
+    <string name="health_detail_service_unknown">The service has not reported a state yet.</string>
+    <!-- %1$s: one of the sentences above; %2$s: when, in the system's words: "5 minutes ago", "Yesterday" or a date. -->
+    <string name="health_registered">%1$s Last registered with Muse: %2$s.</string>
+    <!-- %1$s: what the Pairing check found, in English; %2$s: the last six characters of the device id. -->
+    <string name="health_device_tail">%1$s Device id ends %2$s.</string>
+    <string name="health_detail_clock_unreachable">Could not read the time from Muse.</string>
+    <string name="health_detail_clock_missing">Muse did not report the time.</string>
+    <!-- %1$d: how many minutes this device's clock is ahead or behind, two or more. -->
+    <plurals name="health_detail_clock_off">
+        <item quantity="one">This device\'s clock is off by %1$d minute.</item>
+        <item quantity="other">This device\'s clock is off by %1$d minutes.</item>
+    </plurals>
+    <string name="health_detail_clock_ok">The clock agrees with Muse.</string>
+    <string name="health_next_pairing_ok">This checks the saved pairing, not whether Muse accepts it.</string>
+    <string name="health_next_pairing_fix">Unpair, then pair again from this app\'s Pair screen with the Muse phone app.</string>
+    <string name="health_next_token_ok">This does not check expiry or revocation.</string>
+    <string name="health_next_token_fix">Enter a fresh SDK token from gadgets.muse.ai in this app\'s settings.</string>
+    <string name="health_next_tcp_ok">TLS, token validity and the Muse connection are not tested.</string>
+    <string name="health_next_tcp_fix">Check this device\'s network connection, date and time, and any proxy.</string>
+    <string name="health_next_cas_ok">The certificate list comes with this app; keep the app up to date.</string>
+    <string name="health_next_cas_fix">Check this device\'s date and time, and update this app to the latest version.</string>
+    <string name="health_next_generic_fix">Check this device\'s network, date and time.</string>
+    <!-- "the network below": the Network check, further down the list. -->
+    <string name="health_next_service_wait">Wait a minute; if it stays this way, check the network below.</string>
+    <string name="health_next_service_pair">Pair this device from the Muse app.</string>
+    <string name="health_next_service_start">Press Start service.</string>
+    <string name="health_next_service_start_report">Press Start service. If it fails again, report the device model.</string>
+    <string name="health_next_service_start_if">Press Start service if it is not running.</string>
+    <string name="health_next_clock_fix_network">Fix the network first; then check the date and time settings.</string>
+    <string name="health_next_clock_check">Check the date and time settings if connecting fails.</string>
+    <string name="health_next_clock_auto">Turn on automatic date and time in the system settings.</string>
     <!-- Doctor: the checks listed on the Health check card, each a name, what was found and what to do next. -->
     <string name="doctor_check_unknown">Android check</string>
     <string name="doctor_unknown_detail">This check could not be read on this device.</string>
@@ -435,7 +484,8 @@
     <string name="doctor_wake_yes">available</string>
     <!-- %1$s: why the feature is missing. Used for Hey Muse and for video calls. -->
     <string name="doctor_wake_no">not available on this device (%1$s)</string>
-    <string name="doctor_wake_no_mic">no microphone</string>
+    <!-- Used for Hey Muse and for video calls. -->
+    <string name="doctor_wake_no_mic">not available on this device (no microphone)</string>
     <string name="doctor_video">Video calls</string>
     <string name="doctor_camera">Camera</string>
     <string name="doctor_camera_yes">A camera is available.</string>

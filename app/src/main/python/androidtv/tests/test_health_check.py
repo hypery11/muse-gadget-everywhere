@@ -1,11 +1,14 @@
 """The on-device health check: ordering, redaction, clock and proxy handling."""
 import json
 import os
+import re
 import socket
 import threading
 import time
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -78,10 +81,12 @@ def test_pac_proxy_is_reported_as_unsupported(files, offline):
 
 
 def serve_date(offset):
+    """A server whose clock is [offset] seconds ahead; with None, one that sends no Date."""
     class Handler(BaseHTTPRequestHandler):
         def do_HEAD(self):
             self.send_response_only(200)
-            self.send_header("Date", formatdate(time.time() + offset, usegmt=True))
+            if offset is not None:
+                self.send_header("Date", formatdate(time.time() + offset, usegmt=True))
             self.end_headers()
 
         def log_message(self, *args):
@@ -224,3 +229,141 @@ def test_root_ca_next_step_says_to_update_the_app(files, offline, monkeypatch):
                             lambda s=status: {"name": "Root CAs", "status": s, "detail": "d", "hint": "h"})
         step = doctor.check_trust_store()["next"]
         assert "app" in step and "system" not in step, (status, step)
+
+
+# The app shows each row by these keys (HealthText.kt); the English text stays for the report.
+KEYS = {"pairing", "sdk_token", "service", "network", "root_cas", "clock"}
+DETAIL_KEYS = {"service_connected", "service_waiting", "service_unpaired", "service_stopped", "service_error",
+               "service_unknown", "clock_unreachable", "clock_missing", "clock_off", "clock_ok"}
+NEXT_KEYS = {"pairing_ok", "pairing_fix", "token_ok", "token_fix", "tcp_ok", "tcp_fix", "cas_ok", "cas_fix",
+             "generic_fix", "service_wait", "service_pair", "service_start", "service_start_report",
+             "service_start_if", "clock_fix_network", "clock_check", "clock_auto"}
+UPSTREAM = {"check_pairing": "Pairing", "check_sdk_token": "SDK token",
+            "check_network": "Muse API TCP", "check_trust_store": "Root CAs"}
+
+
+def clock_from(offset):
+    server = serve_date(offset)
+    try:
+        return doctor.check_clock(f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+
+
+def every_branch(files, monkeypatch):
+    """A row from every branch of doctor.py."""
+    from musegadget import doctor as upstream
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(network, "is_online", lambda timeout=5.0: True)
+    rows = [doctor.check_clock(f"http://127.0.0.1:{closed_port()}")] + [clock_from(o) for o in (None, 600, 5)]
+    monkeypatch.setattr(doctor, "check_clock", lambda api_root=None: rows[0])
+    for state in ("connected", "running", "connecting", "reconnecting", "starting", "unpaired", "stopped", "error", None):
+        rows.append(doctor.check_service({"state": state}))
+    rows.append(doctor.check_service({"state": "connected", "registered_at": int(time.time()) - 300}))
+    pair(files, node_id="gadget-abcdef")
+    rows += doctor.diagnose([], {})[:5]   # upstream's own checks, as they are
+    for status in ("OK", "WARN", "FAIL"):
+        for function, name in UPSTREAM.items():
+            monkeypatch.setattr(upstream, function, lambda *a, n=name, s=status: {
+                "name": n, "status": s, "detail": "upstream's words", "hint": "h"})
+        rows += doctor.diagnose([], {})[:5]
+    # A check upstream named in a way the app does not know.
+    monkeypatch.setattr(upstream, "check_network", lambda: {"name": "Muse API", "status": "FAIL", "detail": "d", "hint": "h"})
+    rows.append(doctor.check_network())
+    return rows
+
+
+def test_every_check_has_keys(files, monkeypatch):
+    rows = every_branch(files, monkeypatch)
+    for row in rows:
+        assert row["key"] in KEYS, row
+        assert row["next_key"] in NEXT_KEYS if row["next"] else row["next_key"] == "", row
+        assert isinstance(row["args"], list), row
+        if row["key"] in ("service", "clock"):   # our own words
+            assert row["detail_key"] in DETAIL_KEYS, row
+        else:   # upstream's words have no key
+            assert row["detail_key"] == "", row
+    assert {r["key"] for r in rows} == KEYS
+    assert {r["detail_key"] for r in rows} - {""} == DETAIL_KEYS
+    assert {r["next_key"] for r in rows} - {""} == NEXT_KEYS
+    assert next(r for r in rows if r["detail_key"] == "service_waiting")["args"] == ["connecting"]
+    off = next(r for r in rows if r["detail_key"] == "clock_off")["args"]
+    assert len(off) == 1 and isinstance(off[0], int) and 9 <= off[0] <= 10
+    registered = [r["registered_at"] for r in rows if "registered_at" in r]
+    assert len(registered) == 1 and isinstance(registered[0], int) and abs(time.time() - 300 - registered[0]) < 10
+    assert {r.get("device_tail") for r in rows if r["key"] == "pairing"} == {"abcdef"}
+
+
+def test_english_report_is_unchanged(files, monkeypatch):
+    """The report says word for word what it said before the rows had keys."""
+    from musegadget import doctor as upstream
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    pair(files, node_id="gadget-abcdef")
+    monkeypatch.setattr(upstream, "check_network", lambda: {
+        "name": "Muse API TCP", "status": "FAIL", "detail": "Could not connect.", "hint": "h"})
+    monkeypatch.setattr(upstream, "check_trust_store", lambda: {
+        "name": "Root CAs", "status": "OK", "detail": "Found 140 roots.", "hint": "h"})
+    android = [{"name": "Notifications", "status": "ok", "detail": "Notifications are allowed.", "next": ""}]
+    server = serve_date(630)
+    try:
+        checks = doctor.diagnose(android, {"state": "reconnecting", "registered_at": int(time.time()) - 300},
+                                 f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+    assert doctor.report(checks, "1.0") == (
+        "Muse Gadget 1.0 health check\n"
+        "OK Pairing: Device tokens are saved. Device id ends abcdef. — This checks the saved pairing, not whether Muse accepts it.\n"
+        "OK SDK token: SDK token format is valid. — This does not check expiry or revocation.\n"
+        "WARN Service: The service is reconnecting. Last registered with Muse 5 minutes ago. — Wait a minute; if it stays this way, check the network below.\n"
+        "FAIL Network: Could not connect. — Check this device's network connection, date and time, and any proxy.\n"
+        "OK Root CAs: Found 140 roots. — The certificate list comes with this app; keep the app up to date.\n"
+        "WARN Clock: This device's clock is off by 10 minutes. — Turn on automatic date and time in the system settings.\n"
+        "OK Notifications: Notifications are allowed.")
+
+
+MAIN = Path(__file__).resolve().parents[3]
+
+
+def android_table(kotlin, name):
+    block = re.search(rf"val {name} = mapOf\((.*?)\n    \)", kotlin, re.S)
+    assert block, f"{name} in HealthText.kt"
+    return dict(re.findall(r'"(\w+)" to R\.(?:string|plurals)\.(\w+)', block.group(1)))
+
+
+def english_strings():
+    """strings.xml: name -> text, or for plurals name -> {quantity: text}."""
+    unescape = lambda text: re.sub(r"\\(.)", r"\1", text)
+    found = {}
+    for element in ET.parse(MAIN / "res/values/strings.xml").getroot():
+        if element.tag == "string":
+            found[element.get("name")] = unescape("".join(element.itertext()))
+        elif element.tag == "plurals":
+            found[element.get("name")] = {i.get("quantity"): unescape("".join(i.itertext())) for i in element}
+    return found
+
+
+def fill(text, args):
+    return re.sub(r"%(\d)\$[sd]", lambda m: str(args[int(m.group(1)) - 1]), text)
+
+
+def test_every_key_has_android_text(files, monkeypatch):
+    """Each key doctor.py sends is in HealthText.kt's tables, and its English text there is what doctor.py says."""
+    kotlin = (MAIN / "java/ai/muse/gadgeteverywhere/HealthText.kt").read_text(encoding="utf-8")
+    names, details, nexts = (android_table(kotlin, t) for t in ("NAMES", "DETAILS", "NEXTS"))
+    assert set(names) == KEYS and set(details) == DETAIL_KEYS and set(nexts) == NEXT_KEYS
+    strings = english_strings()
+    for row in every_branch(files, monkeypatch):
+        assert strings[names[row["key"]]] == row["name"], row
+        if row["detail_key"]:
+            text = strings[details[row["detail_key"]]]
+            if isinstance(text, dict):   # plurals
+                text = text["one" if row["args"][0] == 1 else "other"]
+            text = fill(text, row["args"])
+            if "registered_at" in row:   # the app says when in the system's words
+                assert strings["health_registered"].startswith("%1$s ") and row["detail"].startswith(text + " "), row
+            else:
+                assert text == row["detail"], row
+        if row.get("device_tail"):
+            assert row["detail"].endswith(fill(strings["health_device_tail"], ["", row["device_tail"]])), row
+        if row["next_key"]:
+            assert strings[nexts[row["next_key"]]] == row["next"], row

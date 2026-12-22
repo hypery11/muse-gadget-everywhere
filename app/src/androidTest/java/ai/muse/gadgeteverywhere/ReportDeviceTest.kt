@@ -87,7 +87,7 @@ class ReportDeviceTest {
         ProbeActivity.diagnoser = {
             gate.await(20, TimeUnit.SECONDS)
             val checks = JSONArray()
-            for (line in health) checks.put(JSONObject().put("name", line.name).put("status", line.status).put("detail", "Seen from 192.168.1.20").put("next", ""))
+            for (line in health) checks.put(JSONObject().put("name", line.name).put("key", line.name.lowercase()).put("status", line.status).put("detail", "Seen from 192.168.1.20").put("next", ""))
             JSONObject().put("checks", checks).put("report", "r")
         }
     }
@@ -221,6 +221,19 @@ class ReportDeviceTest {
             assertFalse("no details: $text", "192.168" in text)
             assertEquals(DeviceReport.plainText(facts(), skipped, health), text)
             assertTrue(onMain { find(screen, "report_continue")!!.isEnabled })
+        }
+    }
+
+    @Test fun thePairingCheckIsFoundByItsKey() {
+        val named = { key: String, name: String, status: String -> JSONObject().put("key", key).put("name", name).put("status", status) }
+        ProbeActivity.diagnoser = {
+            JSONObject().put("report", "r").put("checks", JSONArray().put(named("", "Pairing", "fail")).put(named("pairing", "Saved pairing", "ok")))
+        }
+        report { scenario ->
+            val screen = scenario.screen()
+            click(screen, "report_skip_test")
+            val text = preview(screen)
+            assertTrue(text, "Paired: yes" in text)
         }
     }
 

@@ -132,7 +132,7 @@ class ReportActivity : Activity() {
             val check = checks!!.optJSONObject(i) ?: continue
             val line = HealthLine(check.optString("status"), check.optString("name"))
             lines.add(line)
-            if (line.name == "Pairing") pairing = line.status == "ok"
+            if (check.optString("key") == "pairing") pairing = line.status == "ok"
         }
         health = lines
         paired = pairing
