@@ -666,6 +666,8 @@
     <!-- %1$s: the day and time it rings next; %2$s: the days it repeats on. -->
     <string name="alarms_repeats">%1$s. Repeats: %2$s</string>
     <string name="alarms_every_day">every day</string>
+    <!-- Between the days of alarms_repeats, such as Mon, Tue, Wed. Keep the quotes: they keep the space. -->
+    <string name="alarms_day_separator">", "</string>
     <!-- %1$s: the time and, if it has one, the name of the alarm. -->
     <string name="alarms_missed">Missed while this device was off: %1$s</string>
     <!-- short: button label -->

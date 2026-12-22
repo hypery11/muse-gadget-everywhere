@@ -71,7 +71,7 @@ class AlarmsActivity : Activity() {
     private fun onDays(days: Set<Int>): String {
         if (days.size == 7) return getString(R.string.alarms_every_day)
         val names = java.text.DateFormatSymbols.getInstance().shortWeekdays
-        return days.sorted().joinToString(", ") { names[it % 7 + 1] }
+        return days.sorted().joinToString(getString(R.string.alarms_day_separator)) { names[it % 7 + 1] }
     }
 
     private fun refresh() {

@@ -507,6 +507,7 @@
     <string name="alarms_set">%1$s に鳴ります</string>
     <string name="alarms_repeats">%1$s。繰り返し：%2$s</string>
     <string name="alarms_every_day">毎日</string>
+    <string name="alarms_day_separator">、</string>
     <string name="alarms_missed">このデバイスの電源オフ中に鳴らなかったアラーム：%1$s</string>
     <string name="alarms_delete">削除</string>
     <string name="alarms_delete_one">%1$s を削除</string>

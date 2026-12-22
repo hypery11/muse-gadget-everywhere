@@ -507,6 +507,7 @@
     <string name="alarms_set">將於 %1$s 響鈴</string>
     <string name="alarms_repeats">%1$s。重複：%2$s</string>
     <string name="alarms_every_day">每天</string>
+    <string name="alarms_day_separator">、</string>
     <string name="alarms_missed">裝置關機期間錯過：%1$s</string>
     <string name="alarms_delete">刪除</string>
     <string name="alarms_delete_one">刪除 %1$s</string>
