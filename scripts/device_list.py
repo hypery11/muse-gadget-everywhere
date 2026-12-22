@@ -18,7 +18,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 
-PROJECT = 'https://github.com/hypery11/muse-gadget-everywhere'
+REPO = 'hypery11/muse-gadget-everywhere'
+PROJECT = f'https://github.com/{REPO}'
 FORM = f'{PROJECT}/issues/new?template=device_report.yml'
 
 # Form checkbox label -> short name, in the order the page lists them.
@@ -39,7 +40,7 @@ TESTED = {
 }
 OVERALL = {'Everything I tried worked': 'worked', "Some things didn't work": 'partly', "It didn't work": 'failed'}
 GROUPS = {'TV': 'TVs', 'Tablet': 'Tablets', 'Phone': 'Phones', 'Other': 'Other', '': 'Unknown type'}
-# Reports written before the form asked for these.
+# Reports written before the form asked for these, by issue number in REPO only.
 LEGACY = {
     2: {'device': 'Meta Portal (1st gen)', 'android': '9', 'kind': 'Other', 'overall': 'failed',
         'tested': ['Pairing'], 'version': '0.3'},
@@ -94,6 +95,13 @@ def _find(pattern: str, text: str) -> str:
     return match[1] if match else ''
 
 
+def _is_ours(issue: dict) -> bool:
+    url = (issue.get('repository_url') or '').lower()
+    if url:
+        return url == f'https://api.github.com/repos/{REPO}'
+    return (issue.get('html_url') or '').lower().startswith(f'{PROJECT}/issues/')
+
+
 def from_issue(issue: dict) -> Report | None:
     labels = {label['name'].lower() for label in issue.get('labels', [])}
     if 'pull_request' in issue or labels & {'invalid', 'duplicate'}:
@@ -111,7 +119,8 @@ def from_issue(issue: dict) -> Report | None:
         'version': _find(r'(?<![\d.])(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?(?:-(?:alpha|beta|rc)(?:\.\d{1,3})?)?)(?!\.?\d)',
                          fields.get('App version / build / ABI / page size', '')),
     }
-    values.update(LEGACY.get(issue['number'], {}))
+    if _is_ours(issue):
+        values.update(LEGACY.get(issue['number'], {}))
     return Report(number=issue['number'], **values)
 
 
@@ -163,7 +172,7 @@ def _row(reports: list[Report]) -> str:
         cell(_model(reports[0].device)),
         _join([cell(v) for v in sorted({r.android for r in reports if r.android}, key=_number_order)]),
         ' · '.join(results),
-        _join([name for name in TESTED.values() if name in tested]),
+        ', '.join(name for name in TESTED.values() if name in tested) or '—',  # our own words, so no limit
         _join([cell(v) for v in sorted({r.version for r in reports if r.version}, key=_number_order)]),
         ', '.join(f'[#{r.number}]({PROJECT}/issues/{r.number})' for r in reports),
     ]
@@ -215,7 +224,8 @@ def fetch(repo: str, token: str) -> list[dict]:
         if len(batch) < 100:
             break
         page += 1
-    for number in sorted(LEGACY.keys() - {issue['number'] for issue in issues}):
+    legacy = LEGACY.keys() if repo.lower() == REPO else set()
+    for number in sorted(legacy - {issue['number'] for issue in issues}):
         try:
             issues.append(get(f'issues/{number}'))
         except urllib.error.HTTPError as error:

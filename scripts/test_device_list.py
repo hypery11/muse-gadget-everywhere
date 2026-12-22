@@ -34,8 +34,9 @@ def body(device, kind='Phone', overall=OVERALL[0], ticked=('Install and launch',
     return '\n\n'.join(f'### {title}\n\n{value}' for title, value in fields)
 
 
-def issue(number, text, labels=('device-report',), **extra):
-    return {'number': number, 'body': text, 'labels': [{'name': name} for name in labels], **extra}
+def issue(number, text, labels=('device-report',), repo='hypery11/muse-gadget-everywhere', **extra):
+    return {'number': number, 'body': text, 'labels': [{'name': name} for name in labels],
+            'repository_url': f'https://api.github.com/repos/{repo}', **extra}
 
 
 def report(number, device, **kwargs):
@@ -125,6 +126,16 @@ class ParseTest(unittest.TestCase):
             old = device_list.from_issue(issue(number, ISSUE_3))
             self.assertEqual((old.kind, old.overall), ('Tablet', 'worked'))
 
+    def test_legacy_rows_are_only_for_this_repository(self):
+        fork = device_list.from_issue(issue(3, ISSUE_3, repo='someone/muse-gadget-everywhere'))
+        self.assertEqual((fork.kind, fork.overall, fork.android), ('', '', '15'))
+        anonymous = {'number': 3, 'body': ISSUE_3, 'labels': []}
+        self.assertEqual(device_list.from_issue(anonymous).kind, '')
+        by_page = dict(anonymous, html_url='https://github.com/hypery11/muse-gadget-everywhere/issues/3')
+        self.assertEqual(device_list.from_issue(by_page).kind, 'Tablet')
+        other = dict(anonymous, html_url='https://github.com/someone/muse-gadget-everywhere/issues/3')
+        self.assertEqual(device_list.from_issue(other).kind, '')
+
     def test_excluded_labels_and_pull_requests_are_skipped(self):
         text = body('Pixel 8, Android 14')
         self.assertIsNotNone(device_list.from_issue(issue(9, text)))
@@ -175,7 +186,7 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(len(table), 3, text)
             row = rows(page)[0]
             self.assertEqual(len(row), 6, text)
-            for cell in row[:5]:
+            for cell in (row[0], row[1], row[4]):
                 self.assertNotRegex(cell, r'(?<!\\)\|', text)
                 self.assertNotIn('<', cell, text)
                 self.assertNotIn('](', cell, text)
@@ -197,12 +208,9 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(device_list.cell('Alldocube iPlay_40'), 'Alldocube iPlay\\_40')
         self.assertEqual(device_list.cell(''), '—')
 
-    def test_long_tested_list_is_cut_between_names(self):
+    def test_every_tested_item_is_listed(self):
         tested = rows(device_list.render([report(9, 'Pixel 8', ticked=ALL_BOXES)]))[0][3]
-        self.assertLessEqual(len(tested), 80)
-        names, more = tested.rsplit(', +', 1)
-        self.assertEqual(names.split(', '), SHORT_NAMES[:len(names.split(', '))])
-        self.assertEqual(more, f'{13 - len(names.split(", "))} more')
+        self.assertEqual(tested.split(', '), SHORT_NAMES)
 
     def test_wanted_entry_disappears_when_reported(self):
         def wanted(*reports):
@@ -253,9 +261,20 @@ class FetchTest(unittest.TestCase):
             return io.BytesIO(json.dumps(pages[int(re.search(r'[?&]page=(\d+)', url)[1])]).encode())
 
         with mock.patch('urllib.request.urlopen', fake):
-            numbers = [item['number'] for item in device_list.fetch('o/r', 'TOKEN')]
+            numbers = [item['number'] for item in device_list.fetch('hypery11/muse-gadget-everywhere', 'TOKEN')]
         self.assertEqual(numbers, [*range(100, 200), 3, 200, 2])
         self.assertTrue(all(r.get_header('Authorization') == 'Bearer TOKEN' for r in seen))
+
+    def test_a_fork_gets_no_legacy_issues(self):
+        seen = []
+
+        def fake(request, timeout=None):
+            seen.append(request.full_url)
+            return io.BytesIO(b'[]')
+
+        with mock.patch('urllib.request.urlopen', fake):
+            self.assertEqual(device_list.fetch('someone/muse-gadget-everywhere', ''), [])
+        self.assertEqual(len(seen), 1)
 
     def test_server_errors_are_not_swallowed(self):
         error = urllib.error.HTTPError('u', 500, 'boom', {}, io.BytesIO())
