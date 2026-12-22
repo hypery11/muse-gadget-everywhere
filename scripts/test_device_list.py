@@ -328,6 +328,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('\n  issues:\n    types: [opened, edited, closed, reopened, labeled, unlabeled, deleted]\n', text)
         self.assertIn("\n  schedule:\n    - cron: '17 3 * * 1'\n", text)
         self.assertIn('\n  workflow_dispatch:\n', text)
+        self.assertIn('\n  list:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n', text)
         # Anyone can open an issue, so nothing from the event may reach a step.
         self.assertNotIn('github.event', text)
         # The same pinned, checksummed scan as CI.

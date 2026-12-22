@@ -1,6 +1,7 @@
+# This workflow commits to main by itself: it rebuilds docs/DEVICES.md whenever a device report changes, and
+# once a week. Fetch and rebase main before tagging a release (docs/PUBLISHING.md).
 name: devices
 
-# Rebuilds docs/DEVICES.md from the device reports and commits it to main.
 on:
   issues:
     types: [opened, edited, closed, reopened, labeled, unlabeled, deleted]
@@ -19,6 +20,7 @@ concurrency:
 jobs:
   list:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

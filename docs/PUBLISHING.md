@@ -14,3 +14,12 @@ Before a pull request:
 Build artifacts should contain the APK and checksum only. Account data and release-signing keys do not belong in APK assets or CI uploads. A debug signing key is a development credential, not a production identity.
 
 If a real credential is exposed, revoke or rotate it first and follow [GitHub’s removal procedure](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). Deleting the latest file does not remove existing clones, old commits or cached copies.
+
+## Releasing
+
+The [devices workflow](../.github/workflows/devices.yml) commits the device list to `main` by itself whenever a device report changes, so `main` on GitHub can move while a release is being prepared.
+
+1. Fetch and rebase `main` before tagging: `git fetch origin` and `git rebase origin/main`.
+2. Tag the release commit. Never rebase a tagged commit; if `main` moved after tagging, delete the tag, rebase and tag again.
+3. Push `main` and the tag, then check them with `git ls-remote origin refs/heads/main refs/tags/<tag>`: both lines must show the same commit.
+4. Publish the GitHub release only after that.
