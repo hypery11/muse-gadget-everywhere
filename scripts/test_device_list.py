@@ -110,6 +110,14 @@ class ParseTest(unittest.TestCase):
                      'App version / build / ABI / page size', 'What did you actually test?', 'Overall result']:
             self.assertIn(text, form)
 
+    def test_the_app_report_may_span_lines(self):
+        form = (pathlib.Path(__file__).resolve().parents[1] / '.github/ISSUE_TEMPLATE/device_report.yml').read_text()
+        self.assertIn('- type: textarea\n    id: app_report\n', form)
+        text = body('Pixel 8, Android 14') + '\n\n### Filled in by the app\n\nApp 9.9.9\nAndroid 3\n- [x] Cast'
+        self.assertEqual(device_list.parse_form(text)['Filled in by the app'], 'App 9.9.9\nAndroid 3\n- [x] Cast')
+        parsed = device_list.from_issue(issue(9, text))
+        self.assertEqual((parsed.android, parsed.version, parsed.tested), ('14', '0.6.0', ['Install']))
+
     def test_overall_and_kind_map_to_words(self):
         for option, word in zip(OVERALL, ['worked', 'partly', 'failed']):
             self.assertEqual(report(9, 'Pixel 8', overall=option).overall, word)

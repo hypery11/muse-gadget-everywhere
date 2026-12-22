@@ -69,7 +69,7 @@ body:
         - It didn't work
     validations:
       required: true
-  - type: input
+  - type: textarea
     id: app_report
     attributes:
       label: Filled in by the app
