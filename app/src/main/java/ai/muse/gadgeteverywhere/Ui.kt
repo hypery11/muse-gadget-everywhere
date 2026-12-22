@@ -33,16 +33,16 @@ object Ui {
         }
     }
 
-    /** Two-tone brand title: [a] in ink, [b] in accent. */
+    /** Two-tone brand title: [a] in ink, [b] in accent, joined as [TwoTone.join] says. */
     fun twoToneTitle(context: Context, a: String, b: String, sizeSp: Float): TextView {
-        val title = SpannableString("$a $b")
+        val title = SpannableString(TwoTone.join(a, b))
         title.setSpan(
             ForegroundColorSpan(context.brand(R.color.ink)),
             0, a.length, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
         )
         title.setSpan(
             ForegroundColorSpan(context.brand(R.color.accent)),
-            a.length + 1, title.length, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
+            TwoTone.accentStart(a, b), title.length, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
         )
         return TextView(context).apply {
             text = title

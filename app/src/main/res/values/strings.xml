@@ -9,7 +9,8 @@
     <string name="err_no_detail">no detail</string>
 
     <!-- PairActivity: the one screen every user reads. -->
-    <!-- The first half of the two-colour title of the Pair screen; a space and pair_title_b follow. -->
+    <!-- The first half of the two-colour title of the Pair screen; pair_title_b follows, after a space
+         (none where Chinese or Japanese meets it). -->
     <string name="pair_title_a">Pair this</string>
     <!-- The second half of the title, after pair_title_a. -->
     <string name="pair_title_b">device</string>
@@ -132,7 +133,8 @@
     <!-- LicensesActivity: open-source licenses, and the button in Settings that opens it. -->
     <!-- short: button label -->
     <string name="licenses_row">Open-source licenses</string>
-    <!-- The first half of the two-colour title; a space and licenses_title_b follow. -->
+    <!-- The first half of the two-colour title; licenses_title_b follows, after a space (none where Chinese or
+         Japanese meets it). -->
     <string name="licenses_title_a">Open-source</string>
     <!-- The second half of the title. -->
     <string name="licenses_title_b">licenses</string>
@@ -170,7 +172,8 @@
     <string name="voice_send">Send to Muse</string>
     <!-- short: button label -->
     <string name="voice_local_action">Run local voice action</string>
-    <!-- The words after "Local commands:" are what the app understands: keep them as they are. -->
+    <!-- Keep only the command words as they are, because the app understands just these: pause / resume / stop,
+         暫停 / 繼續 / 停止 and scene. Translate "or" and the rest of the sentence. -->
     <string name="voice_local_commands">Local commands: pause / resume / stop, 暫停 / 繼續 / 停止, or scene NAME.</string>
     <string name="voice_unavailable">Speech recognition is unavailable. Install or configure a speech engine.</string>
     <string name="voice_recording">Listening…</string>
@@ -424,6 +427,7 @@
     <string name="health_registered">%1$s Last registered with Muse: %2$s.</string>
     <!-- %1$s: what the Pairing check found, in English; %2$s: the last six characters of the device id. -->
     <string name="health_device_tail">%1$s Device id ends %2$s.</string>
+    <!-- What the Clock check found. -->
     <string name="health_detail_clock_unreachable">Could not read the time from Muse.</string>
     <string name="health_detail_clock_missing">Muse did not report the time.</string>
     <!-- %1$d: how many minutes this device's clock is ahead or behind, two or more. -->
@@ -431,7 +435,9 @@
         <item quantity="one">This device\'s clock is off by %1$d minute.</item>
         <item quantity="other">This device\'s clock is off by %1$d minutes.</item>
     </plurals>
+    <!-- What the Clock check found when the clock is right. -->
     <string name="health_detail_clock_ok">The clock agrees with Muse.</string>
+    <!-- What to do next, shown after "Next:" under a check. -->
     <string name="health_next_pairing_ok">This checks the saved pairing, not whether Muse accepts it.</string>
     <string name="health_next_pairing_fix">Unpair, then pair again from this app\'s Pair screen with the Muse phone app.</string>
     <string name="health_next_token_ok">This does not check expiry or revocation.</string>
@@ -443,6 +449,7 @@
     <string name="health_next_generic_fix">Check this device\'s network, date and time.</string>
     <!-- "the network below": the Network check, further down the list. -->
     <string name="health_next_service_wait">Wait a minute; if it stays this way, check the network below.</string>
+    <!-- What to do next, continued. -->
     <string name="health_next_service_pair">Pair this device from the Muse app.</string>
     <string name="health_next_service_start">Press Start service.</string>
     <string name="health_next_service_start_report">Press Start service. If it fails again, report the device model.</string>
@@ -554,7 +561,8 @@
     <string name="chat_voice_permission">Voice notes need microphone permission.</string>
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
     <string name="chat_call_needs_mic">Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset.</string>
-    <!-- CallActivity: a voice or video call. The first half of the two-colour title; a space and call_title_b follow. -->
+    <!-- CallActivity: a voice or video call. The first half of the two-colour title; call_title_b follows, after
+         a space (none where Chinese or Japanese meets it). -->
     <string name="call_title_a">Call</string>
     <!-- The second half of the title: the name Muse. -->
     <string name="call_title_b">Muse</string>
