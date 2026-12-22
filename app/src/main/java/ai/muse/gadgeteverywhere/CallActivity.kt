@@ -313,7 +313,7 @@ class CallActivity : Activity(), MuseScreen {
         })
         showVideo(active && CallSession.isVideo, statusText)
         status.text = statusText   // after that: a screen reader hears it only when its view is in the window
-        val end = if (state == "ended" && !refused) CallSession.endMessage else null
+        val end = if (state == "ended" && !refused) CallSession.endText(this) else null
         val text = when {
             permissionNote && !active -> getString(R.string.call_needs_permission)
             end != null && end != getString(R.string.call_state_ended) -> end

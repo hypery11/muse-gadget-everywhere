@@ -334,6 +334,16 @@ object CallSession {
         liveChanged(app)
     }
 
+    /**
+     * [endMessage] in [context]'s language: the app's own words for how a call ended are looked up again, for a screen that
+     * opens after the app changed its language. A failure's words stay as they came.
+     */
+    fun endText(context: Context): String? = when (val reason = endReason) {
+        null, "error", "refused" -> endMessage
+        "no_mic" -> context.getString(R.string.chat_call_needs_mic)
+        else -> messageFor(context, reason)
+    }
+
     private fun messageFor(app: Context, reason: String): String = app.getString(when (reason) {
         "remote_end", "remote_stop" -> R.string.call_end_remote
         "idle_timeout" -> R.string.call_end_idle
