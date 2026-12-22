@@ -89,8 +89,11 @@ def check(res):
         match = LOCALE_FOLDER.match(folder.name)
         if match:
             read(folder, locales[match.group(1)], errors)
+    for locale in sorted(COMPLETE - locales.keys()):
+        errors.append(f'{locale}: no values-{locale} folder; every string must be translated')
     for locale, translated in sorted(locales.items()):
-        if translated:   # a folder of colors or sizes for a language is not a translation
+        # A complete language with no strings misses every one; for any other, a folder of colors or sizes is not a translation.
+        if translated or locale in COMPLETE:
             check_locale(locale, english, translated, errors, warnings)
     return errors, warnings
 

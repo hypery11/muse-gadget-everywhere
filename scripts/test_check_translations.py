@@ -2,6 +2,7 @@
 import contextlib
 import io
 import pathlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,8 @@ class CheckTranslationsTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.res = pathlib.Path(folder.name)
         self.write('values', ENGLISH)
+        for locale in check_translations.COMPLETE:   # they must exist; each test changes the one it is about
+            self.write(f'values-{locale}', TRANSLATED)
 
     def write(self, folder, body, name='strings.xml'):
         target = self.res / folder
@@ -71,6 +74,27 @@ class CheckTranslationsTest(unittest.TestCase):
         self.write('values-ja', TRANSLATED.split('<plurals')[0])
         self.assert_fails('ja', 'found')
 
+    def test_missing_complete_folder_fails(self):
+        for locale in sorted(check_translations.COMPLETE):
+            with self.subTest(locale):
+                shutil.rmtree(self.res / f'values-{locale}')
+                self.assert_fails(f'{locale}: no values-{locale} folder')
+                self.write(f'values-{locale}', TRANSLATED)
+
+    def test_empty_complete_file_lists_every_key_as_missing(self):
+        for empty in ('<resources/>', '<resources></resources>', '<resources><color name="c">#fff</color></resources>'):
+            with self.subTest(empty):
+                (self.res / 'values-ja' / 'strings.xml').write_text(
+                    f'<?xml version="1.0" encoding="utf-8"?>\n{empty}\n', encoding='utf-8')
+                self.assert_fails('ja: app_name: missing', 'ja: hello: missing', 'ja: found: missing')
+
+    def test_empty_other_locale_folder_is_no_translation(self):
+        self.write('values-fr', '')
+        self.write('values-de', '<color name="c">#fff</color>', name='colors.xml')
+        out = self.assert_passes()
+        self.assertNotIn('fr:', out)
+        self.assertNotIn('de:', out)
+
     def test_missing_in_other_locale_warns(self):
         self.write('values-fr', '<string name="hello">Bonjour</string>')
         out = self.assert_passes()
@@ -93,6 +117,8 @@ class CheckTranslationsTest(unittest.TestCase):
 
     def check_pair(self, english, translated):
         self.write('values', f'<string name="s">{english}</string>')
+        for locale in check_translations.COMPLETE:
+            self.write(f'values-{locale}', f'<string name="s">{english}</string>')
         self.write('values-fr', f'<string name="s">{translated}</string>')
         return self.run_check()
 
