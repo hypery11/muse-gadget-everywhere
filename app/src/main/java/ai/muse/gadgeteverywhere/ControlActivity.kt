@@ -82,6 +82,14 @@ class ControlActivity : Activity() {
         }
         sidebar.addView(brand)
         sidebar.addView(connection)
+        if (wide) {
+            // Under the status, not below the buttons, where a TV screen cut it off.
+            connection.setPadding(0, dp(6), 0, 0)
+            sidebar.addView(Ui.bodyText(this, 12f).apply {
+                text = getString(R.string.probe_version, Ui.appVersion(this@ControlActivity))
+                setTextColor(getColor(R.color.ink_dim)); setPadding(0, dp(2), 0, dp(16))
+            })
+        }
         val nav = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             if (!wide) setPadding(0, dp(8), 0, 0)
@@ -119,10 +127,6 @@ class ControlActivity : Activity() {
         }
         if (wide) {
             sidebar.addView(nav)
-            sidebar.addView(Ui.bodyText(this, 12f).apply {
-                text = getString(R.string.probe_version, Ui.appVersion(this@ControlActivity))
-                setTextColor(getColor(R.color.ink_dim)); setPadding(0, dp(20), 0, 0)
-            })
             // A short landscape or enlarged text can scroll the rail without losing destinations.
             root.addView(ScrollView(this).apply { addView(sidebar) }, LinearLayout.LayoutParams(dp(180), -1).apply { marginEnd = dp(32) })
             root.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
