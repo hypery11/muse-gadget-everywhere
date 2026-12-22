@@ -240,6 +240,17 @@ class PairActivity : Activity() {
         if (currentFocus == null) startButton.requestFocus()
     }
 
+    /**
+     * Any thread. The setup window is over: with a pairing, or closed without one, when its ten minutes ended or Muse went
+     * away. That is how pairing fails most, so it offers the report too, unless the person has left the screen.
+     */
+    internal fun pairingEnded(paired: Boolean) {
+        if (paired) {
+            runOnUiThread { if (!closed) showContinueButton() }
+            setStatus(getString(R.string.pair_paired))
+        } else showFailure(getString(R.string.pair_window_closed))
+    }
+
     private fun runPairing() {
         try {
             Startup.ensurePython(this)
@@ -283,11 +294,7 @@ class PairActivity : Activity() {
             val paired = py.getModule("androidtv.pairing")
                 .callAttr("run_pairing", transport, filesDir, sdkToken, 600)
                 .toJava(Boolean::class.java)
-            if (paired) runOnUiThread { if (!closed) showContinueButton() }
-            setStatus(
-                if (paired) getString(R.string.pair_paired)
-                else getString(R.string.pair_window_closed),
-            )
+            pairingEnded(paired)
         } catch (e: Exception) {
             val detail = e.message?.let { ErrorText.translated(this, it) } ?: getString(R.string.err_no_detail)
             showFailure(getString(R.string.pair_failed, e.javaClass.simpleName, detail))

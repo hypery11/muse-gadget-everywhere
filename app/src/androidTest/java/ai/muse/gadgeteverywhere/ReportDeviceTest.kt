@@ -203,6 +203,19 @@ class ReportDeviceTest {
         }
     }
 
+    /** The ten minutes of the setup window ended, or Muse went away, without a pairing: the way pairing fails most. */
+    @Test fun pairFailureOffersAReportWhenTheWindowCloses() {
+        ActivityScenario.launch<PairActivity>(Intent(context, PairActivity::class.java)).use { scenario ->
+            var screen: PairActivity? = null
+            scenario.onActivity { screen = it }
+            val pair = screen!!
+            onMain { pair.pairingEnded(false) }
+            assertEquals(context.getString(R.string.pair_window_closed), text(pair, "pair_status"))
+            assertTrue(shown(pair, "pair_report"))
+            opens(ReportActivity::class.java) { click(pair, "pair_report") }
+        }
+    }
+
     @Test fun skippingTheSelfTestShowsAnEnglishPreview() {
         gate = CountDownLatch(1)
         report { scenario ->
