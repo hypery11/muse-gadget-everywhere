@@ -123,7 +123,7 @@
     <string name="mqtt_prefix">MQTT topic prefix (default muse)</string>
     <string name="mqtt_user">MQTT username</string>
     <string name="mqtt_password">MQTT password</string>
-    <string name="mqtt_tls">Verify TLS for MQTT</string>
+    <string name="mqtt_tls">Use TLS for MQTT and verify certificates</string>
     <string name="mqtt_publish">Allow MQTT publishing</string>
     <string name="notify_muse">Forward device events to Muse</string>
     <string name="developer_mode">Trusted developer shell</string>
@@ -416,9 +416,11 @@
     <string name="health_name_network">Network</string>
     <string name="health_name_root_cas">Root CAs</string>
     <string name="health_name_clock">Clock</string>
+    <!-- What the Service check found. -->
     <string name="health_detail_service_connected">The service is connected to Muse.</string>
     <!-- %1$s: what the service is doing, an English word: connecting, reconnecting or starting. -->
     <string name="health_detail_service_waiting">The service is %1$s.</string>
+    <!-- What the Service check found, continued. -->
     <string name="health_detail_service_unpaired">The service has no pairing.</string>
     <string name="health_detail_service_stopped">The service is stopped.</string>
     <string name="health_detail_service_error">The service stopped after an error.</string>
@@ -437,7 +439,8 @@
     </plurals>
     <!-- What the Clock check found when the clock is right. -->
     <string name="health_detail_clock_ok">The clock agrees with Muse.</string>
-    <!-- What to do next, shown after "Next:" under a check. -->
+    <!-- What to do next, shown after "Next:" under a check. Use the same words as the Start service button and
+         the Pair screen. -->
     <string name="health_next_pairing_ok">This checks the saved pairing, not whether Muse accepts it.</string>
     <string name="health_next_pairing_fix">Unpair, then pair again from this app\'s Pair screen with the Muse phone app.</string>
     <string name="health_next_token_ok">This does not check expiry or revocation.</string>
@@ -449,7 +452,7 @@
     <string name="health_next_generic_fix">Check this device\'s network, date and time.</string>
     <!-- "the network below": the Network check, further down the list. -->
     <string name="health_next_service_wait">Wait a minute; if it stays this way, check the network below.</string>
-    <!-- What to do next, continued. -->
+    <!-- What to do next, continued. Use the same words as the Start service button and the Pair screen. -->
     <string name="health_next_service_pair">Pair this device from the Muse app.</string>
     <string name="health_next_service_start">Press Start service.</string>
     <string name="health_next_service_start_report">Press Start service. If it fails again, report the device model.</string>
