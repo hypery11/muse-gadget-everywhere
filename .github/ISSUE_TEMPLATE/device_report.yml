@@ -14,6 +14,17 @@ body:
       placeholder: Chromecast with Google TV 4K, Android 12 / API 31
     validations:
       required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Device type
+      options:
+        - TV
+        - Phone
+        - Tablet
+        - Other
+    validations:
+      required: true
   - type: input
     id: build
     attributes:
@@ -48,13 +59,30 @@ body:
         - label: Hey Muse wake phrase
         - label: Home Assistant or MQTT on a real local setup
         - label: Service restart / device reboot
+  - type: dropdown
+    id: overall
+    attributes:
+      label: Overall result
+      options:
+        - Everything I tried worked
+        - Some things didn't work
+        - It didn't work
+    validations:
+      required: true
+  - type: input
+    id: app_report
+    attributes:
+      label: Filled in by the app
+      description: Report this device in the app fills this in
+    validations:
+      required: false
   - type: textarea
     id: result
     attributes:
       label: Results and limitations
       description: Say which checks passed or failed, how you observed them, and what you did not test.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: evidence
     attributes:

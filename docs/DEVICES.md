@@ -1,0 +1,30 @@
+# Devices people have tried
+
+[Project](../README.md) · [Compatibility](COMPATIBILITY.md)
+
+These are the results people reported. [Add your device](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml), or use **Report this device** in the app.
+
+## Tablets
+
+| Device | Android | Results | Tested | App | Reports |
+|---|---|---|---|---|---|
+| Alldocube iPlay\_40 | 10 | 1 worked | Install, Cards, Pairing, Media/speech | 0.3.1 | [#5](https://github.com/hypery11/muse-gadget-everywhere/issues/5) |
+| Lenovo Tab M11 (TB330FU) | 15 | 1 worked | Install, Navigation, Cards, Pairing, Cloud command, Media/speech, Cast, +2 more | 0.3.0 | [#3](https://github.com/hypery11/muse-gadget-everywhere/issues/3) |
+
+## Other
+
+| Device | Android | Results | Tested | App | Reports |
+|---|---|---|---|---|---|
+| Meta Portal (1st gen) | 9 | 1 failed | Pairing | 0.3 | [#2](https://github.com/hypery11/muse-gadget-everywhere/issues/2) |
+
+## Still looking for reports
+
+- Fire TV
+- Fire tablet
+- Samsung Galaxy Tab
+- Xiaomi or Redmi phone
+- NVIDIA Shield
+- Wear OS watch
+- Onyx Boox
+- Car head unit
+- Android 16 phone
