@@ -84,7 +84,7 @@ class ProbeActivity : Activity() {
         btCard = section(content, getString(R.string.probe_section_bluetooth))
         prereqCard = section(content, getString(R.string.probe_section_prereqs))
         val pyCard = section(content, getString(R.string.probe_section_python))
-        pyBlock = Ui.monoBlock(this)
+        pyBlock = Ui.monoBlock(this).apply { tag = "probe_python" }
         pyCard.addView(pyBlock)
         content.addView(footer())
 
