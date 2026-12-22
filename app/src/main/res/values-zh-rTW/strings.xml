@@ -10,7 +10,7 @@
     <string name="pair_token_label">SDK token</string>
     <string name="pair_token_staged">已儲存</string>
     <string name="pair_token_missing">未儲存</string>
-    <string name="pair_ready">請先儲存 SDK token，再開啟配對，讓這台裝置可被偵測。</string>
+    <string name="pair_ready">請先儲存 SDK token，再開啟配對，讓其他裝置可以偵測到這台裝置。</string>
     <string name="pair_open_setup">開啟配對（10 分鐘）</string>
     <string name="pair_cancel">取消</string>
     <string name="pair_starting">正在啟動…</string>
@@ -59,7 +59,7 @@
     <string name="wake_low">低</string>
     <string name="wake_default">預設</string>
     <string name="wake_high">高</string>
-    <string name="wake_disclosure">Hey Muse 是實驗功能。在 SDK 本身的測試中，100 個合成語音裡它聽出了 71 到 80 個，每小時誤觸發約 0.3 到 1.4 次（靈敏度由低到高）；真人語音還沒有測量過。每次喚醒都會開始一通通話，把聲音傳給 Muse，並從喚醒前的最後一秒開始傳送。通話開始後 5 秒內沒有聽到說話，就會自動結束。喚醒時也會結束 Muse 應用程式中正在進行的通話。聆聽期間麥克風會保持開啟，比較耗電。</string>
+    <string name="wake_disclosure">Hey Muse 是實驗功能。在 SDK 本身的測試中，100 個合成語音裡它聽出了 71 到 80 個，每小時誤觸發約 0.3 到 1.4 次（靈敏度由低到高）；真人語音還沒有測量過。每次喚醒都會發起通話，把聲音傳給 Muse，並從喚醒前的最後一秒開始傳送。通話開始後 5 秒內沒有聽到說話，就會自動結束。喚醒時也會結束 Muse 應用程式中正在進行的通話。聆聽期間麥克風會保持開啟，比較耗電。</string>
     <string name="wake_turn_on">開啟</string>
     <string name="wake_cancel">取消</string>
     <string name="wake_needs_overlay">在電視上，Hey Muse 聆聽時會顯示一個小標示。請先允許「顯示在其他應用程式上層」。</string>
@@ -92,7 +92,7 @@
     <string name="mqtt_tls">MQTT 使用 TLS 並驗證憑證</string>
     <string name="mqtt_publish">允許發布 MQTT 訊息</string>
     <string name="notify_muse">將裝置事件轉送給 Muse</string>
-    <string name="developer_mode">受信任的開發者 Shell</string>
+    <string name="developer_mode">受信任的開發人員 Shell</string>
     <string name="developer_warning">Shell 指令會以這個應用程式的身分執行，能存取配對權杖、整合服務的登入資訊和應用程式的所有檔案。只有在你信任 Muse 送來的每一個指令時才啟用。啟用後，工作區的檔案限制無法隔離 Shell。</string>
     <string name="enable_developer">啟用受信任的 Shell</string>
 
@@ -180,7 +180,7 @@
     <string name="control_working">處理中…</string>
     <string name="scene_name">場景 ID（英文字母、數字、底線）</string>
     <string name="scene_interval">每 N 秒重複一次（選填，至少 60）</string>
-    <string name="scene_help">儲存目前的卡片文字。間隔留空時，只會在要求時執行。排定的場景會在服務執行期間於本機執行。</string>
+    <string name="scene_help">儲存目前的卡片文字。間隔留空時，只在手動執行或 Muse 要求時執行。排定的場景會在服務執行期間於本機執行。</string>
 
     <!-- PairActivity: saving the SDK token -->
     <string name="pair_token_input">貼上 SDK token</string>
@@ -217,11 +217,11 @@
     <string name="chat_image_failed">無法使用這張相片。</string>
     <string name="chat_remove_photo">移除相片</string>
     <string name="chat_no_picker">這台裝置沒有可用的相片挑選器。</string>
-    <string name="chat_no_camera_photo">還沒有用相機拍的相片。請到「裝置」分頁，點選「相機和離線辨識」拍一張。</string>
+    <string name="chat_no_camera_photo">還沒有用相機拍的相片。請到「裝置」分頁，輕觸「相機和離線辨識」拍一張。</string>
 
     <!-- ControlActivity: Home page -->
     <string name="home_title">讓這台裝置重獲新生。</string>
-    <string name="home_intro">顯示訊息。播放內容。讓你的 Android 有新工作。</string>
+    <string name="home_intro">顯示訊息。播點東西。讓你的 Android 重新派上用場。</string>
     <string name="home_pair">與 Muse 配對</string>
     <string name="home_try">先從一件小事開始</string>
     <string name="home_try_help">在這個螢幕上顯示一張卡片。不必和 Muse 配對，只要啟動服務就行。</string>
@@ -257,7 +257,7 @@
     <string name="device_inspect">檢視活動</string>
     <string name="result_title">活動</string>
     <string name="result_empty">你接下來的操作會顯示在這裡。開啟「詳細結果」即可查看完整回應。</string>
-    <string name="result_accepted">已接受要求。請檢查進度，確認是否完成。</string>
+    <string name="result_accepted">已接受要求。請按「檢查進度」確認是否完成。</string>
     <string name="result_received">已收到回應。開啟「詳細結果」即可查看。</string>
     <string name="result_state">狀態：%1$s</string>
     <string name="result_failed">無法完成：%1$s</string>
@@ -286,7 +286,7 @@
     <string name="settings_home">Home Assistant</string>
     <string name="settings_mqtt">MQTT</string>
     <string name="settings_privacy">事件與進階存取</string>
-    <string name="settings_home_help">選用。連線到你自己的 Home Assistant。讀取狀態不需要開啟動作。</string>
+    <string name="settings_home_help">選用。連線到你自己的 Home Assistant。讀取狀態不必允許執行動作。</string>
     <string name="settings_mqtt_help">選用。連線到你的 MQTT 伺服器。除非你在下方開啟，否則不會發布訊息。</string>
     <string name="settings_privacy_help">需要時再開啟這些選項。相機和麥克風需要 Android 權限，而且相機只能在畫面顯示時使用。</string>
     <string name="settings_save_failed">無法儲存設定，請再試一次。</string>
@@ -347,7 +347,7 @@
 
     <!-- Doctor -->
     <string name="doctor_check_unknown">Android 檢查</string>
-    <string name="doctor_unknown_detail">這台裝置無法讀取這項檢查。</string>
+    <string name="doctor_unknown_detail">無法在這台裝置上讀取這項檢查的結果。</string>
     <string name="doctor_notifications">通知</string>
     <string name="doctor_notifications_on">已允許通知。</string>
     <string name="doctor_notifications_off">通知已被封鎖，服務發生錯誤時你不會看到。</string>
@@ -421,8 +421,8 @@
     <string name="settings_automation_help">讓這台裝置上的其他應用程式傳送訊息給你的 Muse。預設為關閉。只有知道下方金鑰的應用程式才能使用，它們傳送的內容會像你輸入的訊息一樣送到你的 Muse。</string>
     <string name="automation_api">允許其他應用程式傳訊息給 Muse</string>
     <string name="automation_key_label">自動化金鑰</string>
-    <string name="automation_key_hint">按「儲存設定」即可使用新金鑰。儲存會停止服務，重新啟動後才會生效。</string>
-    <string name="automation_new_key">產生新金鑰</string>
+    <string name="automation_key_hint">按「儲存設定」即可使用新金鑰。儲存會停止服務，重新啟動服務後才會生效。</string>
+    <string name="automation_new_key">新金鑰</string>
 
     <!-- ChatPage: calls and voice notes -->
     <string name="chat_call">撥給 Muse</string>
@@ -503,7 +503,7 @@
     <string name="incoming_help">接聽前，麥克風會保持關閉。</string>
     <string name="incoming_locked">解鎖這台裝置，即可查看來電原因並接聽。</string>
     <string name="incoming_answer">接聽</string>
-    <string name="incoming_decline">拒絕</string>
+    <string name="incoming_decline">拒接</string>
     <string name="incoming_block">不允許 Muse 打電話到這台裝置</string>
 
     <!-- The standby screen -->
@@ -575,9 +575,9 @@
     <string name="report_spoke_none">無法播放任何聲音。</string>
     <string name="report_recording">正在錄音三秒，接著會播放出來…</string>
     <string name="report_record_failed">錄音失敗。</string>
-    <string name="report_ringing">響鈴 5 秒…</string>
+    <string name="report_ringing">正在響鈴 5 秒…</string>
     <string name="report_absent">這台裝置沒有這項硬體。</string>
-    <string name="report_skipped_call">通話期間已略過。</string>
+    <string name="report_skipped_call">正在通話，已略過這個步驟。</string>
     <string name="report_skipped_permission">已略過：未允許麥克風權限。</string>
 
     <!-- ReportActivity: preview -->
@@ -660,6 +660,6 @@
     <string name="error_url_scheme">只支援 HTTP(S) 網址或工作區檔案</string>
     <string name="error_file_missing">工作區檔案不存在</string>
     <string name="error_no_microphone">這台裝置沒有麥克風</string>
-    <string name="error_no_recognizer">這台裝置沒有語音辨識器。請安裝或啟用一個，例如 Google 應用程式。</string>
+    <string name="error_no_recognizer">這台裝置沒有語音辨識器。請安裝或啟用語音辨識器，例如 Google 應用程式。</string>
     <string name="error_no_camera">這台裝置沒有相機</string>
 </resources>
