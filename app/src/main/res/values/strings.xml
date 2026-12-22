@@ -10,7 +10,7 @@
 
     <!-- PairActivity: the one screen every user reads. -->
     <!-- The first half of the two-colour title of the Pair screen; pair_title_b follows, after a space
-         (none where Chinese or Japanese meets it). -->
+         (none where Chinese or Japanese is on both sides). -->
     <string name="pair_title_a">Pair this</string>
     <!-- The second half of the title, after pair_title_a. -->
     <string name="pair_title_b">device</string>
@@ -134,7 +134,7 @@
     <!-- short: button label -->
     <string name="licenses_row">Open-source licenses</string>
     <!-- The first half of the two-colour title; licenses_title_b follows, after a space (none where Chinese or
-         Japanese meets it). -->
+         Japanese is on both sides). -->
     <string name="licenses_title_a">Open-source</string>
     <!-- The second half of the title. -->
     <string name="licenses_title_b">licenses</string>
@@ -562,7 +562,7 @@
     <string name="chat_voice_mic_failed">Couldn\'t start the microphone.</string>
     <string name="chat_call_needs_mic">Calls, voice notes and Hey Muse need a microphone. On a TV, plug in a USB or wired headset.</string>
     <!-- CallActivity: a voice or video call. The first half of the two-colour title; call_title_b follows, after
-         a space (none where Chinese or Japanese meets it). -->
+         a space (none where Chinese or Japanese is on both sides). -->
     <string name="call_title_a">Call</string>
     <!-- The second half of the title: the name Muse. -->
     <string name="call_title_b">Muse</string>
