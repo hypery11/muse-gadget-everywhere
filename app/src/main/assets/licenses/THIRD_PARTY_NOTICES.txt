@@ -34,6 +34,13 @@ Opus 1.5.2
     licence: BSD-3-Clause (Xiph.Org, Skype, Broadcom and others; see COPYING)
 
 
+ZXing core 3.6.0 (a Java library in the app, not part of the native libraries)
+    archive: core-3.6.0.jar
+    source: https://repo1.maven.org/maven2/com/google/zxing/core/3.6.0/
+    SHA-256: 79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392
+    licence: Apache-2.0
+
+
 What those archives bring along, as compiled into libmuse_wakeword.so:
   FlatBuffers 24.3.25 headers (Google; Apache-2.0), in the ExecuTorch archive.
   PyTorch c10 and torch/headeronly headers (verbatim copies from PyTorch core,
@@ -1606,3 +1613,20 @@ MUSAN files were used too and need no credit.
 | music-fma-0114 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |
 | music-fma-0115 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |
 | music-fma-0116 | Give Me a Beat by Tricky Diesel is licensed under a Creative Commons Attribution License. |
+
+==============================================================================
+ZXing core 3.6.0: Apache License 2.0 (the Apache License text under FlatBuffers above)
+(the Barcode4J part of https://github.com/zxing/zxing/blob/zxing-3.6.0/NOTICE, copied unchanged)
+==============================================================================
+
+--------------------------------------------------------------------------------
+NOTICES FOR BARCODE4J
+--------------------------------------------------------------------------------
+
+Barcode4J
+Copyright 2002-2010 Jeremias Märki
+Copyright 2005-2006 Dietmar Bürkle
+
+Portions of this software were contributed under section 5 of the
+Apache License. Contributors are listed under:
+http://barcode4j.sourceforge.net/contributors.html
