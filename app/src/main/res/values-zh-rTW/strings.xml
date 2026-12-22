@@ -628,7 +628,7 @@
     <string name="home_report_title">幫助使用同款裝置的人</string>
     <string name="home_report_help">告訴其他人這台裝置搭配 Muse 的使用情形，大約只需要兩分鐘。</string>
     <string name="home_report_open">回報這台裝置</string>
-    <string name="home_report_dismiss">暫時不要</string>
+    <string name="home_report_dismiss">不用了</string>
 
     <!-- Errors in chat, the share window and on the call screen -->
     <string name="error_not_connected">未連線到 Muse</string>

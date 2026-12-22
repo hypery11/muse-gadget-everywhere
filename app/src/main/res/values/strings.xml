@@ -829,7 +829,7 @@
     <!-- Opens the report screen. short: button label -->
     <string name="home_report_open">Report this device</string>
     <!-- Closes the invitation for good. short: button label -->
-    <string name="home_report_dismiss">Not now</string>
+    <string name="home_report_dismiss">No thanks</string>
 
     <!-- Errors in chat, the share window and on the call screen. -->
     <string name="error_not_connected">Not connected to Muse</string>

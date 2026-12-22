@@ -74,7 +74,7 @@
     <string name="wake_low">低</string>
     <string name="wake_default">標準</string>
     <string name="wake_high">高</string>
-    <string name="wake_disclosure">Hey Muse は試験運用中の機能です。SDK 自体のテストでは、合成音声 100 件のうち 71～80 件を聞き取り、誤って反応した回数は 1 時間に約 0.3～1.4 回でした（感度「低」～「高」の場合）。実際の人の声では測定していません。Hey Muse が反応するたびに通話が始まり、反応する直前の 1 秒間から音声が Muse に送られます。最初の 5 秒間に話し声が聞こえない通話は終了します。また、Muse アプリで進行中の通話は終了します。待ち受け中はマイクがオンのままになるため、バッテリーを消費します。</string>
+    <string name="wake_disclosure">Hey Muse は試験運用中の機能です。SDK 自体のテストでは、合成音声 100 件のうち 71～80 件を聞き取り、誤って反応した回数は 1 時間に約 0.3～1.4 回でした（感度「低」～「高」の場合）。実際の人の声では測定していません。Hey Muse が反応するたびに通話が始まり、反応する直前の 1 秒間から音声が Muse に送られます。最初の 5 秒間に話し声が聞こえない通話は終了します。また、反応すると、Muse アプリで進行中の通話も終了します。待ち受け中はマイクがオンのままになるため、バッテリーを消費します。</string>
     <string name="wake_turn_on">オンにする</string>
     <string name="wake_cancel">キャンセル</string>
     <string name="wake_needs_overlay">テレビでは、Hey Muse の待ち受け中に小さな表示が出ます。先に「他のアプリの上に重ねて表示」を許可してください。</string>
@@ -628,7 +628,7 @@
     <string name="home_report_title">同じデバイスを使う人のために</string>
     <string name="home_report_help">このデバイスが Muse でどう動くかを、他の人に伝えてください。所要時間は 2 分ほどです。</string>
     <string name="home_report_open">このデバイスについて報告</string>
-    <string name="home_report_dismiss">後で</string>
+    <string name="home_report_dismiss">表示しない</string>
 
     <!-- Errors in chat, the share window and on the call screen -->
     <string name="error_not_connected">Muse に接続していません</string>
