@@ -164,7 +164,7 @@ object Ui {
         tone: Int? = null,
     ): Pair<LinearLayout, TextView> {
         lateinit var valueView: TextView
-        val row = LinearLayout(context).apply {
+        val row = StatusRow(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, context.dp(5), 0, context.dp(5))
@@ -269,5 +269,30 @@ object Ui {
         } catch (_: Exception) {
             "?"
         }
+    }
+}
+
+/**
+ * A `label … value` row in which a long value, such as the model name of some devices, goes on to another line instead of
+ * squeezing the label to nothing. The value has the room the label leaves on one line, at least three fifths of the width,
+ * or more for a word that would not fit, but never more than four fifths.
+ */
+private class StatusRow(context: Context) : LinearLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val value = getChildAt(childCount - 1) as? TextView
+        if (value != null && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            var others = 0
+            for (i in 0 until childCount - 1) {
+                val child = getChildAt(i); val params = child.layoutParams as MarginLayoutParams
+                others += params.leftMargin + params.rightMargin +
+                    if (child is TextView) child.paint.measureText(child.text.toString()).toInt() + child.paddingLeft + child.paddingRight + 1
+                    else maxOf(params.width, 0)
+            }
+            val word = value.text.split(' ', '\n').maxOfOrNull { value.paint.measureText(it) } ?: 0f
+            val most = minOf(maxOf(width * 3 / 5, width - others, word.toInt() + 1 + value.paddingLeft + value.paddingRight), width * 4 / 5)
+            if (value.maxWidth != most) value.maxWidth = most
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
