@@ -85,6 +85,9 @@ class ControlActivity : Activity() {
         val nav = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             if (!wide) setPadding(0, dp(8), 0, 0)
+            // A label of two lines beside one of one line would push its button down to line up the text, and out of the row.
+            // Instead every button is as tall as the tallest.
+            isBaselineAligned = false
         }
         val labels = intArrayOf(R.string.nav_home, R.string.nav_display, R.string.nav_media, R.string.nav_scenes, R.string.nav_device, R.string.nav_chat)
         val icons = intArrayOf(R.drawable.ic_home, R.drawable.ic_display, R.drawable.ic_media, R.drawable.ic_scenes, R.drawable.ic_device, R.drawable.ic_chat)
@@ -100,7 +103,7 @@ class ControlActivity : Activity() {
                 if (wide) setCompoundDrawablesRelative(icon, null, null, null)
                 else setCompoundDrawablesRelative(null, icon, null, null)
                 compoundDrawablePadding = dp(if (wide) 12 else 4)
-                layoutParams = LinearLayout.LayoutParams(if (wide) -1 else 0, -2, if (wide) 0f else 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(if (wide) -1 else 0, if (wide) -2 else -1, if (wide) 0f else 1f).apply {
                     if (wide) topMargin = dp(8)
                 }
                 setOnClickListener { selectPage(index) }

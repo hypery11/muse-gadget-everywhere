@@ -128,8 +128,11 @@ object Ui {
         val horizontal = needed <= context.dp(context.resources.configuration.screenWidthDp - 80) &&
             context.resources.configuration.fontScale <= 1.2f
         row.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        // Where a label takes two lines beside one of one line, lining up their text would push a button down out of the row.
+        // Side by side, the buttons are as tall as the tallest instead.
+        row.isBaselineAligned = false
         buttons.forEachIndexed { index, button ->
-            button.layoutParams = LinearLayout.LayoutParams(if (horizontal) 0 else -1, -2, if (horizontal) 1f else 0f).apply {
+            button.layoutParams = LinearLayout.LayoutParams(if (horizontal) 0 else -1, if (horizontal) -1 else -2, if (horizontal) 1f else 0f).apply {
                 topMargin = context.dp(8)
                 if (horizontal && index > 0) marginStart = context.dp(8)
             }
