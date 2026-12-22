@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 
 COMPLETE = {'zh-rTW', 'ja'}   # every translatable string must be there
 NAMES = ('Muse Gadget Everywhere', 'Hey Muse', 'SDK token', 'Home Assistant', 'MQTT', 'Muse')
-PLACEHOLDER = re.compile(r'%%|%(?:\d+\$)?[sd]')
+# Java's format syntax, as String.format reads it, but without the space flag: "50% off" is not a specifier.
+PLACEHOLDER = re.compile(r'%%|%(?:\d+\$|<)?[-#+0,(]*\d*(?:\.\d+)?(?:[tT][a-zA-Z]|[a-zA-Z])', re.ASCII)
 # values-ja, values-zh-rTW, values-b+sr+Latn, each maybe with more qualifiers; "car" is a UI mode, not a language.
 LOCALE_FOLDER = re.compile(r'values-((?!car(?:-|$))[a-z]{2,3}(?:-r(?:[A-Z]{2}|\d{3}))?|b\+[A-Za-z0-9+]+)(?:-.*)?$')
 DEFAULT_RES = pathlib.Path(__file__).resolve().parent.parent / 'app' / 'src' / 'main' / 'res'
@@ -60,10 +61,13 @@ def check_locale(locale, english, translated, errors, warnings):
             continue
         if tag == 'plurals' and 'other' not in texts:
             errors.append(f'{where}: plurals need quantity="other"')
+        formatted = any(PLACEHOLDER.search(text) for text in source.values())
         for quantity, text in texts.items():
             # A plural item matches the English item of its quantity, or else "other": "one" may leave the number out.
             allowed = [source[key] for key in (quantity, 'other') if key in source]
-            if placeholders(text) not in [placeholders(each) for each in allowed]:
+            # In a formatted string, a "%" that is no specifier throws too.
+            stray = formatted and '%' in PLACEHOLDER.sub('', text)
+            if stray or placeholders(text) not in [placeholders(each) for each in allowed]:
                 errors.append(f'{where}: placeholders differ from English: {text!r}')
         if locale in COMPLETE and texts == source and not only_names(texts):
             warnings.append(f'{where}: same as English')

@@ -91,6 +91,36 @@ class CheckTranslationsTest(unittest.TestCase):
             r'\'全\' <![CDATA[<b>%2$d</b>]]> &lt;\n&gt; \"<g id="n">%1$d</g>\" 100%%'))
         self.assert_passes()
 
+    def check_pair(self, english, translated):
+        self.write('values', f'<string name="s">{english}</string>')
+        self.write('values-fr', f'<string name="s">{translated}</string>')
+        return self.run_check()
+
+    def test_any_added_stray_or_dropped_specifier_fails(self):
+        for english, translated in (
+                ('At %1$d', '在 %1$d（50%）'), ('At %1$d', '在 %1$d %'), ('At %1$d', '在 %1$d % d'),
+                ('At %1$d', '在 %1$d %.1f'), ('At %1$d', '在 %1$d %x'), ('At %1$d', '在 %1$d %S'),
+                ('At %1$d', '在 %1$d %1s'), ('At %1$d', '在 %1$d %,d'), ('At %1$d', '在 %1$d %&lt;d'),
+                ('At %1$d', '在 %1$d %tY'), ('At %1$d', '在 %1$d %n'), ('V %.1f', '版'), ('V %.1f', '版 %.2f'),
+                ('V %x', '版 %X'), ('100%%', '100%'), ('At %1$d', '在 ％1$d'),
+                ('Half', '一半 %s'), ('50%', '50%%'), ('50%', '50%.1f')):
+            with self.subTest(translated, english=english):
+                code, _, err = self.check_pair(english, translated)
+                self.assertEqual(code, 1)
+                self.assertIn('fr: s: placeholders', err)
+
+    def test_matching_specifiers_and_literal_percents_pass(self):
+        for english, translated in (
+                ('V %.1f', '版 %.1f'), ('%1$,d and %2$-5s%n', '%2$-5s 和 %1$,d%n'), ('%1$tY, %1$s %&lt;S', '%1$s %&lt;S %1$tY'),
+                ('50%', '50%'), ('50% off', '減 50%'), ('50% off', '50% de rabais'), ('Half', '50%')):
+            with self.subTest(translated, english=english):
+                code, _, err = self.check_pair(english, translated)
+                self.assertEqual((code, err), (0, ''))
+
+    def test_stray_percent_in_a_plural_item_fails(self):
+        self.write('values-ja', TRANSLATED.replace('個接收器', '個接收器 100%'))
+        self.assert_fails('ja', 'found', 'placeholders')
+
     def test_plural_items_are_checked_for_placeholders(self):
         self.write('values-ja', TRANSLATED.replace('找到 %1$d 個', '找到 %1$s 個'))
         self.assert_fails('ja', 'found', 'placeholders')
