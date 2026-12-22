@@ -117,6 +117,10 @@ class ProbeActivity : Activity() {
             }
             buttons.add(shareButton!!)
         }
+        buttons.add(Ui.secondaryButton(this, getString(R.string.report_open)).apply {
+            tag = "health_report"
+            setOnClickListener { ReportActivity.open(this@ProbeActivity) }
+        })
         updateHealthButtons()
         healthCard.addView(healthRows)
         healthCard.addView(healthNote)

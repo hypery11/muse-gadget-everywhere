@@ -22,6 +22,7 @@ class PairActivity : Activity() {
     private lateinit var tokenValue: TextView
     private lateinit var tokenDot: View
     private lateinit var continueButton: Button
+    private lateinit var reportButton: Button
     private var transport: BleTransport? = null
     @Volatile private var pairing = false
     @Volatile private var closed = false
@@ -107,6 +108,12 @@ class PairActivity : Activity() {
             setOnClickListener { finish() }
         }
         content.addView(Ui.actions(this, startButton, cancelButton))
+        reportButton = Ui.secondaryButton(this, getString(R.string.report_open)).apply {
+            tag = "pair_report"
+            visibility = View.GONE
+            setOnClickListener { ReportActivity.open(this@PairActivity) }
+        }
+        content.addView(reportButton)
         continueButton = controlsButton().apply { tag = "pair_continue"; visibility = View.GONE }
         content.addView(continueButton)
 
@@ -169,6 +176,16 @@ class PairActivity : Activity() {
         runOnUiThread { if (!closed) status.text = text }
     }
 
+    /** Any thread. Pairing failed, or cannot work here: a report from such a device helps most. */
+    internal fun showFailure(text: String) {
+        runOnUiThread {
+            if (!closed) {
+                status.text = text
+                reportButton.visibility = View.VISIBLE
+            }
+        }
+    }
+
     /** Non-null when BLE peripheral mode can't work; the text says why. */
     private fun peripheralBlocker(): String? {
         return try {
@@ -192,6 +209,8 @@ class PairActivity : Activity() {
     private fun startPairing() {
         if (pairing) return
         pairing = true
+        if (reportButton.hasFocus()) cancelButton.requestFocus()
+        reportButton.visibility = View.GONE
         hideStartButton()
         setStatus(getString(R.string.pair_starting))
         Thread({ runPairing() }, "pairing").start()
@@ -248,7 +267,7 @@ class PairActivity : Activity() {
             // but this says WHY instead of an exception class name.
             val peripheralError = peripheralBlocker()
             if (peripheralError != null) {
-                setStatus(getString(R.string.pair_cant_pair, peripheralError))
+                showFailure(getString(R.string.pair_cant_pair, peripheralError))
                 pairing = false
                 runOnUiThread { showStartButton() }
                 return
@@ -271,7 +290,7 @@ class PairActivity : Activity() {
                 else getString(R.string.pair_window_closed),
             )
         } catch (e: Exception) {
-            setStatus(getString(R.string.pair_failed, e.javaClass.simpleName, e.message ?: getString(R.string.err_no_detail)))
+            showFailure(getString(R.string.pair_failed, e.javaClass.simpleName, e.message ?: getString(R.string.err_no_detail)))
         } finally {
             pairing = false
             try {

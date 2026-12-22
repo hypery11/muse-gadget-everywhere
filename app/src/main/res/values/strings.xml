@@ -425,4 +425,116 @@
     <string name="selftest_sentence">This is a test of the speaker.</string>
     <string name="selftest_card_text">This is a test card. If you can read it, cards show on this screen.</string>
     <string name="selftest_camera_permission">Allow camera access to see the preview.</string>
+
+    <!-- ReportActivity, "Report this device": tells others how the app works on this device. Four pages: what the
+         report holds, the self-test one step at a time, a preview of the report, and sending it (GitHub, share or QR
+         codes). The report itself is always English and is not in these strings. -->
+    <!-- The way in: a button on the Health check card of Diagnostics & setup, and on the Pair screen after pairing failed.
+         short: button label -->
+    <string name="report_open">Report this device</string>
+    <string name="report_title">Report this device</string>
+    <string name="report_intro">Tell others how Muse Gadget Everywhere works here. The app fills in a report about this device. You see all of it first, and you send it yourself from GitHub.</string>
+    <string name="report_holds_title">What the report holds</string>
+    <string name="report_holds">The model, the Android and app versions, the hardware the app found, your self-test answers and the status of each health check.</string>
+    <string name="report_never_title">What it never holds</string>
+    <string name="report_never">Your SDK token, the pairing, the device ID, network addresses, accounts, the recording or camera pictures. The self-test keeps none of them.</string>
+    <string name="report_test_about">The self-test takes about two minutes. It says a sentence, records three seconds and plays them back, opens the camera, shows a card and rings the alarm. You can skip any step.</string>
+    <!-- short: button label -->
+    <string name="report_start">Start self-test</string>
+    <!-- Skips the whole self-test. short: button label -->
+    <string name="report_skip_test">Skip</string>
+
+    <!-- ReportActivity, self-test page: one step at a time. -->
+    <string name="report_test_title">Self-test</string>
+    <!-- %1$d: the number of this step; %2$d: how many steps there are. -->
+    <string name="report_step_count">Step %1$d of %2$d</string>
+    <string name="report_step_advertising">Bluetooth advertising</string>
+    <string name="report_step_cast">Cast receivers</string>
+    <string name="report_step_speaker">Speaker</string>
+    <string name="report_step_microphone">Microphone</string>
+    <string name="report_step_camera">Camera</string>
+    <string name="report_step_card">Card on screen</string>
+    <string name="report_step_alarm">Alarm sound</string>
+    <string name="report_about_advertising">Pairing with the Muse phone app needs Bluetooth LE advertising. The app checks it by itself.</string>
+    <string name="report_about_cast">The app looks for Cast receivers on this network for a few seconds. Finding none is fine; the report says only how many.</string>
+    <string name="report_about_speaker">This device says a sentence, or plays a tone where it has no voice for its language.</string>
+    <string name="report_about_microphone">This device records three seconds and plays them back. The recording stays in memory and is gone afterwards.</string>
+    <string name="report_about_camera">The camera preview opens. Nothing is saved. Press Back to come back here.</string>
+    <string name="report_about_card">A test card opens, the way Muse shows cards. Press Back to come back here.</string>
+    <string name="report_about_alarm">The alarm rings for five seconds, the way alarms ring.</string>
+    <!-- Runs the step. short: button label -->
+    <string name="report_action_speaker">Say a sentence</string>
+    <!-- Runs the step. short: button label -->
+    <string name="report_action_microphone">Record and play back</string>
+    <!-- Runs the step. short: button label -->
+    <string name="report_action_camera">Open the camera</string>
+    <!-- Runs the step. short: button label -->
+    <string name="report_action_card">Show the test card</string>
+    <!-- Runs the step. short: button label -->
+    <string name="report_action_alarm">Ring the alarm</string>
+    <string name="report_ask_speaker">Did you hear it?</string>
+    <string name="report_ask_microphone">Did you hear your own voice?</string>
+    <string name="report_ask_camera">Did the picture look right?</string>
+    <string name="report_ask_card">Did you see the card?</string>
+    <string name="report_ask_alarm">Did it ring?</string>
+    <!-- An answer to the question of a step. short: button label -->
+    <string name="report_yes">Yes</string>
+    <!-- An answer to the question of a step. short: button label -->
+    <string name="report_no">No</string>
+    <!-- Leaves this step out. short: button label -->
+    <string name="report_skip">Skip</string>
+    <!-- After a step that answered itself. short: button label -->
+    <string name="report_next">Next</string>
+    <string name="report_advertising_ok">This device can advertise over Bluetooth LE.</string>
+    <string name="report_advertising_problem">This device cannot advertise over Bluetooth LE.</string>
+    <string name="report_advertising_skipped">Skipped: Bluetooth is off, or the Nearby devices permission is not granted.</string>
+    <string name="report_cast_looking">Looking for Cast receivers…</string>
+    <!-- %1$d: how many Cast receivers answered. -->
+    <plurals name="report_cast_found">
+        <item quantity="one">Found %1$d Cast receiver.</item>
+        <item quantity="other">Found %1$d Cast receivers.</item>
+    </plurals>
+    <string name="report_cast_problem">The search for Cast receivers did not work.</string>
+    <string name="report_speaking">Speaking…</string>
+    <string name="report_spoke_speech">It said a sentence.</string>
+    <string name="report_spoke_tone">There is no voice for this language, so it played a tone.</string>
+    <string name="report_spoke_none">Nothing could be played.</string>
+    <!-- Shown the whole time the microphone is open and the recording plays back. -->
+    <string name="report_recording">Recording 3 seconds, then playing them back…</string>
+    <string name="report_record_failed">The recording did not work.</string>
+    <string name="report_ringing">Ringing for 5 seconds…</string>
+    <string name="report_absent">Not on this device.</string>
+    <string name="report_skipped_call">Skipped while a call is on.</string>
+    <string name="report_skipped_permission">Skipped: microphone access was not allowed.</string>
+
+    <!-- ReportActivity, preview page: the report, in English, before it is sent. -->
+    <string name="report_preview_title">Preview</string>
+    <string name="report_preview_about">This is all of the report. It stays in English so that everyone who reads the reports can read it.</string>
+    <string name="report_checking">Running the health check…</string>
+    <!-- short: button label -->
+    <string name="report_continue">Continue</string>
+
+    <!-- ReportActivity, send page. A TV, and a phone without a browser, show QR codes to scan with a phone. -->
+    <string name="report_send_title">Send the report</string>
+    <string name="report_send_about">GitHub opens with the report filled in. Choose the remaining answers there and submit it with your GitHub account.</string>
+    <string name="report_open_github">Open in GitHub</string>
+    <string name="report_show_qr">Show QR code</string>
+    <string name="report_hide_qr">Hide QR code</string>
+    <string name="report_share">Share report</string>
+    <!-- The title of the system share sheet. -->
+    <string name="report_share_title">Share device report</string>
+    <string name="report_scan_link">Scan with your phone to open the report on GitHub.</string>
+    <string name="report_scan_text">Scan with your phone to copy the report as text.</string>
+    <!-- Turns the QR code into the report as plain text. short: button label -->
+    <string name="report_qr_as_text">Show as text</string>
+    <!-- Turns the QR code back into the link to GitHub. short: button label -->
+    <string name="report_qr_as_link">Show the GitHub link</string>
+    <!-- Read out by screen readers for the QR code. -->
+    <string name="report_qr_link_description">QR code with a link to the report on GitHub</string>
+    <!-- Read out by screen readers for the QR code. -->
+    <string name="report_qr_text_description">QR code with the report as text</string>
+    <string name="report_no_account">No GitHub account? Share the report, or show it as a text QR code, and paste it anywhere.</string>
+    <string name="report_no_account_tv">No GitHub account? Show the report as text, scan it and paste it anywhere.</string>
+    <!-- %1$s: the web address of the list. -->
+    <string name="report_devices">Devices others have reported: %1$s</string>
 </resources>
