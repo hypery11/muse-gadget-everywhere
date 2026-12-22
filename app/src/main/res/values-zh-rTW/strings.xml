@@ -257,7 +257,7 @@
     <string name="device_inspect">檢視活動</string>
     <string name="result_title">活動</string>
     <string name="result_empty">你接下來的操作會顯示在這裡。開啟「詳細結果」即可查看完整回應。</string>
-    <string name="result_accepted">已接受要求。請按「檢查進度」確認是否完成。</string>
+    <string name="result_accepted">已接受要求。請到「檢查進度」確認是否完成。</string>
     <string name="result_received">已收到回應。開啟「詳細結果」即可查看。</string>
     <string name="result_state">狀態：%1$s</string>
     <string name="result_failed">無法完成：%1$s</string>
