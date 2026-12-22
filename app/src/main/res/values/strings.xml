@@ -420,4 +420,9 @@
     <string name="standby_call">On a call with Muse: the microphone is on</string>
     <string name="standby_open">Standby screen</string>
     <string name="standby_no_card">Don\'t keep Muse\'s last card on the standby screen</string>
+
+    <!-- SelfTest, run from the report screen: the sentence it speaks, the test card, and the camera preview without access. -->
+    <string name="selftest_sentence">This is a test of the speaker.</string>
+    <string name="selftest_card_text">This is a test card. If you can read it, cards show on this screen.</string>
+    <string name="selftest_camera_permission">Allow camera access to see the preview.</string>
 </resources>

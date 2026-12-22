@@ -27,9 +27,11 @@ class CardPanel(
     private val activity: Activity,
     val request: JSONObject,
     private val owner: MuseScreen,
+    /** A card of the app's own, not Muse's: there is nobody to tell about it. */
+    local: Boolean = false,
     private val onClose: () -> Unit,
 ) {
-    private val bridge = checkNotNull(DeviceBridge.current)
+    private val bridge = if (local) null else checkNotNull(DeviceBridge.current)
     private val handler = Handler(Looper.getMainLooper())
     private val job = request.optString("job_id")
     private val title = request.optString("title", activity.getString(R.string.app_name))
@@ -60,7 +62,7 @@ class CardPanel(
             val button = buttons.getJSONObject(i)
             content.addView(Ui.primaryButton(activity, button.getString("label")).apply {
                 setOnClickListener {
-                    bridge.emit("screen.action", JSONObject().put("job_id", job).put("id", button.getString("id")))
+                    bridge?.emit("screen.action", JSONObject().put("job_id", job).put("id", button.getString("id")))
                 }
             })
         }
@@ -73,6 +75,7 @@ class CardPanel(
 
     /** Once, when [root] is on the screen: says so to Muse, and starts the picture and the time limit. */
     fun open() {
+        val bridge = bridge ?: return
         bridge.museScreen = java.lang.ref.WeakReference(owner)
         bridge.screen = JSONObject().put("state", "rendered").put("mode", "card").put("job_id", job)
             .put("title", title).put("text", request.optString("text"))
@@ -88,7 +91,7 @@ class CardPanel(
         handler.removeCallbacks(timeLimit)
         download?.cancel(true)
         worker?.shutdownNow()
-        if (bridge.museScreen.get() === owner) {
+        if (bridge != null && bridge.museScreen.get() === owner) {
             bridge.museScreen.clear()
             bridge.screen = JSONObject().put("state", "hidden").put("job_id", job)
         }
@@ -107,14 +110,14 @@ class CardPanel(
                     else {
                         view.setImageBitmap(bitmap)
                         imageBitmap = bitmap
-                        bridge.screen.put("image_state", "rendered")
+                        bridge?.screen?.put("image_state", "rendered")
                     }
                 }
             } catch (_: Exception) {
                 handler.post {
                     if (!released) {
-                        bridge.screen.put("image_state", "error")
-                        bridge.emit("screen.error", JSONObject().put("job_id", job).put("error", "image unavailable"))
+                        bridge?.screen?.put("image_state", "error")
+                        bridge?.emit("screen.error", JSONObject().put("job_id", job).put("error", "image unavailable"))
                     }
                 }
             }

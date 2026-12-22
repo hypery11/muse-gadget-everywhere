@@ -88,6 +88,8 @@ object WakeWord {
     const val MEDIA = "media"
     /** A ringing alarm or call ([Ringer]): its sound is loud and close to the microphone. */
     const val RINGING = "ringing"
+    /** The report screen's self-test ([SelfTest]): it records and makes sounds. */
+    const val SELF_TEST = "self_test"
     internal const val NOTICE_EXTRA = "notice"
 
     private const val TAG = "WakeWord"
