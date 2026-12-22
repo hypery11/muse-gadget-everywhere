@@ -127,7 +127,7 @@ class ReportDeviceTest {
         view!!.performClick()
     }
 
-    private fun report(body: (ActivityScenario<ReportActivity>) -> Unit) =
+    private fun <T> report(body: (ActivityScenario<ReportActivity>) -> T): T =
         ActivityScenario.launch<ReportActivity>(Intent(context, ReportActivity::class.java)).use(body)
 
     private fun ActivityScenario<ReportActivity>.screen(): ReportActivity {
@@ -235,6 +235,99 @@ class ReportDeviceTest {
             val text = preview(screen)
             assertTrue(text, "Paired: yes" in text)
         }
+    }
+
+    // On the devices that need a report most, the health check can hang (DNS that never answers takes about 20 s a
+    // lookup), fail with an Error, or Android can refuse to say what Bluetooth does.
+
+    private fun ascii(text: String) = text.all { it == '\n' || it in ' '..'~' }
+
+    /** A health check that answers only after two minutes, or when the test is over. */
+    private fun hanging(body: () -> Unit) {
+        val over = CountDownLatch(1)
+        ProbeActivity.diagnoser = { over.await(120, TimeUnit.SECONDS); JSONObject().put("checks", JSONArray()).put("report", "r") }
+        try { body() } finally { over.countDown() }
+    }
+
+    private fun continues(screen: Activity) = onMain { find(screen, "report_continue")!!.isEnabled }
+
+    @Test fun aHealthCheckThatHangsDoesNotHoldUpTheReport() = hanging {
+        report { scenario ->
+            val screen = scenario.screen()
+            click(screen, "report_skip_test")
+            assertTrue("it waits a while", shown(screen, "report_checking"))
+            eventually("Continue", 20_000) { continues(screen) }
+            val text = preview(screen)
+            assertTrue(text, ascii(text))
+            assertTrue(text, text.endsWith("\nHealth check: did not finish"))
+            assertTrue(text, "Paired: unknown" in text)
+        }
+    }
+
+    @Test fun theWaitForTheHealthCheckOutlivesARotation() = hanging {
+        report { scenario ->
+            Thread.sleep(9_000)
+            scenario.recreate()   // as a rotation or a language change does
+            val screen = scenario.screen()
+            click(screen, "report_skip_test")
+            eventually("Continue, counted from the first screen", 10_000) { continues(screen) }
+            assertTrue(preview(screen).endsWith("\nHealth check: did not finish"))
+        }
+    }
+
+    @Test fun aHangingHealthCheckLetsGoOfTheScreen() = hanging {
+        val left = report { scenario -> java.lang.ref.WeakReference<Activity>(scenario.screen()) }
+        eventually("the closed screen is let go of", 10_000) { Runtime.getRuntime().gc(); System.runFinalization(); left.get() == null }
+    }
+
+    @Test fun anErrorInTheHealthCheckDoesNotEndTheApp() {
+        ProbeActivity.diagnoser = { throw UnsatisfiedLinkError("as Python's start can") }
+        report { scenario ->
+            val screen = scenario.screen()
+            click(screen, "report_skip_test")
+            val text = preview(screen)
+            assertTrue(text, ascii(text) && "Self-test" in text)
+            assertTrue(continues(screen))
+        }
+    }
+
+    @Test fun theHealthCheckNamesAnErrorInsteadOfThrowingIt() {
+        Startup.ensurePython(context)
+        val broken = object : android.content.ContextWrapper(context.applicationContext) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.CONNECTIVITY_SERVICE) throw LinkageError("as a library that does not load") else super.getSystemService(name)
+        }
+        assertEquals("LinkageError", realDiagnoser(broken))
+    }
+
+    @Test fun advertisingIsUnknownWhereAndroidRefusesToSay() {
+        val refusing = object : android.content.ContextWrapper(context) {
+            override fun checkSelfPermission(permission: String): Int = throw SecurityException("as some devices do")
+        }
+        val facts = DeviceFactsReader.read(refusing, null)
+        assertNull(facts.advertising)
+        assertTrue("advertising unknown" in DeviceReport.plainText(facts, skipped, emptyList()))
+    }
+
+    /** The camera's own screen asks for the permission; refused there, the step says so and the report says skipped. */
+    @Test fun aRefusedCameraIsRecordedAsSkipped() {
+        assumeTrue("a camera", Hardware.cameraAvailable(context))
+        val allowed = ReportActivity.cameraAllowed
+        ReportActivity.cameraAllowed = { false }
+        try {
+            report { scenario ->
+                val screen = scenario.screen()
+                click(screen, "report_start")
+                walkTo(screen, Step.CAMERA)
+                opens(CameraActivity::class.java) { click(screen, "report_step_action") }
+                eventually("the step says why") { text(screen, "report_step_status") == context.getString(R.string.report_skipped_camera_permission) }
+                assertFalse("nothing to answer", shown(screen, "report_yes"))
+                click(screen, "report_next")
+                walkTo(screen, null)
+                val text = preview(screen)
+                assertTrue(text, "- Camera: skipped\n" in text)
+            }
+        } finally { ReportActivity.cameraAllowed = allowed }
     }
 
     /** Captures what this screen starts in other apps, and starts nothing. Android 8 and later. */

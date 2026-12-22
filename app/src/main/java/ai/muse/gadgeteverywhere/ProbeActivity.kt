@@ -59,7 +59,7 @@ class ProbeActivity : Activity() {
                 }.toString()
                 JSONObject(Python.getInstance().getModule("androidtv.doctor")
                     .callAttr("diagnose_json", app.filesDir.absolutePath, android, state, proxy, noProxy).toString())
-            } catch (e: Exception) {
+            } catch (e: Throwable) {   // an Error too, such as a native library that does not load
                 // The class only: messages can carry paths or parameters.
                 Log.e("ProbeActivity", "Health check failed: ${e.javaClass.simpleName}")
                 e.javaClass.simpleName

@@ -782,6 +782,7 @@
     <string name="report_absent">Not on this device.</string>
     <string name="report_skipped_call">Skipped while a call is on.</string>
     <string name="report_skipped_permission">Skipped: microphone access was not allowed.</string>
+    <string name="report_skipped_camera_permission">Skipped: camera access was not allowed.</string>
 
     <!-- ReportActivity, preview page: the report, in English, before it is sent. -->
     <string name="report_preview_title">Preview</string>

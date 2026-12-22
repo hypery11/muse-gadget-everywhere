@@ -31,7 +31,7 @@ object DeviceFactsReader {
                 adapter.isEnabled -> "on"
                 else -> "off"
             },
-            advertising = Doctor.advertisingSupported(context),
+            advertising = Doctor.advertisingOrNull(context),
             microphone = Hardware.micAvailable(context),
             camera = Hardware.cameraAvailable(context),
             touch = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN),

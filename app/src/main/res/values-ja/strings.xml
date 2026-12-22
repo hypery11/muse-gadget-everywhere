@@ -595,6 +595,7 @@
     <string name="report_absent">このデバイスにはありません。</string>
     <string name="report_skipped_call">通話中のため、スキップしました。</string>
     <string name="report_skipped_permission">スキップしました：マイクの権限が許可されませんでした。</string>
+    <string name="report_skipped_camera_permission">スキップしました：カメラの権限が許可されませんでした。</string>
 
     <!-- ReportActivity: preview -->
     <string name="report_preview_title">プレビュー</string>

@@ -46,6 +46,18 @@ class DeviceReportTest {
         assertFalse(report.contains("Health check"))
     }
 
+    @Test fun aHealthCheckThatDidNotFinishSaysSo() {
+        val report = DeviceReport.appReport(chromecast, emptyList(), emptyList(), finished = false)
+        assertTrue(report, report.endsWith("\nPaired: yes; Connected to Muse: yes\nHealth check: did not finish"))
+        // The line stays when everything else has to be cut short.
+        val long = chromecast.copy(manufacturer = "m".repeat(3000), model = "x".repeat(3000))
+        for (text in listOf(DeviceReport.plainText(long, steps(300), emptyList(), finished = false),
+            decoded(DeviceReport.issueUrl(long, steps(300), emptyList(), finished = false)))) {
+            assertTrue(text, text.endsWith("Health check: did not finish"))
+        }
+        assertTrue(DeviceReport.issueUrl(long, steps(300), emptyList(), finished = false).length <= DeviceReport.LIMIT)
+    }
+
     @Test fun appReportListsEveryStepWithItsWord() {
         val report = DeviceReport.appReport(
             chromecast,

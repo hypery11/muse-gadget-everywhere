@@ -75,6 +75,17 @@ class SelfTestDeviceTest {
         assertEquals(StepResult(Step.ADVERTISING, expected), onMain { test.advertising() })
     }
 
+    /** Some devices throw a SecurityException where Android is asked about Bluetooth: the step can't tell, and is skipped. */
+    @Test fun advertisingIsSkippedWhereAndroidRefusesToSay() {
+        val refused = onMain {
+            SelfTest(object : Activity() {
+                override fun getApplicationContext(): Context = context.applicationContext
+                override fun checkSelfPermission(permission: String): Int = throw SecurityException("as some devices do")
+            })
+        }
+        assertEquals(StepResult(Step.ADVERTISING, Outcome.SKIPPED), onMain { refused.advertising() })
+    }
+
     @Test fun castReturnsOkWithACount() {
         val answers = Answers<StepResult>()
         onMain { test.cast(answers.take) }

@@ -66,9 +66,9 @@ class SelfTest(private val activity: Activity) {
     /** Tests only: the open microphone. */
     internal val recordForTest: AudioRecord? get() = recording?.mic?.recordForTest
 
-    /** Skipped where it can't be told now: no permission, or Bluetooth off. */
+    /** Skipped where it can't be told now: no permission, Bluetooth off, or Android refuses to say. */
     fun advertising(): StepResult {
-        val outcome = if (stopped) Outcome.SKIPPED else when (Doctor.advertisingSupported(activity)) {
+        val outcome = if (stopped) Outcome.SKIPPED else when (Doctor.advertisingOrNull(activity)) {
             true -> Outcome.OK
             false -> if ((app.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter == null) Outcome.ABSENT else Outcome.PROBLEM
             null -> Outcome.SKIPPED

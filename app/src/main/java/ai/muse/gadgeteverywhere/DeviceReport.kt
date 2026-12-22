@@ -41,6 +41,7 @@ data class HealthLine(val status: String, val name: String)
 /**
  * The text of a device report, in English and ASCII. The prefilled issue link and the plain text each hold at most
  * [LIMIT] characters: the health check is dropped first, then the notes, and last the device names are cut short.
+ * A health check that was not [finished] in time is one line that says so.
  */
 object DeviceReport {
     const val LIMIT = 1500
@@ -53,7 +54,7 @@ object DeviceReport {
 
     fun buildField(f: DeviceFacts): String = ascii("${f.appVersion}, ${f.variant}, ${f.abi}, ${f.pageSize}")
 
-    fun appReport(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>): String = buildList {
+    fun appReport(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>, finished: Boolean = true): String = buildList {
         val advertising = f.advertising?.let(::yesNo) ?: "unknown"
         add("Kind: ${ascii(f.kind)}")
         add("Bluetooth: ${ascii(f.bluetooth)}, advertising $advertising")
@@ -64,23 +65,24 @@ object DeviceReport {
             val note = if (result.note.isBlank()) "" else " (${ascii(result.note)})"
             add("- ${result.step.title}: ${result.outcome.word}$note")
         }
-        if (health.isNotEmpty()) add("Health check:")
+        if (!finished) add("Health check: did not finish")
+        else if (health.isNotEmpty()) add("Health check:")
         for (line in health) add("- ${ascii(line.status).uppercase()} ${ascii(line.name)}")
     }.joinToString("\n")
 
-    fun issueUrl(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>): String =
+    fun issueUrl(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>, finished: Boolean = true): String =
         fit(f, steps, health) { facts, results, lines ->
             "$FORM?template=device_report.yml" +
                 "&title=${encode(title(facts))}" +
                 "&device=${encode(deviceField(facts))}" +
                 "&build=${encode(buildField(facts))}" +
-                "&app_report=${encode(appReport(facts, results, lines))}"
+                "&app_report=${encode(appReport(facts, results, lines, finished))}"
         }
 
-    fun plainText(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>): String =
+    fun plainText(f: DeviceFacts, steps: List<StepResult>, health: List<HealthLine>, finished: Boolean = true): String =
         fit(f, steps, health) { facts, results, lines ->
             "${title(facts)}\nDevice: ${deviceField(facts)}\nBuild: ${buildField(facts)}\n" +
-                appReport(facts, results, lines)
+                appReport(facts, results, lines, finished)
         }
 
     /** The first rendering that is short enough, each one leaving out more than the one before. */

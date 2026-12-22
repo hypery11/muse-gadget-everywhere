@@ -55,6 +55,13 @@ object Doctor {
         return if (adapter.isEnabled) adapter.bluetoothLeAdvertiser != null else null
     }
 
+    /**
+     * [advertisingSupported] for the report and its self-test: null too where Android throws instead of answering, as some
+     * devices do with a SecurityException. The health check's own row says such a failure in its own way.
+     */
+    internal fun advertisingOrNull(context: Context): Boolean? =
+        try { advertisingSupported(context) } catch (_: RuntimeException) { null }
+
     private fun advertising(context: Context): JSONObject = when (advertisingSupported(context)) {
         true -> item(R.string.doctor_advertising, "ok", R.string.doctor_advertising_yes)
         false ->

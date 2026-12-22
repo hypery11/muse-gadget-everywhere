@@ -595,6 +595,7 @@
     <string name="report_absent">這台裝置沒有這項硬體。</string>
     <string name="report_skipped_call">正在通話，已略過這個步驟。</string>
     <string name="report_skipped_permission">已略過：未允許麥克風權限。</string>
+    <string name="report_skipped_camera_permission">已略過：未允許相機權限。</string>
 
     <!-- ReportActivity: preview -->
     <string name="report_preview_title">預覽</string>

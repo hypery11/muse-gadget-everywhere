@@ -10,6 +10,9 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.util.Linkify
 import android.view.Gravity
 import android.view.View
@@ -20,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 
 /**
  * "Report this device": what the report holds, the self-test one step at a time, the English report as it will be
@@ -44,8 +48,14 @@ class ReportActivity : Activity() {
     private var with = ""
     /** The step's own button was pressed: its question is next. */
     private var tried = false
-    /** Null until the health check is done. */
+    /** Null until the health check is done, or no longer waited for: then empty, and [unfinished]. */
     private var health: List<HealthLine>? = null
+    /** The health check took longer than [HEALTH_WAIT_MS]: the report goes on without it, and says so. */
+    private var unfinished = false
+    /** When the health check began, on [SystemClock.elapsedRealtime]: a screen built again waits only for what is left. */
+    private var checkSince = 0L
+    private val main = Handler(Looper.getMainLooper())
+    private val stopWaiting = Runnable { gaveUp() }
     private var paired: Boolean? = null
     /** The report as the preview showed it, as text and as the prefilled link: what is sent is what was seen. */
     private var plain: String? = null
@@ -76,8 +86,16 @@ class ReportActivity : Activity() {
             Intent(Intent.ACTION_VIEW, Uri.parse(DeviceReport.FORM)).resolveActivity(context.packageManager) != null
         }
 
+        /** Whether the camera may be used. Replaceable so tests can refuse it: revoking a permission ends the app. */
+        @VisibleForTesting
+        internal var cameraAllowed: (Context) -> Boolean = { context ->
+            context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        }
+
         private const val DEVICES = "https://github.com/hypery11/muse-gadget-everywhere/blob/main/docs/DEVICES.md"
         private const val MICROPHONE_REQUEST = 1
+        /** Where DNS gets no answer, Android takes about 20 s for each lookup: the report does not wait for all of them. */
+        private const val HEALTH_WAIT_MS = 15_000L
         private const val RING_SECONDS = 5
 
         fun open(context: Context) {
@@ -112,19 +130,45 @@ class ReportActivity : Activity() {
         super.onPause()
     }
 
-    /** Runs on a worker, straight into Python like the Health check card; the preview waits for it. */
+    override fun onDestroy() {
+        main.removeCallbacks(stopWaiting)
+        super.onDestroy()
+    }
+
+    /**
+     * Runs on a worker, straight into Python like the Health check card; the preview waits for it, but for no longer than
+     * [HEALTH_WAIT_MS] in all. The worker holds the screen only weakly: a check that hangs does not keep it.
+     */
     private fun checkHealth() {
         if (checking) return
         checking = true
+        if (checkSince == 0L) checkSince = SystemClock.elapsedRealtime()
+        main.postDelayed(stopWaiting, maxOf(0L, checkSince + HEALTH_WAIT_MS - SystemClock.elapsedRealtime()))
         val app = applicationContext
+        val screen = WeakReference(this)
+        val answer = main   // the worker refers to neither the screen nor its fields
         Thread({
-            val outcome = try { ProbeActivity.diagnoser(app) } catch (e: Exception) { e.javaClass.simpleName }
-            runOnUiThread { if (!isDestroyed) { checking = false; checked(outcome) } }
+            // An Error too, such as a native library that does not load: on this thread it would end the app.
+            val outcome = try { ProbeActivity.diagnoser(app) } catch (e: Throwable) { e.javaClass.simpleName }
+            answer.post { screen.get()?.takeIf { !it.isDestroyed }?.checked(outcome) }
         }, "report-health").start()
     }
 
-    /** Status and name of every check, never their details. A check that could not run adds nothing. */
+    private fun gaveUp() {
+        if (health != null) return
+        health = emptyList()
+        unfinished = true
+        if (page == Page.PREVIEW) render()
+    }
+
+    /**
+     * Status and name of every check, never their details. A check that could not run adds nothing. One that comes after
+     * the wait is over still counts, unless the preview has already shown the report: what is sent is what was seen.
+     */
     private fun checked(outcome: Any) {
+        checking = false
+        main.removeCallbacks(stopWaiting)
+        if (plain != null) return
         val checks = (outcome as? JSONObject)?.optJSONArray("checks")
         val lines = mutableListOf<HealthLine>()
         var pairing: Boolean? = null
@@ -136,6 +180,7 @@ class ReportActivity : Activity() {
         }
         health = lines
         paired = pairing
+        unfinished = false
         if (page == Page.PREVIEW) render()
     }
 
@@ -165,7 +210,10 @@ class ReportActivity : Activity() {
                 if (!Hardware.micAvailable(this)) itself(Outcome.ABSENT, R.string.report_absent)
                 else if (test.callActive) itself(Outcome.SKIPPED, R.string.report_skipped_call)
             Step.SPEAKER, Step.ALARM -> if (test.callActive) itself(Outcome.SKIPPED, R.string.report_skipped_call)
-            Step.CAMERA -> if (!Hardware.cameraAvailable(this)) itself(Outcome.ABSENT, R.string.report_absent)
+            Step.CAMERA ->
+                if (!Hardware.cameraAvailable(this)) itself(Outcome.ABSENT, R.string.report_absent)
+                // Back from the camera's own screen, which asked for the permission and was refused.
+                else if (tried && !cameraAllowed(this)) itself(Outcome.SKIPPED, R.string.report_skipped_camera_permission)
             Step.CARD -> {}
         }
     }
@@ -364,8 +412,8 @@ class ReportActivity : Activity() {
         if (lines != null && plain == null) {
             val facts = facts()
             val steps = steps()
-            plain = DeviceReport.plainText(facts, steps, lines)
-            link = DeviceReport.issueUrl(facts, steps, lines)
+            plain = DeviceReport.plainText(facts, steps, lines, finished = !unfinished)
+            link = DeviceReport.issueUrl(facts, steps, lines, finished = !unfinished)
         }
         val go = button(R.string.report_continue, "report_continue", primary = true) { page = Page.SEND; render() }
         go.isEnabled = plain != null
@@ -545,6 +593,8 @@ class ReportActivity : Activity() {
             outState.putStringArray("health_name", lines.map { it.name }.toTypedArray())
         }
         paired?.let { outState.putBoolean("paired", it) }
+        outState.putBoolean("unfinished", unfinished)
+        outState.putLong("check_since", checkSince)
         outState.putString("plain", plain)
         outState.putString("link", link)
         outState.putBoolean("qr_shown", qrShown)
@@ -568,6 +618,8 @@ class ReportActivity : Activity() {
         val names = state.getStringArray("health_name")
         if (statuses != null && names != null) health = statuses.indices.map { HealthLine(statuses[it], names[it]) }
         if (state.containsKey("paired")) paired = state.getBoolean("paired")
+        unfinished = state.getBoolean("unfinished")
+        checkSince = state.getLong("check_since")
         plain = state.getString("plain")
         link = state.getString("link")
         qrShown = state.getBoolean("qr_shown")
