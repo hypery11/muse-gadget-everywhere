@@ -42,6 +42,21 @@
     <string name="probe_demo_append">%1$s\n\nデモ：%2$s</string>
     <string name="probe_demo_failed">%1$s\n\nデモ失敗：%2$s</string>
     <string name="probe_python_waiting">Python を起動しています…</string>
+    <string name="probe_row_model">モデル</string>
+    <string name="probe_row_android">Android バージョン</string>
+    <string name="probe_android_version">%1$s（API レベル %2$d）</string>
+    <string name="probe_row_enabled">オン</string>
+    <string name="probe_row_advertising">アドバタイズ</string>
+    <string name="probe_row_peripheral">ペリフェラルモード</string>
+    <string name="probe_row_filtering">ハードウェアフィルタ</string>
+    <string name="probe_row_bluetooth">Bluetooth</string>
+    <string name="probe_row_overlay">他のアプリの上に重ねて表示</string>
+    <string name="probe_row_battery">バッテリーの最適化の対象外</string>
+    <string name="probe_row_prerequisites">前提条件</string>
+    <string name="probe_true">はい</string>
+    <string name="probe_false">いいえ</string>
+    <string name="probe_unknown">不明</string>
+    <string name="probe_permission_denied">権限がありません</string>
 
     <!-- GadgetService notification; voice calls -->
     <string name="notif_channel">Muse Gadget Everywhere</string>

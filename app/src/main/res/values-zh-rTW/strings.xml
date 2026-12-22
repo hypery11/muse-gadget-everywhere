@@ -42,6 +42,21 @@
     <string name="probe_demo_append">%1$s\n\n示範：%2$s</string>
     <string name="probe_demo_failed">%1$s\n\n示範失敗：%2$s</string>
     <string name="probe_python_waiting">正在啟動 Python…</string>
+    <string name="probe_row_model">型號</string>
+    <string name="probe_row_android">Android 版本</string>
+    <string name="probe_android_version">%1$s（API 級別 %2$d）</string>
+    <string name="probe_row_enabled">已開啟</string>
+    <string name="probe_row_advertising">廣播</string>
+    <string name="probe_row_peripheral">周邊模式</string>
+    <string name="probe_row_filtering">硬體篩選</string>
+    <string name="probe_row_bluetooth">藍牙</string>
+    <string name="probe_row_overlay">顯示在其他應用程式上層</string>
+    <string name="probe_row_battery">不受電池最佳化限制</string>
+    <string name="probe_row_prerequisites">必要條件</string>
+    <string name="probe_true">是</string>
+    <string name="probe_false">否</string>
+    <string name="probe_unknown">不明</string>
+    <string name="probe_permission_denied">沒有權限</string>
 
     <!-- GadgetService notification; voice calls -->
     <string name="notif_channel">Muse Gadget Everywhere</string>

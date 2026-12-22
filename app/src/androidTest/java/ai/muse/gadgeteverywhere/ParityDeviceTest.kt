@@ -355,7 +355,7 @@ class ParityDeviceTest {
             eventually(30000) { rows().any { it.startsWith(free) } && isEnabled(activity, "health_run_again") == true }
             assertFalse(rows().any { it.startsWith(limited) })
             assertEquals(2, runs.get())
-            assertTrue("the battery row of the prerequisites card must follow too: ${rows()}", rows().zipWithNext().any { it == "battery unrestricted" to "true" })
+            assertTrue("the battery row of the prerequisites card must follow too: ${rows()}", rows().zipWithNext().any { it == context.getString(R.string.probe_row_battery) to context.getString(R.string.probe_true) })
 
             // Only once per press.
             resume()

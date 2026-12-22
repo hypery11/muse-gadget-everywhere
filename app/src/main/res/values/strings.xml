@@ -67,6 +67,35 @@
     <!-- %1$s: the text already shown; %2$s: the kind of error, in English. -->
     <string name="probe_demo_failed">%1$s\n\ndemo FAILED: %2$s</string>
     <string name="probe_python_waiting">starting python…</string>
+    <!-- The rows of the Device, Bluetooth and Prerequisites cards: a short name on the left, a value on the right. -->
+    <string name="probe_row_model">model</string>
+    <!-- The Android version of this device; its value is probe_android_version. -->
+    <string name="probe_row_android">android</string>
+    <!-- %1$s: the Android version, such as 15; %2$d: its API level, such as 35. -->
+    <string name="probe_android_version">%1$s (sdk %2$d)</string>
+    <!-- Bluetooth is turned on. -->
+    <string name="probe_row_enabled">enabled</string>
+    <!-- The Bluetooth chip can send more than one Bluetooth LE advertisement at a time. -->
+    <string name="probe_row_advertising">advertising</string>
+    <!-- The device can act as a Bluetooth LE peripheral, which pairing with the Muse app needs. -->
+    <string name="probe_row_peripheral">peripheral ready</string>
+    <!-- The Bluetooth chip filters what it scans for by itself. -->
+    <string name="probe_row_filtering">offloaded filtering</string>
+    <!-- Shown when the app may not read the Bluetooth state; its value is probe_permission_denied. -->
+    <string name="probe_row_bluetooth">bluetooth</string>
+    <!-- Display over other apps is allowed. -->
+    <string name="probe_row_overlay">overlay granted</string>
+    <!-- Battery optimization does not limit the app. -->
+    <string name="probe_row_battery">battery unrestricted</string>
+    <!-- Shown when the prerequisites could not be read; its value is probe_unknown. -->
+    <string name="probe_row_prerequisites">prerequisites</string>
+    <!-- The value of a row: yes. -->
+    <string name="probe_true">true</string>
+    <!-- The value of a row: no. -->
+    <string name="probe_false">false</string>
+    <!-- The value of a row when the device does not say. -->
+    <string name="probe_unknown">unknown</string>
+    <string name="probe_permission_denied">permission denied</string>
 
     <!-- GadgetService notification. -->
     <string name="notif_channel">Muse Gadget Everywhere</string>

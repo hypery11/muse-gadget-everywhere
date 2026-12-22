@@ -328,88 +328,45 @@ class ProbeActivity : Activity() {
         null -> null
     }
 
+    /** A device fact as the rows show it, in the screen's language. */
+    private fun fact(value: Boolean?): String =
+        getString(when (value) { true -> R.string.probe_true; false -> R.string.probe_false; null -> R.string.probe_unknown })
+
+    private fun row(card: LinearLayout, label: Int, value: String, tone: Int? = null) =
+        card.addView(Ui.statusRow(this, getString(label), value, tone).first)
+
     private fun runProbe() {
         // Device card (static info, no dots).
         deviceCard.removeViews(1, deviceCard.childCount - 1)
-        deviceCard.addView(
-            Ui.statusRow(
-                this, "model", "${Build.MANUFACTURER} ${Build.MODEL}",
-            ).first,
-        )
-        deviceCard.addView(
-            Ui.statusRow(
-                this, "android",
-                "${Build.VERSION.RELEASE} (sdk ${Build.VERSION.SDK_INT})",
-            ).first,
-        )
+        row(deviceCard, R.string.probe_row_model, "${Build.MANUFACTURER} ${Build.MODEL}")
+        row(deviceCard, R.string.probe_row_android, getString(R.string.probe_android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT))
 
         // Bluetooth card.
         btCard.removeViews(1, btCard.childCount - 1)
         try {
             val adapter: BluetoothAdapter? =
                 (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            btCard.addView(
-                Ui.statusRow(
-                    this, "enabled", adapter?.isEnabled.toString(),
-                    toneForGood(adapter?.isEnabled),
-                ).first,
-            )
-            btCard.addView(
-                Ui.statusRow(
-                    this, "advertising",
-                    adapter?.isMultipleAdvertisementSupported.toString(),
-                    toneForGood(adapter?.isMultipleAdvertisementSupported),
-                ).first,
-            )
+            row(btCard, R.string.probe_row_enabled, fact(adapter?.isEnabled), toneForGood(adapter?.isEnabled))
+            row(btCard, R.string.probe_row_advertising, fact(adapter?.isMultipleAdvertisementSupported), toneForGood(adapter?.isMultipleAdvertisementSupported))
             // The flag above is advisory; a null advertiser is the real veto
             // (emulators, peripheral-less boxes). Pairing refuses on null.
             val peripheral = adapter?.bluetoothLeAdvertiser != null
-            btCard.addView(
-                Ui.statusRow(
-                    this, "peripheral ready", peripheral.toString(),
-                    toneForGood(if (adapter == null) null else peripheral),
-                ).first,
-            )
-            btCard.addView(
-                Ui.statusRow(
-                    this, "offloaded filtering",
-                    adapter?.isOffloadedFilteringSupported.toString(),
-                ).first,
-            )
+            row(btCard, R.string.probe_row_peripheral, fact(peripheral), toneForGood(if (adapter == null) null else peripheral))
+            row(btCard, R.string.probe_row_filtering, fact(adapter?.isOffloadedFilteringSupported))
         } catch (e: SecurityException) {
-            btCard.addView(
-                Ui.statusRow(
-                    this, "bluetooth", "PERMISSION_DENIED",
-                    Ui.run { brand(R.color.bad) },
-                ).first,
-            )
+            row(btCard, R.string.probe_row_bluetooth, getString(R.string.probe_permission_denied), Ui.run { brand(R.color.bad) })
         }
 
         // Prerequisites card.
         prereqCard.removeViews(1, prereqCard.childCount - 1)
         try {
             val overlay = Settings.canDrawOverlays(this)
-            prereqCard.addView(
-                Ui.statusRow(
-                    this, "overlay granted", overlay.toString(),
-                    toneForAttention(overlay),
-                ).first,
-            )
+            row(prereqCard, R.string.probe_row_overlay, fact(overlay), toneForAttention(overlay))
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             val battery = power.isIgnoringBatteryOptimizations(packageName)
-            prereqCard.addView(
-                Ui.statusRow(
-                    this, "battery unrestricted", battery.toString(),
-                    toneForAttention(battery),
-                ).first,
-            )
+            row(prereqCard, R.string.probe_row_battery, fact(battery), toneForAttention(battery))
         } catch (e: Exception) {
-            prereqCard.addView(
-                Ui.statusRow(
-                    this, "prerequisites", "UNKNOWN",
-                    Ui.run { brand(R.color.bad) },
-                ).first,
-            )
+            row(prereqCard, R.string.probe_row_prerequisites, getString(R.string.probe_unknown), Ui.run { brand(R.color.bad) })
         }
 
         pyBlock.text = getString(R.string.probe_python_waiting)
