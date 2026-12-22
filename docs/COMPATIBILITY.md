@@ -5,6 +5,8 @@ features are optional; missing microphones, cameras or BLE peripheral support
 produce explicit unavailable states. A successful install does not prove every
 feature on that device.
 
+For results by device model, see [Devices people have tried](DEVICES.md).
+
 | Build | Python | ABIs | Page size | Intended devices |
 |---|---|---|---|---|
 | Default / universal | 3.11 | armeabi-v7a, arm64-v8a, x86, x86_64 | 4 KiB | Older Chromecast, ordinary Android devices |
@@ -21,7 +23,7 @@ The dated [validation summary](VALIDATION-RESULTS.md) records the results
 and remaining work. The test procedures are in [VALIDATION.md](VALIDATION.md).
 0.3.1 updates the Python and OpenSSL runtime and was rerun on the three ARM64
 emulators below; hardware rows are from 0.3.0. [Device reports](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)
-for 0.5.0 are welcome.
+are welcome.
 
 | Environment | Runtime coverage | Hardware-specific coverage |
 |---|---|---|

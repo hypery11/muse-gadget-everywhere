@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0-beta.1 — 2026-12-23
+
+**Pre-release. [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0) stays the recommended download.**
+
+- Report this device from the app, with **Report this device** under **Device →
+  Diagnostics & setup**, on the Pair screen when pairing fails, or on a card that
+  appears once on the home screen. An optional self-test of about two minutes says
+  a sentence, records three seconds and plays them back, opens the camera, shows
+  a card and rings the alarm; you can skip any step.
+- You see the whole report before you send it. It is in English and holds no token,
+  device ID, IP address or account. A phone opens the filled-in GitHub form, or
+  shares or copies the text; a TV shows QR codes.
+- See what others reported in [Devices people have tried](docs/DEVICES.md).
+- Use the app in Traditional Chinese or Japanese. Hong Kong and Macau get
+  Traditional Chinese; Simplified Chinese and other languages get English. On
+  Android 13 and later you can also pick the app's language in the system
+  settings. Reports, logs and text sent to Muse or other apps stay in English.
+  Want another language? [Translate the app](CONTRIBUTING.md#translate-the-app).
+- On a TV with no ringtone, stopping an alarm or declining a call no longer pauses
+  the screen for about three seconds. Leaving the self-test while it rings doesn't
+  either.
+- Long hints wrap instead of running off their box, long values in Diagnostics
+  no longer squeeze their names, and side-by-side buttons stay inside their row.
+- On a TV, the version line on the home screen is no longer cut in half, and the
+  home page no longer turns gray under the remote's focus.
+- Update in place over 0.5.0: pairing, scenes and settings are kept. There are no
+  new permissions.
+
+Running it on a Chromecast, TV, tablet or phone? [Tell us how it goes](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml).
+
 ## 0.5.0 — 2026-12-22
 
 **The new stable version, with everything from the test versions since 0.3.1.**

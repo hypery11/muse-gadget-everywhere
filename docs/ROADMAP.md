@@ -18,7 +18,7 @@ This is a prioritized direction, not a delivery-date promise. The current public
 - A 72-hour connected soak with measured reconnect and memory behavior.
 - More OEM background-service and reboot testing.
 
-[Submit a device report](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) to help this stage.
+[Submit a device report](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) to help this stage, or use **Report this device** in the app. [Devices people have tried](DEVICES.md) lists the reports so far.
 
 ## Prepare the next release
 
@@ -30,7 +30,7 @@ This is a prioritized direction, not a delivery-date promise. The current public
 ## Grow useful examples
 
 - Tested scene recipes with expected results and prerequisites.
-- Community-maintained translations and device setup notes.
+- Community-maintained [translations](../CONTRIBUTING.md#translate-the-app) and device setup notes.
 - Public, reproducible demos built from reported user needs.
 
 Ideas are welcome in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). Core constraints remain: no root requirement, unchanged upstream SDK, explicit hardware permissions and honest command status.

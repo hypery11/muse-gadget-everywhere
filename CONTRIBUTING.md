@@ -6,7 +6,8 @@ Thanks for helping another Android device find a useful second life. English and
 
 | Contribution | Where to start |
 | --- | --- |
-| Try your TV, phone or tablet | [Device report](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) — include what actually worked |
+| Try your TV, phone or tablet | **Report this device** in the app, or the [device report form](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) — include what actually worked |
+| Use the app in your language | [Translate the app](#translate-the-app) |
 | Fix a confusing instruction | Edit the relevant guide under `docs/` or either README |
 | Share a scene or demo | [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions) — include device and app version |
 | Propose a feature | [Feature request](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=feature_request.yml) — describe the task and current workaround |
@@ -32,6 +33,50 @@ python3 scripts/check_docs.py
 For device tests and cloud isolation, follow [VALIDATION.md](docs/VALIDATION.md). Do not run lifecycle stress tests against a live account: the normal instrumentation suite isolates cloud traffic. Cloud verification is separate and opt-in.
 
 Before sharing logs, screenshots or new files, follow the [public-content policy](docs/PUBLISHING.md). Run `python3 scripts/check_public.py` to catch private file classes and unreviewed documentation media. Review images visually and use synthetic test data; automated secret scanning cannot establish that a screenshot is free of private information.
+
+## Translate the app
+
+The app's screens are in English, Traditional Chinese and Japanese. Corrections and new languages are welcome.
+
+| Language | File |
+| --- | --- |
+| English (the source) | `app/src/main/res/values/strings.xml` |
+| Traditional Chinese | `app/src/main/res/values-zh-rTW/strings.xml` |
+| Japanese | `app/src/main/res/values-ja/strings.xml` |
+| A new language | `app/src/main/res/values-<code>/strings.xml`, such as `values-de` or `values-pt-rBR` |
+
+A new translation does not have to be complete: strings you leave out show in English. Traditional Chinese and Japanese are kept complete, so a change that adds an English string adds it there too.
+
+Read the comments in the English file: they say where a string appears and which ones have to stay short, such as button labels. Reports, logs and text sent to Muse or other apps stay in English.
+
+### Words to use
+
+| English | 繁中 | 日文 |
+| --- | --- | --- |
+| Pair | 配對 | ペア設定 |
+| Cast | 投放 | キャスト |
+| Card | 卡片 | カード |
+| Scene | 場景 | シーン |
+| Standby screen | 待機畫面 | 待機画面 |
+| Alarms and timers | 鬧鐘和計時器 | アラームとタイマー |
+| Health check | 健康檢查 | 動作チェック |
+| Diagnostics & setup | 診斷與設定 | 診断と設定 |
+| Display over other apps | 顯示在其他應用程式上層 | 他のアプリの上に重ねて表示 |
+
+These names may stay as in English: Muse, Hey Muse, SDK token, Muse Gadget Everywhere, Bluetooth.
+
+### Rules
+
+- Keep placeholders such as `%1$s`, `%2$d` and `%%` exactly as in English. Numbered ones may change places.
+- Leave out strings marked `translatable="false"`.
+- Every `<plurals>` needs an item with `quantity="other"`.
+- Write an apostrophe as `\'` and `&` as `&amp;`.
+
+### Check and send
+
+Run `python3 scripts/check_translations.py`; the build checks in CI run it too. To see how a layout holds up with long or right-to-left text, install a debug build and choose the en-XA or ar-XB pseudo-locale as the device language.
+
+Send a pull request. If you don't use Git, open a [feature request](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=feature_request.yml), name the language, and paste your file under **Suggested behavior** or attach it as a ZIP.
 
 ## Project boundaries
 

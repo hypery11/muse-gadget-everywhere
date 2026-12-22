@@ -24,6 +24,8 @@
 
 What a device can do depends on its hardware and on the permissions you give. [All features, with their limits →](docs/FEATURES.md)
 
+From [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) on, the app's screens are in English, 繁體中文 and 日本語, following the device's language. Want another language? [Translate the app](CONTRIBUTING.md#translate-the-app).
+
 | On the desk | In your hand | In the living room |
 | :-: | :-: | :-: |
 | ![A tablet on standby with the time, the next alarm and a card](docs/img/tablet.jpg) | ![A phone with a reminder and buttons](docs/img/phone.jpg) | ![A TV that shows a call from Muse](docs/img/tv.jpg) |
@@ -97,21 +99,19 @@ Voice features are offered when the device declares a microphone or a USB or wir
 
 </details>
 
-## What is verified?
+## Devices people have tried
 
-Real hardware testing centers on **Chromecast with Google TV (Android 14, 32-bit userspace)**. The native runtime was also tested on Android API 24 and 35 emulators, including a 16 KiB ARM64 image. This is not a claim that every Android device has been tested.
+[Devices people have tried](docs/DEVICES.md) lists what people reported, device by device.
 
-- Chromecast: BLE pairing, Muse cloud commands, Cast playback/pause/resume/stop, TTS, display cards and reboot reconnection.
-- Device/emulator regression: native media, OCR/barcodes, local scenes, lifecycle and UI navigation.
-- Still needs community testing: physical phones/tablets, real Home Assistant/MQTT installations and a 72-hour soak.
+Add yours with **Report this device**, in the app from [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) on. You find it under **Device → Diagnostics & setup**, on the Pair screen when pairing fails, and once as a card on the home screen after the first connection. It has an optional self-test of about two minutes, and shows you the whole report before you send it. The report holds no token, device ID, IP address or account. You can also fill in the [device report form](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml) yourself.
 
-[Compatibility matrix](docs/COMPATIBILITY.md) · [Validation summary](docs/VALIDATION-RESULTS.md) · [Reproduce the checks](docs/VALIDATION.md) · [Report your device](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)
+[Compatibility matrix](docs/COMPATIBILITY.md) · [Validation summary](docs/VALIDATION-RESULTS.md) · [Reproduce the checks](docs/VALIDATION.md)
 
 The 0.3 upgrade restricts file commands to an app workspace and makes the trusted developer shell opt-in. Native cryptography dependency advisories remain open; see [security boundaries](docs/SECURITY.md) for the known limits.
 
 ## Help out
 
-Report a device, improve a setup step, translate a guide or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
+Report your device with **Report this device** in the app ([how](#devices-people-have-tried)), [translate the app](CONTRIBUTING.md#translate-the-app), improve a setup step, translate a guide or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
 If your old tablet has a new job now, a ⭐ helps others find this project.
 

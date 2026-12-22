@@ -23,6 +23,8 @@
 
 能做到哪些，依裝置的硬體和你給的權限而定。[所有功能與限制（英文）→](docs/FEATURES.md)
 
+從 [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) 起，應用程式介面有英文、繁體中文和日文，依裝置的語言顯示。想要其他語言？[歡迎翻譯應用程式（英文）](CONTRIBUTING.md#translate-the-app)。
+
 | 書桌上 | 手上 | 客廳裡 |
 | :-: | :-: | :-: |
 | ![平板的待機畫面：時間、下一個鬧鐘和卡片](docs/img/tablet-zh-TW.jpg) | ![手機上有按鈕的提醒](docs/img/phone-zh-TW.jpg) | ![電視顯示 Muse 來電](docs/img/tv-zh-TW.jpg) |
@@ -93,17 +95,19 @@ cd muse-gadget-everywhere
 
 </details>
 
-## 驗證範圍
+## 大家試過的裝置
 
-目前主要實機是 **Chromecast with Google TV（Android 14、32 位元使用者空間）**。已驗證 Muse 雲端指令、BLE 配對、Cast 播放控制、朗讀、卡片與重開機重連。另有 API 24／35 與 16 KiB ARM64 模擬器驗證。
+[裝置清單（英文）](docs/DEVICES.md)依裝置列出大家回報的結果。
 
-實體手機／平板、真實 Home Assistant／MQTT 環境與 72 小時長時間測試仍需要補充。原生加密依賴的已知安全公告仍開放追蹤，詳見[安全邊界](docs/SECURITY.md)。
+想加入你的裝置，請在應用程式裡按**回報這台裝置**（[0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) 起提供）。它在**裝置 → 診斷與設定**裡；配對失敗時的配對畫面上也有；第一次連線後，首頁會出現一次邀請卡片。其中的自我測試約兩分鐘，可以略過；送出前會先讓你看到完整的回報內容。回報裡沒有 token、裝置 ID、IP 位址或帳號。你也可以直接填寫[裝置回報表單](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)。
 
-[相容性](docs/COMPATIBILITY.md) · [驗證摘要](docs/VALIDATION-RESULTS.md) · [重現測試](docs/VALIDATION.md) · [回報你的裝置](https://github.com/hypery11/muse-gadget-everywhere/issues/new?template=device_report.yml)
+[相容性](docs/COMPATIBILITY.md) · [驗證摘要](docs/VALIDATION-RESULTS.md) · [重現測試](docs/VALIDATION.md)
+
+原生加密依賴的已知安全公告仍開放追蹤，詳見[安全邊界](docs/SECURITY.md)。
 
 ## 一起讓它更好
 
-回報裝置、改善安裝步驟、翻譯文件，或在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)分享場景，英文或繁體中文都歡迎。想寫程式請看 [CONTRIBUTING](CONTRIBUTING.md)。
+在應用程式裡用**回報這台裝置**回報你的裝置（[方法](#大家試過的裝置)）、[翻譯應用程式](CONTRIBUTING.md#translate-the-app)、改善安裝步驟、翻譯文件，或在[討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)分享場景，英文或繁體中文都歡迎。想寫程式請看 [CONTRIBUTING](CONTRIBUTING.md)。
 
 如果你的舊平板有了新工作，給一顆 ⭐，讓更多人找得到這個專案。
 
