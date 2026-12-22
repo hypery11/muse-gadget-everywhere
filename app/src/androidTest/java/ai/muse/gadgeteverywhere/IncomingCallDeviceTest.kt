@@ -126,6 +126,14 @@ class IncomingCallDeviceTest {
         assertTrue(reports.isEmpty())
     }
 
+    /** With no ringtone the plain tone rings, and Android can take seconds to let go of one. */
+    @Test fun decliningDoesNotHoldUpTheScreen() = withApp {
+        ring()
+        Thread.sleep(300)   // in the middle of a beep, which is when letting go can stall
+        val took = onMain { val from = SystemClock.elapsedRealtime(); IncomingCall.decline(); SystemClock.elapsedRealtime() - from }
+        assertTrue("declined within 200 ms: $took", took <= 200)
+    }
+
     @Test fun answerStartsTheCallAndShowsIt() = withApp {
         val id = ring().getString("id")
         awaitScreen(); click("incoming_answer")

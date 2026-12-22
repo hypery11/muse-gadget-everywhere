@@ -303,6 +303,16 @@ class AlarmDeviceTest {
         assertFalse(onMain { Ringer.keepsAwake })
     }
 
+    /** With no alarm sound the plain tone rings, and Android can take seconds to let go of one. */
+    @Test fun stoppingItDoesNotHoldUpTheScreen() = withApp {
+        onMain { Ringer.ring(context, Alarm("a", "Tea", null, 0, emptySet(), 0)) }
+        eventually("the sound") { onMain { Ringer.sounding } }
+        Thread.sleep(300)   // in the middle of a beep, which is when letting go can stall
+        val took = onMain { val from = SystemClock.elapsedRealtime(); Ringer.stop(); SystemClock.elapsedRealtime() - from }
+        assertTrue("stopped within 200 ms: $took", took <= 200)
+        assertFalse(onMain { Ringer.sounding })
+    }
+
     /** Its first start of a screen can be stopped again by the display that it wakes. */
     @Test fun itWakesTheDisplayAndGoesOnRinging() {
         val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager

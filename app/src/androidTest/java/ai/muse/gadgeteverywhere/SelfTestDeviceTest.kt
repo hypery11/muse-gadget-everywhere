@@ -236,6 +236,20 @@ class SelfTestDeviceTest {
         leave()
     }
 
+    @Test fun leavingStopsEverythingWhileTheToneStandsIn() {
+        val engine = NativeMedia.speechEngine
+        NativeMedia.speechEngine = { c, ready -> TextToSpeech(c) {}.also { ready.onInit(TextToSpeech.ERROR) } }
+        try {
+            val answers = Answers<String>()
+            onMain { test.speak(answers.take) }
+            Thread.sleep(200)
+            assertTrue("the tone sounds", onMain { test.busy })
+            leave()
+            Thread.sleep(1500)
+            assertTrue("no answer after leaving", answers.all.isEmpty())
+        } finally { NativeMedia.speechEngine = engine }
+    }
+
     @Test fun afterStopAllNothingStarts() {
         val spoken = Answers<String>()
         val played = Answers<Boolean>()

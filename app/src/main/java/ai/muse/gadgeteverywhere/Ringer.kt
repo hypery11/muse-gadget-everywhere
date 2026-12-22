@@ -33,6 +33,12 @@ internal class StayAwake(context: Context, forMs: Long) {
     fun release() { if (lock.isHeld) lock.release() }
 }
 
+/**
+ * For a tone that may still be sounding: letting go of it then can take Android three seconds (seen on the TV emulator,
+ * "Stop timed out"), so that happens beside the main thread. The caller must not use the tone again.
+ */
+internal fun ToneGenerator.releaseAside() = Thread({ release() }, "tone-release").start()
+
 /** The device's own alarm sound, or with [call] its ringtone, over and over; a plain tone where there is none or it cannot be played. Main thread. */
 class RingSound(private val context: Context, private val call: Boolean = false) {
     private val stream = if (call) AudioManager.STREAM_RING else AudioManager.STREAM_ALARM
@@ -97,7 +103,7 @@ class RingSound(private val context: Context, private val call: Boolean = false)
     fun stop() {
         handler.removeCallbacks(beep)
         player?.release(); player = null
-        tone?.release(); tone = null
+        tone?.releaseAside(); tone = null
         if (Build.VERSION.SDK_INT >= 26) { focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }
         else @Suppress("DEPRECATION") audio.abandonAudioFocus(null)
     }

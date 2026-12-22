@@ -156,7 +156,7 @@ class SelfTest(private val activity: Activity) {
         speaking = null
         handler.removeCallbacksAndMessages(run)
         release(run.tts)
-        run.tone?.release()
+        run.tone?.releaseAside()
         settle()
     }
 
