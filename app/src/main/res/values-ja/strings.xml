@@ -573,7 +573,7 @@
     <string name="report_spoke_speech">文章を読み上げました。</string>
     <string name="report_spoke_tone">この言語の音声がないため、代わりにテスト音を鳴らしました。</string>
     <string name="report_spoke_none">何も再生できませんでした。</string>
-    <string name="report_recording">3 秒間録音してから再生しています…</string>
+    <string name="report_recording">3 秒間録音し、続けて再生します…</string>
     <string name="report_record_failed">録音できませんでした。</string>
     <string name="report_ringing">5 秒間鳴らしています…</string>
     <string name="report_absent">このデバイスにはありません。</string>
