@@ -50,7 +50,7 @@ object LastCard {
 /** Clock, date, next alarm, connection and Muse's latest card on black. It wanders a little every minute, so that nothing burns into the display. */
 class StandbyView(context: Context) : FrameLayout(context) {
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val clock = TextClock(context).apply { setTextColor(context.getColor(R.color.ink)); includeFontPadding = false }
+    private val clock = TextClock(context).apply { tag = "standby_clock"; setTextColor(context.getColor(R.color.ink)); includeFontPadding = false }
     private fun line(name: String, size: Float, color: Int, lines: Int) = TextView(context).apply {
         tag = name; textSize = size; setTextColor(context.getColor(color)); maxLines = lines; ellipsize = TextUtils.TruncateAt.END; setPadding(0, context.dp(4), 0, 0)
     }
@@ -61,6 +61,7 @@ class StandbyView(context: Context) : FrameLayout(context) {
     private val title = line("standby_title", 20f, R.color.ink, 1)
     private val body = line("standby_text", 18f, R.color.ink, 4)
     private val observer: () -> Unit = { refresh() }
+    private val clockPaint = android.text.TextPaint()
     private val tick = object : Runnable { override fun run() { refresh(); postDelayed(this, 5000) } }
 
     init {
@@ -78,7 +79,10 @@ class StandbyView(context: Context) : FrameLayout(context) {
     /** At most three quarters of the width, so that it has somewhere to go, and as many lines of the card as the height allows. */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec); val h = MeasureSpec.getSize(heightMeasureSpec)
-        val side = minOf(w, h) * 0.2f
+        // The time stays on one line, smaller where it would not fit: in Chinese 上午 comes before it.
+        clockPaint.set(clock.paint); clockPaint.textSize = minOf(w, h) * 0.2f
+        val wide = clockPaint.measureText(clock.text.toString()); val room = w * 3 / 4f
+        val side = if (wide > room) clockPaint.textSize * room / wide * 0.98f else clockPaint.textSize
         if (clock.textSize != side) clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, side)
         for (lines in 4 downTo 1) {
             if (body.maxLines != lines) body.maxLines = lines
