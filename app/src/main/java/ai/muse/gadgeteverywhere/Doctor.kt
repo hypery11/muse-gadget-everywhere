@@ -41,16 +41,22 @@ object Doctor {
         else item(context, R.string.doctor_bluetooth, "warn", R.string.doctor_bluetooth_off, R.string.doctor_bluetooth_off_next)
     }
 
-    private fun advertising(context: Context): JSONObject {
-        if (Startup.missingBlePermissions(context).isNotEmpty())
-            return item(context, R.string.doctor_advertising, "warn", R.string.doctor_bluetooth_permission, R.string.doctor_bluetooth_permission_next)
-        val adapter = adapter(context)
-        return when {
-            adapter == null -> item(context, R.string.doctor_advertising, "fail", R.string.doctor_bluetooth_none, R.string.doctor_bluetooth_none_next)
-            !adapter.isEnabled -> item(context, R.string.doctor_advertising, "warn", R.string.doctor_bluetooth_off, R.string.doctor_bluetooth_off_next)
-            adapter.bluetoothLeAdvertiser == null -> item(context, R.string.doctor_advertising, "fail", R.string.doctor_advertising_no, R.string.doctor_advertising_no_next)
-            else -> item(context, R.string.doctor_advertising, "ok", R.string.doctor_advertising_yes)
-        }
+    /** Whether this device can advertise over Bluetooth LE; null when that can't be told now (no permission, or Bluetooth off). */
+    internal fun advertisingSupported(context: Context): Boolean? {
+        if (Startup.missingBlePermissions(context).isNotEmpty()) return null
+        val adapter = adapter(context) ?: return false
+        return if (adapter.isEnabled) adapter.bluetoothLeAdvertiser != null else null
+    }
+
+    private fun advertising(context: Context): JSONObject = when (advertisingSupported(context)) {
+        true -> item(context, R.string.doctor_advertising, "ok", R.string.doctor_advertising_yes)
+        false ->
+            if (adapter(context) == null) item(context, R.string.doctor_advertising, "fail", R.string.doctor_bluetooth_none, R.string.doctor_bluetooth_none_next)
+            else item(context, R.string.doctor_advertising, "fail", R.string.doctor_advertising_no, R.string.doctor_advertising_no_next)
+        null ->
+            if (Startup.missingBlePermissions(context).isNotEmpty())
+                item(context, R.string.doctor_advertising, "warn", R.string.doctor_bluetooth_permission, R.string.doctor_bluetooth_permission_next)
+            else item(context, R.string.doctor_advertising, "warn", R.string.doctor_bluetooth_off, R.string.doctor_bluetooth_off_next)
     }
 
     private fun battery(context: Context): JSONObject {
