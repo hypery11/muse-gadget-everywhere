@@ -77,6 +77,8 @@ class ControlActivity : Activity() {
         val sidebar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val brand = Ui.twoToneTitle(this, "Muse Gadget", if (wide) "\nEverywhere" else "", if (wide) 24f else 20f)
         connection = Ui.bodyText(this, 13f).apply {
+            // In a TV's side column a long status takes three lines: like a heading, it breaks between phrases.
+            Ui.run { breakBetweenPhrases() }
             setTextColor(getColor(R.color.ink_dim))
             setPadding(0, dp(6), 0, dp(16))
         }
