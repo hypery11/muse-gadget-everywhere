@@ -1,5 +1,25 @@
 # Validation summary
 
+## 0.6.0-beta.1 — 2026-12-23
+
+This update adds **Report this device**, with an optional self-test, QR codes on a TV and a public device list, and Traditional Chinese and Japanese interfaces. Long texts wrap instead of being cut off, and on a TV without a ringtone the screen no longer pauses when an alarm is stopped. Checks used host tests on macOS and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from the committed tree, and the device tests ran on those APK files. Afterwards only this page changed.
+
+| Check | Result and scope |
+| --- | --- |
+| Overlay tests | 393 passed with Python 3.11; 393 passed with Python 3.13 |
+| Android unit tests (JVM) | 91 passed per variant |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 51 warnings and 2 baseline warnings per variant |
+| Packaged files | CA lists, native libraries and 16 KiB alignment (modern) passed; versionCode 13; the same signing certificate as the published 0.5.0 |
+| Repository checks | Public-file policy, documentation links, translation check (0 errors, 0 warnings) and 100 script tests passed; no credentials found in the published tree |
+| Device tests, API 34 TV emulator (universal) | All 20 test classes, one after another on a fresh install of the build: 532 passed, 50 skipped, none failed |
+| Device tests, API 35 emulator (universal) | 509 passed, 73 skipped, none failed |
+| Device tests, API 35 emulator with 16 KiB pages (modern) | 509 passed, 73 skipped, none failed |
+| Device tests, API 24 emulator (universal) | 472 passed, 107 skipped, 3 failed. `micCaptureDeliversFrames` got 34 frames in one second (15 to 30 expected) and `voiceNoteRecordsAWavUnderTheCap` recorded 44,844 bytes (about 32,044 expected): that emulator's microphone delivers sound faster than real time, as in earlier versions, and the recording code is the same as in 0.5.0. `advertisingIsUnknownWhereAndroidRefusesToSay` expects Android to be asked for the Bluetooth permission, which happens only from Android 12, so on Android 7 the report gave the adapter's answer instead of "unknown" |
+| Report with DNS that gets no answer, API 35 emulator | With the self-test skipped, **Continue** was enabled within 20 seconds of opening the report; the report said "Health check: did not finish" and was plain ASCII |
+| Report preview in Japanese with the real health check, API 35 emulator | The report was in English and plain ASCII, with no character replaced |
+| QR codes on the TV's send page | The screenshots of both codes decode to the filled-in GitHub form and to the report as text |
+| In-place update from the published 0.5.0 APKs, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0, two settings were changed, two scenes saved and a stand-in pairing record written, with the network off. After the update the 9 compared files were byte-identical, both settings and scenes were there, the first scene ran and the app was still paired. With the connection state set to connected by the test, the home screen showed the invitation to report once, and not again after **No thanks**. No crash |
+
 ## 0.5.0 — 2026-12-22
 
 The app is the same as 0.5.0-beta.5, whose full results are in the next section. These checks show that only the version changed, and that both earlier versions update to it.
