@@ -314,6 +314,7 @@ class ReportDeviceTest {
     }
 
     @Test fun advertisingIsUnknownWhereAndroidRefusesToSay() {
+        assumeTrue("Android checks the Bluetooth permissions at run time from 12 on", Build.VERSION.SDK_INT >= 31)
         val refusing = object : android.content.ContextWrapper(context) {
             override fun checkSelfPermission(permission: String): Int = throw SecurityException("as some devices do")
         }

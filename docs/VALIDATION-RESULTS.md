@@ -2,7 +2,7 @@
 
 ## 0.6.0-beta.1 — 2026-12-23
 
-This update adds **Report this device**, with an optional self-test, QR codes on a TV and a public device list, and Traditional Chinese and Japanese interfaces. Long texts wrap instead of being cut off, and on a TV without a ringtone the screen no longer pauses when an alarm is stopped. Checks used host tests on macOS and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from the committed tree, and the device tests ran on those APK files. Afterwards only this page changed.
+This update adds **Report this device**, with an optional self-test, QR codes on a TV and a public device list, and Traditional Chinese and Japanese interfaces. Long texts wrap instead of being cut off, and on a TV without a ringtone the screen no longer pauses when an alarm is stopped. Checks used host tests on macOS and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from the committed tree, and the device tests ran on those APK files. Afterwards only one test, as described below, and this page changed.
 
 | Check | Result and scope |
 | --- | --- |
@@ -14,7 +14,7 @@ This update adds **Report this device**, with an optional self-test, QR codes on
 | Device tests, API 34 TV emulator (universal) | All 20 test classes, one after another on a fresh install of the build: 532 passed, 50 skipped, none failed |
 | Device tests, API 35 emulator (universal) | 509 passed, 73 skipped, none failed |
 | Device tests, API 35 emulator with 16 KiB pages (modern) | 509 passed, 73 skipped, none failed |
-| Device tests, API 24 emulator (universal) | 472 passed, 107 skipped, 3 failed. `micCaptureDeliversFrames` got 34 frames in one second (15 to 30 expected) and `voiceNoteRecordsAWavUnderTheCap` recorded 44,844 bytes (about 32,044 expected): that emulator's microphone delivers sound faster than real time, as in earlier versions, and the recording code is the same as in 0.5.0. `advertisingIsUnknownWhereAndroidRefusesToSay` expects Android to be asked for the Bluetooth permission, which happens only from Android 12, so on Android 7 the report gave the adapter's answer instead of "unknown" |
+| Device tests, API 24 emulator (universal) | 472 passed, 108 skipped, 2 failed. `micCaptureDeliversFrames` got 34 frames in one second (15 to 30 expected) and `voiceNoteRecordsAWavUnderTheCap` recorded 44,844 bytes (about 32,044 expected): that emulator's microphone delivers sound faster than real time, as in earlier versions, and the recording code is the same as in 0.5.0. `advertisingIsUnknownWhereAndroidRefusesToSay` now skips below Android 12, where Android does not check the Bluetooth permissions at run time; after that change its class, `ReportDeviceTest`, ran again on this emulator and on the API 35 emulator (universal) with no failure, and the counts here include that run |
 | Report with DNS that gets no answer, API 35 emulator | With the self-test skipped, **Continue** was enabled within 20 seconds of opening the report; the report said "Health check: did not finish" and was plain ASCII |
 | Report preview in Japanese with the real health check, API 35 emulator | The report was in English and plain ASCII, with no character replaced |
 | QR codes on the TV's send page | The screenshots of both codes decode to the filled-in GitHub form and to the report as text |
