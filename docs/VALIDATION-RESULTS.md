@@ -11,13 +11,13 @@ This update adds **Report this device**, with an optional self-test, QR codes on
 | Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 51 warnings and 2 baseline warnings per variant |
 | Packaged files | CA lists, native libraries and 16 KiB alignment (modern) passed; versionCode 13; the same signing certificate as the published 0.5.0 |
 | Repository checks | Public-file policy, documentation links, translation check (0 errors, 0 warnings) and 100 script tests passed; no credentials found in the published tree |
-| Device tests, API 34 TV emulator (universal) | All 20 test classes, one after another on a fresh install of the build: 532 passed, 50 skipped, none failed |
+| Device tests, API 34 TV emulator (universal) | All 20 test classes, one after another: 532 passed, 50 skipped, none failed |
 | Device tests, API 35 emulator (universal) | 509 passed, 73 skipped, none failed |
 | Device tests, API 35 emulator with 16 KiB pages (modern) | 509 passed, 73 skipped, none failed |
 | Device tests, API 24 emulator (universal) | 472 passed, 108 skipped, 2 failed. `micCaptureDeliversFrames` got 34 frames in one second (15 to 30 expected) and `voiceNoteRecordsAWavUnderTheCap` recorded 44,844 bytes (about 32,044 expected): that emulator's microphone delivers sound faster than real time, as in earlier versions, and the recording code is the same as in 0.5.0. `advertisingIsUnknownWhereAndroidRefusesToSay` now skips below Android 12, where Android does not check the Bluetooth permissions at run time; after that change its class, `ReportDeviceTest`, ran again on this emulator and on the API 35 emulator (universal) with no failure, and the counts here include that run |
 | Report with DNS that gets no answer, API 35 emulator | With the self-test skipped, **Continue** was enabled within 20 seconds of opening the report; the report said "Health check: did not finish" and was plain ASCII |
 | Report preview in Japanese with the real health check, API 35 emulator | The report was in English and plain ASCII, with no character replaced |
-| QR codes on the TV's send page | The screenshots of both codes decode to the filled-in GitHub form and to the report as text |
+| QR codes on the send page, API 34 TV emulator | The screenshots of both codes decode to the filled-in GitHub form and to the report as text |
 | In-place update from the published 0.5.0 APKs, API 35 emulator (universal) and 16 KiB emulator (modern) | In 0.5.0, two settings were changed, two scenes saved and a stand-in pairing record written, with the network off. After the update the 9 compared files were byte-identical, both settings and scenes were there, the first scene ran and the app was still paired. With the connection state set to connected by the test, the home screen showed the invitation to report once, and not again after **No thanks**. No crash |
 
 ## 0.5.0 — 2026-12-22
