@@ -329,7 +329,7 @@ class CallAudio(
                 throw IllegalArgumentException("playback needs 1 to 960 PCM16 samples")
             }
             val pending = pendingLocked()
-            if (queuedBytes + pcm.size > MAX_QUEUE) return -1
+            if (queuedBytes + pcm.size > maxQueueLocked()) return -1
             queue.addLast(pcm.copyOf())
             queuedBytes += pcm.size
             lock.notifyAll()
@@ -361,6 +361,17 @@ class CallAudio(
     }
 
     fun isActive(): Boolean = synchronized(lock) { !closed && state == State.RUNNING }
+
+    /** True while a call phase holds the speaker open; false after [endCall], speaker loss, or [close]. */
+    fun isSpeaking(): Boolean = synchronized(lock) { !closed && state == State.RUNNING && phase != 0 }
+
+    /** Playback bytes upstream's VoiceCall may keep in flight (speaker buffer plus queue). */
+    fun playbackCapacity(): Int = synchronized(lock) { maxQueueLocked() }
+
+    private fun maxQueueLocked(): Int {
+        val trackBytes = (track?.bufferSizeInFrames ?: 0) * 2
+        return maxOf(MAX_QUEUE, trackBytes + 2 * FRAME_BYTES)
+    }
 
     /** Bytes queued or written to the speaker but not yet played; 0 after close. Read-only. */
     fun pendingPlayback(): Int = synchronized(lock) { if (closed) 0 else pendingLocked() }
