@@ -148,6 +148,21 @@ class AndroidAudio:
         """Captured audio waiting in CallAudio, not yet taken by the call."""
         return int(self._bridge.queuedCaptureBytes())
 
+    @property
+    def queue_bytes(self) -> int:
+        """Playback bytes VoiceCall may keep in flight (speaker buffer plus queue), as LiveAudio declares."""
+        cap = getattr(self._bridge, "playbackCapacity", None)
+        return int(cap()) if cap is not None else 8 * FRAME_BYTES
+
+    @property
+    def queued_bytes(self) -> int:
+        """Bytes queued or in the speaker and not yet played, as write() returns them."""
+        speaking = getattr(self._bridge, "isSpeaking", None)
+        active = speaking() if speaking is not None else self._bridge.isActive()
+        if not active:
+            raise self._stopped("audio device stopped")
+        return max(0, int(self._bridge.pendingPlayback()))
+
     def __aiter__(self):
         # The call reads the audio itself, so it can see the backlog.
         return self.frames()

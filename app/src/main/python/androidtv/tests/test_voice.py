@@ -74,6 +74,15 @@ class Bridge:
     def isActive(self):  # noqa: N802
         return self.active
 
+    def isSpeaking(self):  # noqa: N802
+        return self.active
+
+    def pendingPlayback(self):  # noqa: N802
+        return max(0, self.write_result)
+
+    def playbackCapacity(self):  # noqa: N802
+        return 8 * len(FRAME)
+
     def getStopReason(self):  # noqa: N802
         return None if self.active else self.stop_reason
 
@@ -756,3 +765,114 @@ def test_android_audio_stops_reading_once_a_hang_up_was_asked_for():
     finally:
         with voice._lock:
             voice._hangup = False
+
+
+class _LiveSpeaker:
+    """Fake CallAudio speaker draining at real time (48 000 B/s) against _Clock, to test VoiceCall._play pacing."""
+
+    def __init__(self, clock, total_bytes, capacity=8 * len(FRAME)):
+        self.clock = clock
+        self.total_bytes = total_bytes
+        self.capacity = capacity
+        self.active = True
+        self.speaking = True
+        self.pending = 0
+        self.last_t = clock.now
+        self.written = 0
+        self.underruns = 0
+        self.started = False
+
+    def _drain(self):
+        dt = self.clock.now - self.last_t
+        if dt > 0:
+            consumed = int(dt * 48000)
+            if self.started and self.written < self.total_bytes and consumed > self.pending:
+                self.underruns += 1
+            self.pending = max(0, self.pending - consumed)
+            self.last_t = self.clock.now
+
+    def isActive(self):  # noqa: N802
+        return self.active
+
+    def isSpeaking(self):  # noqa: N802
+        return self.active and self.speaking
+
+    def getStopReason(self):  # noqa: N802
+        return None if self.active else "playback_failed"
+
+    def playbackCapacity(self):  # noqa: N802
+        return self.capacity
+
+    def pendingPlayback(self):  # noqa: N802
+        self._drain()
+        return self.pending
+
+    def write(self, pcm):
+        self._drain()
+        if not self.isSpeaking() or self.pending + len(pcm) > self.capacity:
+            return -1
+        self.pending += len(pcm)
+        self.written += len(pcm)
+        if self.pending >= 4 * len(FRAME):
+            self.started = True
+        return self.pending
+
+    def flush(self):
+        self._drain()
+        dropped = self.pending
+        self.pending = 0
+        self.started = False
+        return dropped
+
+
+def test_android_audio_exposes_playback_room_and_stops_when_speaker_ends():
+    bridge = Bridge(write_result=3840)
+    audio = voice.AndroidAudio(bridge)
+    assert audio.queue_bytes == 8 * len(FRAME)
+    assert audio.queued_bytes == 3840
+
+    bridge.active = False
+    with pytest.raises(voice.AudioStopped):
+        _ = audio.queued_bytes
+
+    bridge.active = True
+    bridge.isSpeaking = lambda: False
+    with pytest.raises(voice.AudioStopped) as exc:
+        _ = audio.queued_bytes
+    assert exc.value.text == voice.CALL_AUDIO_STOPPED
+
+
+def test_upstream_play_keeps_android_speaker_fed_without_underruns(monkeypatch):
+    """With queue_bytes/queued_bytes declared, VoiceCall._play prefills and keeps the speaker full across jitter."""
+    from musegadget import voice_call
+    from musegadget.voice_call import VoiceCall
+
+    clock = _Clock()
+    monkeypatch.setattr(voice_call, "time", clock)
+    loop = _VirtualLoop(clock)
+    total = 50 * len(FRAME)
+    speaker = _LiveSpeaker(clock, total_bytes=total)
+    audio = voice.AndroidAudio(speaker)
+
+    async def run():
+        call = VoiceCall(object(), **voice.call_arguments(VoiceCall, NODE_ID))
+        call._output = audio
+        assert call._output_room() == 8 * len(FRAME)
+        for _ in range(50):  # 2 seconds of speech
+            call._queue_pcm(b"\x01\x10" * 960, "resp-1")
+        player = asyncio.create_task(call._play())
+        # Advance in 45 ms steps (simulating slow/jittery event-loop wakeups).
+        for _ in range(60):
+            clock.now += 0.005  # extra per-tick overhead
+            await asyncio.sleep(0.040)
+        player.cancel()
+        await asyncio.gather(player, return_exceptions=True)
+
+    try:
+        loop.run_until_complete(run())
+        loop.run_until_complete(loop.shutdown_asyncgens())
+    finally:
+        loop.close()
+
+    assert speaker.written == 50 * len(FRAME)
+    assert speaker.underruns == 0
