@@ -100,6 +100,27 @@ def reconnect() -> bool:
         return False
 
 
+class _Commands:
+    """The runtime as the SDK's Service may use it: to list and run commands.
+
+    The Service closes its executor when it stops, and one without release() also when the pairing goes. The
+    runtime holds the device's own scenes and serves its buttons, so it outlives a pairing, and main() closes it.
+    """
+
+    def __init__(self, runtime) -> None:
+        self._runtime = runtime
+        self.account = runtime.account
+
+    def specs(self, **device):
+        return self._runtime.specs(**device)
+
+    def run(self, command, params, timeout_ms=None):
+        return self._runtime.run(command, params, timeout_ms)
+
+    def release(self) -> None:
+        """Another owner, or none: files stay in the workspace, and an unfinished one is overwritten by the next."""
+
+
 def main(files_dir: str, cache_dir: str, display_name: str, native=None,
          proxy: str = "", no_proxy: str = "", app_version: str = "") -> None:
     from androidtv.env import adopt_pairing, configure
@@ -118,7 +139,7 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None,
         sdk_token = config.sdk_token()
     except ValueError:
         sdk_token = None
-    service = Service(identity=identity.load_or_create(), executor=runtime,
+    service = Service(identity=identity.load_or_create(), executor=_Commands(runtime),
                       sdk_token=sdk_token, display_name=display_name,
                       model_id=MODEL_ID, model_name=MODEL_NAME, guide=GUIDE)
     if app_version:

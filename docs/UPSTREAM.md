@@ -41,8 +41,11 @@ Then verify, in order, before committing the bump:
    interrupt a production credential rotation. Pair with the phone app when
    pairing, identity or the saved record changed.
 5. Check `compat.py` against upstream `executor.py`: if upstream changed
-   `system_run` timeout/kill semantics or added file ops, mirror them. Verify
-   default `system.run` denial.
+   `system_run` timeout/kill semantics or added file ops, mirror them. `file.read`
+   and `file.write` never reach upstream's executor. Verify default `system.run`
+   denial.
+6. Remove the device in the Muse app while the service runs, then use a scene or
+   a button: the SDK must not have closed the runtime.
 
 ## What we depend on
 
@@ -65,6 +68,8 @@ internal, so look at them first when a bump fails:
 | `pair._SystemNetwork`, `pair.FIRST_PROBE_WAIT_S` | `pairing.py` | The network check setup reads, answered from a cache so `get_device_info` isn't held up |
 | `muse_turn._bare_message_id` and the other private helpers of `muse_turn` | `live_chat.py` | Live chat is a port of `terminal_chat.py`, which needs `curses` |
 | `executor.COMMAND_SPECS` and helpers | `commands.py`, `compat.py` | Base command descriptions and limits |
+| What `Service` does with its executor (`specs`, `run`, `release`, `close`) | `service.py` | The SDK lets go of its executor when the pairing goes; scenes and buttons belong to the device and stay |
+| `config.DEFAULT_STATE_DIR` | `env.py` | The SDK looks at it to read a pairing, and Android may refuse to show it |
 
 The app creates the SDK's state directory itself. The SDK empties a directory it
 created when the device is unpaired, and the app's scenes are in there.

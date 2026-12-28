@@ -174,6 +174,10 @@ class AndroidExecutor(UpstreamExecutor):
             from musegadget.executor import ok
 
             return ok(self.android_health())
+        if command in ("file.read", "file.write"):
+            # Upstream tracks each upload for the child process that writes it.
+            # The workspace writes in-process and checks every offset itself.
+            return self.file_op(command.split(".")[1], params)
         return super().run(command, params, timeout_ms)
 
     def android_health(self) -> dict:

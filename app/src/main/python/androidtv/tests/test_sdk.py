@@ -4,6 +4,7 @@ The rest of the suite tests the overlay alone, so an SDK bump could pass it and
 still not start, connect or pair. These drive the two entry points Kotlin calls.
 """
 import asyncio
+import base64
 import datetime
 import functools
 import json
@@ -142,6 +143,105 @@ def test_a_pairing_from_an_earlier_release_connects_and_runs_commands(files, tmp
     assert wrote["ok"], wrote
     assert (files / "workspace" / "hello.txt").read_text() == "hi"
     assert not shell["ok"]
+
+
+def test_a_file_sent_in_chunks_arrives_whole(files, tmp_path, monkeypatch):
+    earlier_pairing(files)
+    chunks = [b"a" * 65536, b"b" * 65536, b"end"]
+
+    async def talk(vm, _request, _device):
+        answers, offset = [], 0
+        for number, chunk in enumerate(chunks):
+            await vm.send_message({"method": "link.invoke", "id": str(number), "command": "file.write", "params": {
+                "path": "notes/long.txt", "create_parents": True, "offset": offset,
+                "data_b64": base64.b64encode(chunk).decode(), "final": chunk is chunks[-1]}})
+            answers.append(await asyncio.wait_for(vm.next_message(), 5))
+            offset += len(chunk)
+        return answers
+
+    answers = serve(files, tmp_path, monkeypatch, talk)
+    assert [a["ok"] for a in answers] == [True, True, True], answers
+    assert answers[-1]["payload"]["complete"] is True
+    assert (files / "workspace" / "notes" / "long.txt").read_bytes() == b"".join(chunks)
+
+
+def test_removing_the_device_in_muse_leaves_its_own_scenes_and_buttons_working(files, tmp_path, monkeypatch):
+    """The SDK lets go of the last owner's work; the runtime belongs to the device and stays open for the next one."""
+    from androidtv import service
+    from musegadget import service as sdk_service
+
+    monkeypatch.setattr(sdk_service, "UNPAIRED_POLL_S", 0.1)
+    earlier_pairing(files)
+    local = []
+
+    def press(command, params):
+        return json.loads(service.invoke(command, json.dumps(params)))
+
+    async def talk(vm, _request, _device):
+        await registered(service)
+        await vm.send_message({"type": "event", "event": "link.unpaired"})
+        for _ in range(100):
+            if config.load_json(config.PAIRING_FILE) is None:
+                break
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)   # past the SDK's own hand-over
+        local.append(config.load_json(config.PAIRING_FILE))
+        local.append(await asyncio.to_thread(press, "automation.put", {"id": "welcome", "actions": [
+            {"command": "speech.stop", "params": {}}]}))
+        config.save_pairing({"access_token": "b", "refresh_token": "s", "node_id": "gadget-000001",
+                             "access_token_saved_at": int(time.time())})   # someone pairs it again
+
+    async def again(vm, _request, params):
+        await vm.send_message({"method": "link.invoke", "id": "1", "command": "automation.list", "params": {}})
+        local.append((params["node_id"], await asyncio.wait_for(vm.next_message(), 5)))
+
+    serve(files, tmp_path, monkeypatch, talk, again)
+    gone, put, (node_id, scenes) = local
+    assert gone is None
+    assert put["ok"], put
+    assert node_id == "gadget-000001"
+    assert scenes["ok"] and "welcome" in json.dumps(scenes["payload"]), scenes
+
+
+def test_the_runtime_closes_once_and_only_after_the_service_has_ended(files, tmp_path, monkeypatch):
+    from androidtv import service
+    from androidtv.runtime import Runtime
+
+    earlier_pairing(files)
+    closed, close = [], Runtime.close
+
+    def watched(runtime):
+        closed.append(service._service)
+        close(runtime)
+
+    monkeypatch.setattr(Runtime, "close", watched)
+
+    async def talk(_vm, _request, device):
+        return device
+
+    serve(files, tmp_path, monkeypatch, talk)
+    assert closed == [None]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may look everywhere")
+def test_a_system_that_hides_the_sdks_own_directory_keeps_its_pairing(files, tmp_path, monkeypatch):
+    from androidtv.env import adopt_pairing, configure
+
+    hidden = tmp_path / "var"
+    hidden.mkdir()
+    monkeypatch.setattr(config, "DEFAULT_STATE_DIR", hidden / "lib" / "musegadget")
+    hidden.chmod(0)
+    try:
+        earlier_pairing(files)
+        configure(str(files))
+        adopt_pairing()
+        assert config.pairing_state()[0] == config.VALID
+        config.save_pairing({"access_token": "b", "refresh_token": "s", "node_id": "gadget-000001"})
+        assert config.pairing_state()[0] == config.VALID
+        config.forget_owner()
+        assert config.pairing_state()[0] == config.GONE
+    finally:
+        hidden.chmod(0o700)
 
 
 def test_it_describes_an_android_device(files, tmp_path, monkeypatch):

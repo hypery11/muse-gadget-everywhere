@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 
 def _set_proxy(proxy: str, no_proxy: str) -> None:
@@ -35,6 +36,10 @@ def configure(files_dir: str, cache_dir: str | None = None,
     # Unpairing empties a state directory the SDK made, and only drops the
     # pairing from one it didn't. Ours also holds the device's scenes.
     os.makedirs(state, mode=0o700, exist_ok=True)
+    # The SDK compares ours with its own default, /var/lib/musegadget, and takes
+    # the pairing for unreadable where Android refuses that look. Nothing is here.
+    from musegadget import config
+    config.DEFAULT_STATE_DIR = Path(files_dir, "musegadget-default")
     # Upstream-format custom commands. Only offered in developer mode, which
     # already allows system.run, so keeping them in the workspace adds no access.
     os.environ["MUSEGADGET_COMMANDS_DIR"] = os.path.join(files_dir, "workspace", "commands.d")

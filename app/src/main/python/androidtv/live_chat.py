@@ -1,7 +1,7 @@
 """Live chat: Muse's replies as they arrive, and messages sent from elsewhere.
 
 ``LiveUsers`` and ``LiveReplies`` are ported from upstream
-``musegadget/terminal_chat.py`` at commit 31cc6f6c (vendor/muse-gadget-sdk). That
+``musegadget/terminal_chat.py`` at commit cda38d43 (vendor/muse-gadget-sdk). That
 module imports ``curses`` at module level and Chaquopy's Python has no curses, so
 it can't be imported on the device. The logic is kept identical; the host test
 ``test_ported_classes_match_upstream`` feeds both versions the same events so a
