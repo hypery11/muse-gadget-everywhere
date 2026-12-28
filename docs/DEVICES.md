@@ -15,6 +15,7 @@ These are the results people reported. [Add your device](https://github.com/hype
 
 | Device | Android | Results | Tested | App | Reports |
 |---|---|---|---|---|---|
+| samsung SM-N9700 | 12 | 1 worked | — | 0.6.0-beta.1 | [#19](https://github.com/hypery11/muse-gadget-everywhere/issues/19) |
 | Unihertz Jelly2\_JP | 11 | 1 worked | Install, Navigation, Cards, Pairing, Cloud command, Media/speech, Camera/mic, Voice call, Video call, Hey Muse, Restart | 0.6.0-beta.1 | [#15](https://github.com/hypery11/muse-gadget-everywhere/issues/15) |
 
 ## Other
