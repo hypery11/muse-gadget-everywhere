@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import org.json.JSONObject
 import java.util.UUID
@@ -77,13 +80,41 @@ object IncomingCall {
         val request = Request(reason.trim(), video)
         ringing = request
         WakeWord.pause(WakeWord.RINGING)
+        // Mirror into Telecom first, so entering the ringing/VoIP state cannot cut off a
+        // ringtone that already started; a Bluetooth headset can then answer/reject.
+        TelecomBridge.incoming(app, request.reason)
         val loud = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
-        if (loud) sound = RingSound(app, call = true).also { it.start() }
+        // Always play: with glasses connected the ringtone goes there as media even when
+        // the phone is silent; without them a silent phone's ring stream stays silent.
+        sound = RingSound(app, call = true).also { it.start() }
+        if (!loud) startVibrating(app)
         waitForSomebody(app)
         CallSession.observe(callChanged)
         manager(app).notify(NOTIFICATION_ID, notification(app, request))
         if (screen) app.startActivity(IncomingCallActivity.intent(app))
         return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud).put("timeout_s", ringMs / 1000)
+    }
+
+    private fun startVibrating(app: Context) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= 31)
+                (app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") app.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (!vibrator.hasVibrator()) return
+            val pattern = longArrayOf(0, 600, 400, 600, 1000)
+            if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            else @Suppress("DEPRECATION") vibrator.vibrate(pattern, 0)
+        } catch (_: Exception) {}
+    }
+
+    private fun stopVibrating() {
+        try {
+            val app = GadgetApplication.app
+            val vibrator = if (Build.VERSION.SDK_INT >= 31)
+                (app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") app.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            vibrator.cancel()
+        } catch (_: Exception) {}
     }
 
     private fun waitForSomebody(app: Context) {
@@ -93,7 +124,18 @@ object IncomingCall {
 
     /** A person pressed Answer, and this app's screen is in front. */
     internal fun answer() {
-        val request = silence() ?: return
+        val request = silence(true) ?: return
+        // Keep the Telecom mirror until the call actually ends, so the headset
+        // hang-up gesture works; tear it down when the session goes inactive.
+        val watcher = object : () -> Unit {
+            override fun invoke() {
+                if (!CallSession.isActive()) {
+                    CallSession.unobserve(this)
+                    TelecomBridge.callEnded()
+                }
+            }
+        }
+        CallSession.observe(watcher)
         val app = GadgetApplication.app
         // It pauses Hey Muse for itself, so this must come before the resume. When it cannot start, the screen says why.
         if (!CallSession.start(app, request.video, answered = true)) CallActivity.showForWake(app)
@@ -105,6 +147,7 @@ object IncomingCall {
     internal fun unlocking() {
         if (ringing == null) return
         sound?.stop(); sound = null
+        stopVibrating()
         waitForSomebody(GadgetApplication.app)
     }
 
@@ -119,12 +162,14 @@ object IncomingCall {
         finish(request, how)
     }
 
-    private fun silence(): Request? {
+    private fun silence(answered: Boolean = false): Request? {
         val request = ringing ?: return null
         ringing = null
+        TelecomBridge.clear(answered)
         handler.removeCallbacks(missed)
         CallSession.unobserve(callChanged)
         sound?.stop(); sound = null
+        stopVibrating()
         awake?.release(); awake = null
         manager(GadgetApplication.app).cancel(NOTIFICATION_ID)
         return request

@@ -13,7 +13,8 @@ import kotlin.math.sqrt
  */
 class VoiceNoteRecorder(
     private val context: Context,
-    private val capture: CaptureSource = MicCapture(context, RATE, MediaRecorder.AudioSource.VOICE_RECOGNITION),
+    // SCO without waiting: recording starts on the tap, and the route switches over as it connects.
+    private val capture: CaptureSource = MicCapture(context, RATE, MediaRecorder.AudioSource.VOICE_RECOGNITION, bluetoothSco = true, scoWaitMs = 0),
 ) {
     /** Called on the recording thread when the length limit is reached; the recording is still to be stopped. */
     @Volatile var onLimit: (() -> Unit)? = null

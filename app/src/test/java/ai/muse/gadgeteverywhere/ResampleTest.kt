@@ -45,6 +45,26 @@ class ResampleTest {
         assertTrue(whole.contentEquals(parts))
     }
 
+    @Test fun streamingUpsamplesScoRatesAndKeepsPhaseAcrossChunks() {
+        // 16 kHz (mSBC) and 8 kHz (CVSD) SCO capture to the call's 24 kHz, fed in uneven chunks.
+        for (from in listOf(16000, 8000)) {
+            val input = tone(1000, from, 1.0)
+            val rs = LinearResampler(from, 24000)
+            var out = ShortArray(0)
+            var at = 0
+            while (at < input.size) {
+                val n = minOf(333, input.size - at)
+                out += rs.process(input.copyOfRange(at, at + n))
+                at += n
+            }
+            assertTrue("$from -> ${out.size}", abs(out.size - 24000) <= 2)
+            val body = out.drop(100)
+            val crossings = body.zipWithNext().count { (a, b) -> a < 0 && b >= 0 }
+            val freq = crossings / (body.size / 24000.0)
+            assertTrue("$from freq $freq", abs(freq - 1000) / 1000 <= 0.02)
+        }
+    }
+
     @Test fun linearScalesLengthByTheRateRatio() {
         assertEquals(2000, Resample.linear(ShortArray(1000), 24000, 48000).size)
         assertEquals(1000, Resample.linear(ShortArray(1000), 24000, 24000).size)

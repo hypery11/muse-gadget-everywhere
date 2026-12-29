@@ -50,6 +50,36 @@ class Downsampler48to24 {
     }
 }
 
+/**
+ * Streaming linear resampler between any two rates (a Bluetooth SCO microphone delivers 16 kHz
+ * with mSBC or 8 kHz with CVSD; the call wants 24 kHz). Phase and the last sample carry across
+ * calls, so chunk boundaries do not click. Not thread safe.
+ */
+class LinearResampler(private val fromRate: Int, private val toRate: Int) {
+    /** Position of the next output sample in input samples, relative to the next chunk's start. */
+    private var pos = 0.0
+    private var last = 0
+
+    fun process(input: ShortArray): ShortArray {
+        if (input.isEmpty()) return ShortArray(0)
+        if (fromRate == toRate) return input.copyOf()
+        val step = fromRate.toDouble() / toRate
+        val out = ArrayList<Short>((input.size / step).toInt() + 1)
+        var p = pos
+        while (p < input.size) {
+            val i = p.toInt()
+            val f = p - i
+            val a = if (i < 0) last else input[i].toInt()
+            val b = if (i + 1 < input.size) input[i + 1].toInt() else input[input.size - 1].toInt()
+            out.add((a * (1 - f) + b * f).roundToInt().coerceIn(-32768, 32767).toShort())
+            p += step
+        }
+        pos = p - input.size
+        last = input[input.size - 1].toInt()
+        return out.toShortArray()
+    }
+}
+
 object Resample {
     /** One-shot 48 kHz to 24 kHz. Use [Downsampler48to24] for a stream. */
     fun down48to24(input: ShortArray): ShortArray = Downsampler48to24().process(input)

@@ -38,6 +38,13 @@ class MicCapture(
     private val rate: Int = 24000,
     private val source: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION,
     private val shared: Boolean = false,
+    /**
+     * Route through a connected Bluetooth headset's microphone (SCO) while open, when there is
+     * one. For a call and a voice note; never for all-day listening, which would hold the SCO
+     * link open and drain the headset. [scoWaitMs] bounds the wait for the route to connect.
+     */
+    private val bluetoothSco: Boolean = false,
+    private val scoWaitMs: Long = 700,
 ) : CaptureSource {
     override val sampleRate: Int get() = rate
 
@@ -46,14 +53,26 @@ class MicCapture(
     internal val recordForTest: AudioRecord? get() = record
     private var nativeRate = rate
     private var decimator: Downsampler48to24? = null
+    private var resampler: LinearResampler? = null
     private var native = ShortArray(0)
+    /** This capture holds the SCO route and must give it back in [stop]. */
+    private var scoHeld = false
 
     @Suppress("MissingPermission")
     override fun start(): Boolean {
         if (record != null) return true
+        if (bluetoothSco && !scoHeld) scoHeld = ScoRoute.acquire(context, scoWaitMs)
         val first = if (shared && Build.VERSION.SDK_INT < 30) MediaRecorder.AudioSource.VOICE_RECOGNITION else source
-        val sources = listOf(first, MediaRecorder.AudioSource.MIC).distinct()
-        val rates = if (rate == 24000) listOf(24000, 48000) else listOf(rate)
+        // The communication source is the one that follows the SCO route; recognition may not.
+        val sources = if (scoHeld) listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, first, MediaRecorder.AudioSource.MIC).distinct()
+            else listOf(first, MediaRecorder.AudioSource.MIC).distinct()
+        // A SCO microphone is 16 kHz (mSBC) or 8 kHz (CVSD) at the link; ask for those first and
+        // resample here, rather than trusting every device to resample SCO up to 24 kHz cleanly.
+        val rates = when {
+            scoHeld -> listOf(16000, 8000, 24000, 48000).distinct()
+            rate == 24000 -> listOf(24000, 48000)
+            else -> listOf(rate)
+        }
         for (src in sources) for (r in rates) {
             val min = AudioRecord.getMinBufferSize(r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) continue
@@ -65,6 +84,7 @@ class MicCapture(
                 continue
             }
             if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); continue }
+            if (scoHeld) ScoRoute.preferredInput()?.let { ar.setPreferredDevice(it) }
             try {
                 ar.startRecording()
             } catch (e: IllegalStateException) { ar.release(); continue }
@@ -72,9 +92,11 @@ class MicCapture(
             record = ar
             nativeRate = r
             decimator = if (r == 48000 && rate == 24000) Downsampler48to24() else null
-            Log.i(TAG, "microphone open: source=$src rate=$r")
+            resampler = if (decimator == null && r != rate) LinearResampler(r, rate) else null
+            Log.i(TAG, "microphone open: source=$src rate=$r sco=$scoHeld")
             return true
         }
+        if (scoHeld) { scoHeld = false; ScoRoute.release(context) }
         return false
     }
 
@@ -88,21 +110,26 @@ class MicCapture(
     override fun read(into: ShortArray): Int {
         val ar = record ?: return -1
         val d = decimator
-        if (d == null) return ar.read(into, 0, into.size)
-        val want = into.size * 2
+        val rs = resampler
+        if (d == null && rs == null) return ar.read(into, 0, into.size)
+        val want = if (d != null) into.size * 2 else (into.size.toLong() * nativeRate / rate).toInt().coerceAtLeast(1)
         if (native.size != want) native = ShortArray(want)
         val n = ar.read(native, 0, want)
         if (n <= 0) return n
-        val out = d.process(if (n == want) native else native.copyOf(n))
+        val chunk = if (n == want) native else native.copyOf(n)
+        val out = if (d != null) d.process(chunk) else rs!!.process(chunk)
         out.copyInto(into, 0, 0, minOf(out.size, into.size))
         return minOf(out.size, into.size)
     }
 
     override fun stop() {
-        val ar = record ?: return
+        val ar = record
         record = null
-        try { ar.stop() } catch (_: IllegalStateException) {}
-        ar.release()
+        if (ar != null) {
+            try { ar.stop() } catch (_: IllegalStateException) {}
+            ar.release()
+        }
+        if (scoHeld) { scoHeld = false; ScoRoute.release(context) }
     }
 
     private companion object { const val TAG = "MicCapture" }
@@ -124,7 +151,7 @@ class MicCapture(
  */
 class CallAudio(
     private val context: Context,
-    private val capture: CaptureSource = MicCapture(context),
+    private val capture: CaptureSource = MicCapture(context, bluetoothSco = true),
     private val playbackRate: Int = 24000,
 ) {
     /**
@@ -172,6 +199,12 @@ class CallAudio(
 
     /** Gives back the audio focus the current phase holds (guarded by lock); taken out before it is called, so it runs once. */
     private var releaseFocus: (() -> Unit)? = null
+    /** This call holds the Bluetooth SCO route (guarded by [scoLock]); the capture holds its own. */
+    private val scoLock = Object()
+    private var scoHeld = false
+
+    private fun holdSco() = synchronized(scoLock) { if (!scoHeld) scoHeld = ScoRoute.acquire(context) }
+    private fun releaseSco() = synchronized(scoLock) { if (scoHeld) { scoHeld = false; ScoRoute.release(context) } }
     @Volatile private var captureThread: Thread? = null
     @Volatile private var playbackThread: Thread? = null
 
@@ -183,6 +216,7 @@ class CallAudio(
             phase = ++phases
             phase
         }
+        holdSco()   // before the speaker and microphone open, so both land on the headset
         val t = openSpeaker(mine) ?: return abort(null)
         if (!openCapture()) return false
         startPlayback(t, mine)
@@ -206,6 +240,7 @@ class CallAudio(
             phase = ++phases
             phase
         }
+        holdSco()   // the borrowed microphone reroutes to the headset with the communication device
         val t = openSpeaker(mine)
         if (t == null) { closeSpeaker(mine); return false }
         startPlayback(t, mine)
@@ -284,6 +319,7 @@ class CallAudio(
         }
         if (t != null) try { t.pause(); t.flush() } catch (_: IllegalStateException) {}
         release?.invoke()
+        releaseSco()
     }
 
     private fun running(): Boolean = synchronized(lock) { state == State.RUNNING && !closed }
@@ -295,6 +331,8 @@ class CallAudio(
     private fun abort(reason: String?): Boolean {
         if (reason != null) stop(reason)
         try { capture.stop() } catch (_: Exception) {}
+        // abort(null) skips stop(), which is where SCO was released; do it here too.
+        releaseSco()
         abandonFocus()
         if (playbackThread == null) releaseTrack()
         return false
@@ -405,6 +443,7 @@ class CallAudio(
         try { capture.stop() } catch (_: Exception) {}
         if (t != null) try { t.pause(); t.flush() } catch (_: IllegalStateException) {}
         abandonFocus()
+        releaseSco()
         if (playbackThread == null) releaseTrack()
     }
 
@@ -426,9 +465,13 @@ class CallAudio(
         try { t.release() } catch (_: Exception) {}
     }
 
+    /** On a Bluetooth headset the answer must travel the SCO link, not A2DP media; without one, media as before. */
+    private fun playbackUsage(): Int =
+        if (ScoRoute.active) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA
+
     private fun buildTrack(): AudioTrack {
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setUsage(playbackUsage())
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val format = AudioFormat.Builder()
@@ -461,7 +504,7 @@ class CallAudio(
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(playbackUsage())
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )

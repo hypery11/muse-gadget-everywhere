@@ -15,12 +15,15 @@ object Hardware {
     fun isLocked(context: Context): Boolean =
         lockedOverride ?: (context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked
 
-    // Bluetooth headsets (SCO, BLE) don't count: their microphone reaches a call only with communication-device routing
-    // (setCommunicationDevice / SCO), which this app does not do. A Bluetooth-only device would offer voice it can't hear.
+    // Bluetooth headsets count: ScoRoute selects one as the communication device for a call, a
+    // voice note and dictation, so its microphone really reaches them. (All-day Hey Muse
+    // listening stays on the built-in microphone; it never holds the SCO link open.)
     private val externalInputs = setOf(
         AudioDeviceInfo.TYPE_USB_DEVICE,
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
     )
 
     /** Tests only: pretend the microphone is present (true) or absent (false). */
