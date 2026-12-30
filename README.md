@@ -24,7 +24,7 @@
 
 What a device can do depends on its hardware and on the permissions you give. [All features, with their limits →](docs/FEATURES.md)
 
-From [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) on, the app's screens are in English, 繁體中文 and 日本語, following the device's language. Want another language? [Translate the app](CONTRIBUTING.md#translate-the-app).
+From [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) on, the app's screens follow the device's language: English, 繁體中文 and 日本語. The community is adding [more languages](app/src/main/res), which arrive with each new version. Is yours missing? [Translate the app](CONTRIBUTING.md#translate-the-app).
 
 | On the desk | In your hand | In the living room |
 | :-: | :-: | :-: |

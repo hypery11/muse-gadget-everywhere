@@ -23,7 +23,7 @@
 
 能做到哪些，依裝置的硬體和你給的權限而定。[所有功能與限制（英文）→](docs/FEATURES.md)
 
-從 [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) 起，應用程式介面有英文、繁體中文和日文，依裝置的語言顯示。想要其他語言？[歡迎翻譯應用程式（英文）](CONTRIBUTING.md#translate-the-app)。
+從 [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases) 起，應用程式介面會依裝置的語言顯示，有英文、繁體中文和日文。社群也在加入[更多語言](app/src/main/res)，隨新版本推出。還沒有你的語言嗎？[歡迎翻譯應用程式（英文）](CONTRIBUTING.md#translate-the-app)。
 
 | 書桌上 | 手上 | 客廳裡 |
 | :-: | :-: | :-: |

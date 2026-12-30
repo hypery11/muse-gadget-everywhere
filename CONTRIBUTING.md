@@ -36,16 +36,16 @@ Before sharing logs, screenshots or new files, follow the [public-content policy
 
 ## Translate the app
 
-The app's screens are in English, Traditional Chinese and Japanese. Corrections and new languages are welcome.
+The app's screens are in English, Traditional Chinese, Japanese and [languages added by the community](app/src/main/res). Corrections and new languages are welcome.
 
 | Language | File |
 | --- | --- |
 | English (the source) | [`app/src/main/res/values/strings.xml`](app/src/main/res/values/strings.xml) |
 | Traditional Chinese | [`app/src/main/res/values-zh-rTW/strings.xml`](app/src/main/res/values-zh-rTW/strings.xml) |
 | Japanese | [`app/src/main/res/values-ja/strings.xml`](app/src/main/res/values-ja/strings.xml) |
-| A new language | `app/src/main/res/values-<code>/strings.xml`, such as `values-de` or `values-pt-rBR` |
+| Any other language | `app/src/main/res/values-<code>/strings.xml`, such as `values-de` or `values-pt-rBR` |
 
-Without Git, open a file above and use GitHub's download button to get a copy to edit. A new translation does not have to be complete: strings you leave out show in English. Traditional Chinese and Japanese are kept complete, so a change that adds an English string adds it there too.
+Without Git, open a file above and use GitHub's download button to get a copy to edit. A new language needs only its own file; there is no list to update. It does not have to be complete: strings you leave out show in English. Traditional Chinese and Japanese are kept complete, so a change that adds an English string adds it there too. In the other languages, a new string shows in English until someone translates it.
 
 Read the comments in the English file: they say where a string appears and which ones have to stay short, such as button labels. Reports, logs and text sent to Muse or other apps stay in English.
 

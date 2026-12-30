@@ -73,7 +73,7 @@ Do not edit `vendor/`, add permissions without a user-facing reason, or expose a
 - **Setup documentation:** reproduce one install path on a physical device and add only the differing steps plus device/API/ABI evidence.
 - **Pure Python boundary test:** add a meaningful regression case in `app/src/main/python/androidtv/tests/` for a documented edge case that lacks coverage.
 - **Device report:** verify BLE peripheral behavior and local-card flow on a physical phone/tablet; no Kotlin knowledge needed.
-- **Localization proposal:** extract remaining diagnostic labels before adding a complete locale. The current app UI is English; the Traditional Chinese README is documentation, not a translated UI.
+- **Translation:** correct a language or add one; see [Translate the app](../CONTRIBUTING.md#translate-the-app). No Kotlin knowledge needed.
 
 Check current issues before starting. Maintainers should promote one of these to `good first issue` only after adding exact scope, acceptance criteria and a reproducible fixture.
 
