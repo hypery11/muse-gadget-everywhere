@@ -164,6 +164,8 @@ class CallAudio(
     private var trackWritten = 0L
     /** The silence in [trackWritten], as positions (from, until) in it. It only made a short sound start, so nobody waits for it. */
     private val silence = ArrayDeque<Pair<Long, Long>>()
+    /** Bytes of silence written since the last real frame; bounds [topUpSilence]. Guarded by [lock]. */
+    private var silentRun = 0
     private var headBase = 0
     private var epoch = 0
     private var track: AudioTrack? = null
@@ -241,7 +243,11 @@ class CallAudio(
             speaking(mine)
         }
         if (keep) {
-            try { t.play(); return t } catch (e: IllegalStateException) { speakerLost(mine, "playback_failed") }
+            try {
+                // API < 31: open with silence on the track, the way API 31+ waits for startThresholdInFrames.
+                topUpSilence(t, mine, synchronized(lock) { epoch })
+                t.play(); return t
+            } catch (e: IllegalStateException) { speakerLost(mine, "playback_failed") }
         }
         releaseTrack(t)
         return null
@@ -277,6 +283,7 @@ class CallAudio(
             queuedBytes = 0
             trackWritten = 0
             silence.clear()
+            silentRun = 0
             epoch++
             t = track; track = null
             release = releaseFocus; releaseFocus = null
@@ -319,7 +326,7 @@ class CallAudio(
 
     /**
      * Queue 1 to 1920 bytes (even) for playback. Returns the bytes still waiting to be heard (queued
-     * plus written to the speaker but not yet played), or -1 when the queue would exceed 8 frames, the
+     * plus written to the speaker but not yet played), or -1 when the queue would exceed [MAX_QUEUE], the
      * call is no longer active or, for Hey Muse, no call is going on.
      */
     fun write(pcm: ByteArray): Int {
@@ -348,6 +355,7 @@ class CallAudio(
             queuedBytes = 0
             trackWritten = 0
             silence.clear()
+            silentRun = 0
             epoch++
             t = track
         }
@@ -380,6 +388,7 @@ class CallAudio(
             captured.clear()
             queue.clear()
             queuedBytes = 0
+            silentRun = 0
         }
         lastLevel = 0f
         releaseTrack()
@@ -397,6 +406,7 @@ class CallAudio(
             if (reason == "closed") closed = true
             queue.clear()
             queuedBytes = 0
+            silentRun = 0
             epoch++
             t = track
             lock.notifyAll()
@@ -557,12 +567,14 @@ class CallAudio(
                 }
                 if (frame != null) {
                     if (!put(t, mine, myEpoch, frame)) return
+                } else if (Build.VERSION.SDK_INT < 31) {
+                    topUpSilence(t, mine, myEpoch)   // keep the track fed while no audio is queued
                 } else if (stuck) {
-                    if (Build.VERSION.SDK_INT >= 31 && loweredAt == null) {
+                    if (loweredAt == null) {
                         t.setStartThresholdInFrames(1)
                         loweredAt = head
                         loweredIn = myEpoch
-                    } else if (!put(t, mine, myEpoch, ByteArray(t.bufferSizeInFrames * 2), silent = true)) return   // Android 11 and older, or when that was not enough
+                    } else if (!put(t, mine, myEpoch, ByteArray(t.bufferSizeInFrames * 2), silent = true)) return
                 }
             }
         } catch (_: IllegalStateException) {
@@ -589,12 +601,29 @@ class CallAudio(
             synchronized(lock) {
                 if (myEpoch != epoch) return true
                 trackWritten += n
-                if (silent) silence.addLast(trackWritten - n to trackWritten)
-                else { queuedBytes -= n; playbackBytes += n }
+                if (silent) { silence.addLast(trackWritten - n to trackWritten); silentRun += n }
+                else { queuedBytes -= n; playbackBytes += n; silentRun = 0 }
             }
             if (!speaking(mine)) return true
         }
         return true
+    }
+
+    /**
+     * Keeps up to [PREBUFFER_BYTES] of silence on the track while no real audio is queued. Android disables a
+     * stream-mode track that runs dry (an audible underrun), and Fire OS tears the output stream down and reopens
+     * it when real audio starts; a buffer of silence absorbs both. The silence is accounted in [silence], so it
+     * never counts as audio waiting to be heard. API 31+ buffers via startThresholdInFrames instead.
+     */
+    private fun topUpSilence(t: AudioTrack, mine: Int, myEpoch: Int) {
+        if (Build.VERSION.SDK_INT >= 31) return
+        while (speaking(mine)) {
+            val todo = synchronized(lock) { PREBUFFER_BYTES - silentRun }
+            if (todo <= 0) return
+            val before = synchronized(lock) { trackWritten }
+            if (!put(t, mine, myEpoch, ByteArray(minOf(SLICE_BYTES * 4, todo)), silent = true)) return
+            if (synchronized(lock) { trackWritten } == before) return   // no room left on the track
+        }
     }
 
     private companion object {
@@ -602,10 +631,17 @@ class CallAudio(
         const val FRAME_SAMPLES = 960
         const val FRAME_BYTES = FRAME_SAMPLES * 2
         const val MAX_CAPTURE_FRAMES = 8
-        const val MAX_QUEUE = 8 * FRAME_BYTES
-        const val TRACK_BUFFER = 4 * FRAME_BYTES
+        /** Queued playback audio; sized so a catch-up burst after a stall cannot overflow it and end the call. */
+        const val MAX_QUEUE = 24 * FRAME_BYTES
+        /** Track buffer: 16 frames ~ 640 ms at 24 kHz, so a stalled writer or a reopened output stream cannot starve it. */
+        const val TRACK_BUFFER = 16 * FRAME_BYTES
         const val SLICE_BYTES = 480
         /** No new sound for this long, and a speaker that has not started will not start by itself. */
         const val NO_MORE_MS = 200L
+        /**
+         * API < 31 has no startThresholdInFrames: how much accounted silence [topUpSilence] keeps on the track
+         * (8 frames ~ 320 ms at 24 kHz). Bounds the latency a gap adds before the next real audio.
+         */
+        const val PREBUFFER_BYTES = 8 * FRAME_BYTES
     }
 }
