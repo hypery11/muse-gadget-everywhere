@@ -65,7 +65,7 @@ object IncomingCall {
         val app = context.applicationContext
         require(reason.isNotBlank() && reason.length <= 200) { "reason must be 1..200 characters" }
         check(!AppSettings.read(app).optBoolean(BLOCKED)) { "The owner has turned off calls from Muse on this device" }
-        check(Hardware.micAvailable(app)) { "No microphone on this device" }
+        check(Hardware.callMicAvailable(app)) { "No microphone on this device" }
         // The first call from the call screen also says that it ends one in the Muse app.
         check(CallSession.permissionCheck(app) && CallActivity.noticeShown(app)) { "The app may not use the microphone for calls yet. Someone has to make the first call from the device." }
         check(!video || CallSession.videoStatus.ok) { "Video calls aren't available on this device" }
@@ -81,18 +81,23 @@ object IncomingCall {
         ringing = request
         WakeWord.pause(WakeWord.RINGING)
         // Mirror into Telecom first, so entering the ringing/VoIP state cannot cut off a
-        // ringtone that already started; a Bluetooth headset can then answer/reject.
-        TelecomBridge.incoming(app, request.reason)
-        val loud = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
-        // Always play: with glasses connected the ringtone goes there as media even when
-        // the phone is silent; without them a silent phone's ring stream stays silent.
-        sound = RingSound(app, call = true).also { it.start() }
-        if (!loud) startVibrating(app)
+        // ringtone that already started; a Bluetooth headset can then answer/reject. Only
+        // with a headset connected: without one there is no gesture to mirror for, and
+        // answering on a locked phone stays limited to someone who has the headset.
+        val headset = ScoRoute.headsetConnected(app)
+        if (headset) TelecomBridge.incoming(app, request.reason)
+        val mode = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode
+        val loud = mode == AudioManager.RINGER_MODE_NORMAL
+        // With a headset (glasses) connected the ringtone goes there as media even when the
+        // phone is silent. Without one, a silent phone stays silent -- no ringtone out of a
+        // plain Bluetooth speaker, and other audio keeps playing.
+        if (loud || headset) sound = RingSound(app, call = true).also { it.start() }
+        if (mode == AudioManager.RINGER_MODE_VIBRATE) startVibrating(app)
         waitForSomebody(app)
         CallSession.observe(callChanged)
         manager(app).notify(NOTIFICATION_ID, notification(app, request))
         if (screen) app.startActivity(IncomingCallActivity.intent(app))
-        return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud).put("timeout_s", ringMs / 1000)
+        return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud || headset).put("timeout_s", ringMs / 1000)
     }
 
     private fun startVibrating(app: Context) {

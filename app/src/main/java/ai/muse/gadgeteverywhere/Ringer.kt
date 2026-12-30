@@ -56,7 +56,9 @@ class RingSound(private val context: Context, private val call: Boolean = false)
     }
     // A call ringtone goes to a connected Bluetooth headset (glasses) as media, so it is
     // heard there even when the phone is silent; without one it stays a phone ringtone.
-    private val headset: AudioDeviceInfo? = if (!call || Build.VERSION.SDK_INT < 28) null else
+    // A plain Bluetooth speaker does not count: it has no microphone, and a silent phone
+    // must not ring out loud in the room.
+    private val headset: AudioDeviceInfo? = if (!call || Build.VERSION.SDK_INT < 28 || !ScoRoute.headsetConnected(context)) null else
         (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
             .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }

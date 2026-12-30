@@ -72,7 +72,7 @@ class CallActivity : Activity(), MuseScreen {
     private lateinit var needsMic: TextView
     /** Another way to talk to Muse, after it refused the call. */
     private lateinit var fallback: Button
-    /** [Hardware.micAvailable], read when the screen starts and whenever an audio device comes or goes. */
+    /** [Hardware.callMicAvailable], read when the screen starts and whenever an audio device comes or goes. */
     private var mic = true
     private val handler = Handler(Looper.getMainLooper())
     private var started = false
@@ -105,7 +105,7 @@ class CallActivity : Activity(), MuseScreen {
     private fun micMaybeChanged() { readMic(); refresh() }
     /** Without a microphone there is no call of either kind, so nothing is loaded to find out about video. */
     private fun readMic() {
-        mic = Hardware.micAvailable(this)
+        mic = Hardware.callMicAvailable(this)
         if (mic) CallSession.videoStatus.load()
     }
     private val ticker = object : Runnable {
@@ -187,7 +187,7 @@ class CallActivity : Activity(), MuseScreen {
         val root = FrameLayout(this).apply { addView(callLayer) }
         card = CallCard(this, root, callLayer)
         setContentView(root)
-        mic = Hardware.micAvailable(this)
+        mic = Hardware.callMicAvailable(this)
         refresh()
         val first = firstButton()
         if (android.os.Build.VERSION.SDK_INT >= 26) first.isFocusedByDefault = true
@@ -445,7 +445,7 @@ class CallActivity : Activity(), MuseScreen {
     }
 
     private fun dialNow(withVideo: Boolean) {
-        if (!Hardware.micAvailable(this)) { micMaybeChanged(); return }   // no microphone to ask permission for
+        if (!Hardware.callMicAvailable(this)) { micMaybeChanged(); return }   // no microphone to ask permission for
         if (CallSession.permissionCheck(applicationContext)) {
             permissionNote = false
             CallSession.start(applicationContext, withVideo)
@@ -464,7 +464,7 @@ class CallActivity : Activity(), MuseScreen {
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             permissionNote = false
             // Refused when the microphone went away while the dialog was up: the screen shows the line instead of Call.
-            if (!CallSession.start(applicationContext, wantsVideo)) mic = Hardware.micAvailable(this)
+            if (!CallSession.start(applicationContext, wantsVideo)) mic = Hardware.callMicAvailable(this)
         } else permissionNote = true
         refresh()
     }

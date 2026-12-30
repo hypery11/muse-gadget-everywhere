@@ -226,7 +226,7 @@ class DeviceBridge(context: Context) {
         "speech.stop" -> media.stopSpeech()
         "voice.listen" -> {
             quiet()
-            require(Hardware.micAvailable(app)) { "No microphone on this device" }
+            require(Hardware.callMicAvailable(app)) { "No microphone on this device" }
             require(Hardware.recognizerAvailable(app)) { "No speech recognizer on this device. Install or enable one, for example the Google app." }
             open(VoiceActivity::class.java)
             JSONObject().put("state", "awaiting_user")

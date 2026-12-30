@@ -66,11 +66,13 @@ class LinearResampler(private val fromRate: Int, private val toRate: Int) {
         val step = fromRate.toDouble() / toRate
         val out = ArrayList<Short>((input.size / step).toInt() + 1)
         var p = pos
-        while (p < input.size) {
-            val i = p.toInt()
+        // Stop before the last sample: interpolating past it needs the next chunk's first
+        // sample, so those outputs wait and `last` carries into them instead of repeating.
+        while (p < input.size - 1) {
+            val i = Math.floor(p).toInt()
             val f = p - i
             val a = if (i < 0) last else input[i].toInt()
-            val b = if (i + 1 < input.size) input[i + 1].toInt() else input[input.size - 1].toInt()
+            val b = input[i + 1].toInt()
             out.add((a * (1 - f) + b * f).roundToInt().coerceIn(-32768, 32767).toShort())
             p += step
         }

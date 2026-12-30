@@ -227,10 +227,15 @@ class ParityDeviceTest {
             android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET)
         for (type in external) assertTrue("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
-        // A Bluetooth headset's microphone is not routed to calls yet, so it does not count (beta.2).
+        // A Bluetooth headset's microphone reaches a call, a voice note and dictation (ScoRoute
+        // selects it), but not all-day Hey Muse listening, which never holds the SCO link open.
         val bluetooth = mutableListOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
         if (android.os.Build.VERSION.SDK_INT >= 31) bluetooth.add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
-        for (type in bluetooth) assertFalse("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
+        for (type in bluetooth) {
+            assertFalse("type $type", Hardware.micAvailable(false, intArrayOf(builtIn, type)))
+            assertTrue("type $type", Hardware.callMicAvailable(false, intArrayOf(builtIn, type)))
+        }
+        assertFalse(Hardware.callMicAvailable(false, intArrayOf(builtIn)))
         // The Context overload delegates to the same rule.
         val declared = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
         if (declared) assertTrue(Hardware.micAvailable(context))
@@ -979,7 +984,7 @@ class ParityDeviceTest {
         }
         var dictate: View? = null
         instrumentation.runOnMainSync { dictate = activity.window.decorView.findViewWithTag("chat_dictate") }
-        assertEquals(Hardware.micAvailable(context), dictate != null && dictate!!.visibility == View.VISIBLE)
+        assertEquals(Hardware.callMicAvailable(context), dictate != null && dictate!!.visibility == View.VISIBLE)
     }
 
     @Test fun chatClientUsesTheReplaceableSender() {

@@ -121,7 +121,7 @@ object CallSession {
     internal val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
             val app = synchronized(lock) { if (runActive) appContext else null } ?: return
-            if (!Hardware.micAvailable(app)) hangUp("mic_lost")
+            if (!Hardware.callMicAvailable(app)) hangUp("mic_lost")
         }
     }
     private var watching = false
@@ -174,7 +174,7 @@ object CallSession {
 
     /**
      * Start a voice call, or a video call with [video]. False when one is in progress (or its engine run has not finished),
-     * the microphone is not allowed, or there is none by the rule every voice entry uses ([Hardware.micAvailable]): then the
+     * the microphone is not allowed, or there is none by the rule every voice entry uses ([Hardware.callMicAvailable]): then the
      * call ends before it begins, with the needs-a-microphone text as its message.
      *
      * [answered]: somebody took a call from Muse, so the call screen is not there yet. It opens, and where nothing else would
@@ -183,7 +183,7 @@ object CallSession {
     fun start(context: Context, video: Boolean = false, answered: Boolean = false): Boolean {
         val app = context.applicationContext
         if (!permissionCheck(app)) return false
-        if (!Hardware.micAvailable(app)) {
+        if (!Hardware.callMicAvailable(app)) {
             synchronized(lock) {
                 if (runActive) return false
                 endReason = "no_mic"

@@ -96,6 +96,19 @@ object ScoRoute {
         }
     }
 
+    /**
+     * A Bluetooth headset with a microphone is connected, whether or not the route is taken.
+     * A plain Bluetooth speaker has no SCO/BLE input and does not count.
+     */
+    fun headsetConnected(context: Context): Boolean {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return try {
+            am.getDevices(AudioManager.GET_DEVICES_INPUTS).any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            }
+        } catch (_: Exception) { false }
+    }
+
     /** The selected headset as an input device, to prefer for capture; null when not routed. */
     fun preferredInput(): AudioDeviceInfo? = synchronized(lock) { if (active) device else null }
 
