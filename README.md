@@ -43,6 +43,8 @@ From [0.6.0-beta.1](https://github.com/hypery11/muse-gadget-everywhere/releases)
 
 To let Muse open screens while you use another app, choose **Device → Diagnostics & setup → Grant overlay**.
 
+If your old tablet has a new job now, a ⭐ helps others find this project.
+
 <details>
 <summary>Before you start: Muse account, updates and signing</summary>
 
@@ -112,8 +114,6 @@ The 0.3 upgrade restricts file commands to an app workspace and makes the truste
 ## Help out
 
 Report your device with **Report this device** in the app ([how](#devices-people-have-tried)), [translate the app](CONTRIBUTING.md#translate-the-app) or a guide, improve a setup step, or share a scene in [Discussions](https://github.com/hypery11/muse-gadget-everywhere/discussions). To write code, start with [CONTRIBUTING](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
-
-If your old tablet has a new job now, a ⭐ helps others find this project.
 
 ## License
 
