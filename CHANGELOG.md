@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0-beta.2 — 2026-12-31
+
+**Pre-release. [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0) stays the recommended download.**
+
+- Muse's voice is smoother in calls and with Hey Muse. The app handed each piece of
+  speech to the speaker a moment too late, and the delays added up to small gaps.
+  Thanks to ivmreg for the fix
+  ([#16](https://github.com/hypery11/muse-gadget-everywhere/pull/16)) and to osnahub
+  for the detailed report
+  ([#17](https://github.com/hypery11/muse-gadget-everywhere/issues/17)).
+- A voice call no longer ends when the speaker gets stuck for up to a second.
+- Use the app in Brazilian Portuguese. Thanks to vavaluiz1-png for the translation
+  ([#22](https://github.com/hypery11/muse-gadget-everywhere/pull/22)). Want another
+  language? [Translate the app](CONTRIBUTING.md#translate-the-app).
+- Video calls connect when DNS is slow or fails, and drop damaged video data instead
+  of showing it. The microphone waits until you have heard what Muse was saying.
+- A storage error while the app renews its access is less likely to cost the pairing.
+- The app uses the Muse SDK of 28 December 2026.
+- Update in place over 0.5.0 or 0.6.0-beta.1: pairing, scenes and settings are kept.
+  There are no new permissions.
+
 ## 0.6.0-beta.1 — 2026-12-23
 
 **Pre-release. [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0) stays the recommended download.**
