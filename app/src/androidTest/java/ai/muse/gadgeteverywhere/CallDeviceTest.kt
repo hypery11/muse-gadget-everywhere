@@ -224,7 +224,7 @@ class CallDeviceTest {
             val asked = SystemClock.elapsedRealtime()
             a.close()
             assertTrue("$kind closes at once", SystemClock.elapsedRealtime() - asked < 1000)
-            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertEquals("closed", a.stopReason)
+            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertFalse(a.isSpeaking()); assertEquals("closed", a.stopReason)
             eventually(1000) { playbackThreads() == 0 }
         }
     }
@@ -236,7 +236,7 @@ class CallDeviceTest {
             assertEquals(1920, a.write(frame()))
             Thread.sleep(wait)
             a.endCall()
-            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertTrue(a.isActive())
+            assertEquals(0, a.pendingPlayback()); assertEquals(-1, a.write(frame())); assertFalse(a.isSpeaking()); assertTrue(a.isActive())
             eventually(1000) { playbackThreads() == 0 }
             assertTrue(a.beginCall())
         }
@@ -263,8 +263,14 @@ class CallDeviceTest {
 
     @Test fun writeRefusesWhenTheQueueIsFull() {
         val a = call()
-        val results = (1..20).map { a.write(frame()) }
+        val capacity = a.playbackCapacity()
+        assertTrue("capacity $capacity", capacity >= 8 * 1920)
+        assertTrue(a.isSpeaking())
+        val bound = capacity + a.trackForTest!!.bufferSizeInFrames * 2
+        val results = (1..(bound / 1920 + 4)).map { a.write(frame()) }
         assertTrue("results $results", results.any { it == -1 })
+        assertTrue("accepted writes stay within capacity plus the speaker buffer $bound: $results",
+            results.filter { it >= 0 }.all { it <= bound })
         assertTrue(results.first() >= 0)
         assertTrue(a.isActive())
     }

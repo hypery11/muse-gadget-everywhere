@@ -71,6 +71,15 @@ class Bridge:
     def isActive(self):  # noqa: N802
         return self.active
 
+    def isSpeaking(self):  # noqa: N802
+        return self.active
+
+    def playbackCapacity(self):  # noqa: N802
+        return 8 * len(NOISE)
+
+    def pendingPlayback(self):  # noqa: N802
+        return 0
+
     def getStopReason(self):  # noqa: N802
         return None if self.active else "capture_failed"
 

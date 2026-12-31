@@ -187,6 +187,10 @@ class VoiceCloudTest {
         fun queuedCaptureBytes(): Int = audio.queuedCaptureBytes()
         fun clearCapture() { audio.clearCapture(); droppedWhileReading = 0 }
         fun isActive(): Boolean = audio.isActive()
+        fun isSpeaking(): Boolean = audio.isSpeaking()
+        fun playbackCapacity(): Int = audio.playbackCapacity()
+        fun pendingPlayback(): Int = audio.pendingPlayback()
+        fun getStopReason(): String? = audio.stopReason
         fun write(pcm: ByteArray): Int = audio.write(pcm)
         fun flush(): Int = audio.flush()
         fun close() = audio.close()

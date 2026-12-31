@@ -311,6 +311,10 @@ internal class MeasuredAudio(private val audio: CallAudio) {
     fun queuedCaptureBytes(): Int = audio.queuedCaptureBytes()
     fun clearCapture() = audio.clearCapture()
     fun isActive(): Boolean = audio.isActive()
+    fun isSpeaking(): Boolean = audio.isSpeaking()
+    fun playbackCapacity(): Int = audio.playbackCapacity()
+    fun pendingPlayback(): Int = audio.pendingPlayback()
+    fun getStopReason(): String? = audio.stopReason
     fun beginCall(): Boolean = audio.beginCall()
     fun endCall() = audio.endCall()
     fun write(pcm: ByteArray): Int = audio.write(pcm).also {

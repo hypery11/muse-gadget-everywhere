@@ -110,8 +110,10 @@ class MicCapture(
 
 /**
  * Bounded 24 kHz capture and playback for a live call; the counterpart of upstream's LiveAudio.
- * Capture keeps the newest 8 frames (320 ms). Playback queues at most 8 frames (15360 bytes) for the
- * playback thread, on top of the few frames the speaker buffer holds. One thread each; every method is safe to call from any thread and none
+ * Capture keeps the newest 8 frames (320 ms). Playback queues at most [playbackCapacity] bytes for the
+ * playback thread (at least 8 frames / 15360 bytes, or the speaker buffer plus 2 frames); bytes already
+ * in the speaker buffer do not count against that limit, so a speaker stuck mid-call cannot by itself
+ * make [write] refuse the next frame. One thread each; every method is safe to call from any thread and none
  * of them throw after [close].
  *
  * The speaker starts once its buffer is full, which keeps an answer from stuttering while its sound still arrives. A sound
@@ -319,8 +321,10 @@ class CallAudio(
 
     /**
      * Queue 1 to 1920 bytes (even) for playback. Returns the bytes still waiting to be heard (queued
-     * plus written to the speaker but not yet played), or -1 when the queue would exceed 8 frames, the
-     * call is no longer active or, for Hey Muse, no call is going on.
+     * plus written to the speaker but not yet played), or -1 when the queue alone would exceed
+     * [playbackCapacity] (at least 8 frames, or the speaker buffer plus 2 frames), the call is no longer
+     * active or, for Hey Muse, no call is going on. Bytes already in the speaker buffer do not count
+     * towards the limit: a speaker stuck mid-call has not then used up the room the next write needs.
      */
     fun write(pcm: ByteArray): Int {
         synchronized(lock) {
@@ -329,7 +333,7 @@ class CallAudio(
                 throw IllegalArgumentException("playback needs 1 to 960 PCM16 samples")
             }
             val pending = pendingLocked()
-            if (queuedBytes + pcm.size > MAX_QUEUE) return -1
+            if (queuedBytes + pcm.size > maxQueueLocked()) return -1
             queue.addLast(pcm.copyOf())
             queuedBytes += pcm.size
             lock.notifyAll()
@@ -361,6 +365,17 @@ class CallAudio(
     }
 
     fun isActive(): Boolean = synchronized(lock) { !closed && state == State.RUNNING }
+
+    /** True while a call phase holds the speaker open; false after [endCall], speaker loss, or [close]. */
+    fun isSpeaking(): Boolean = synchronized(lock) { !closed && state == State.RUNNING && phase != 0 }
+
+    /** Playback bytes upstream's VoiceCall may keep in flight (speaker buffer plus queue). */
+    fun playbackCapacity(): Int = synchronized(lock) { maxQueueLocked() }
+
+    private fun maxQueueLocked(): Int {
+        val trackBytes = (track?.bufferSizeInFrames ?: 0) * 2
+        return maxOf(MAX_QUEUE, trackBytes + 2 * FRAME_BYTES)
+    }
 
     /** Bytes queued or written to the speaker but not yet played; 0 after close. Read-only. */
     fun pendingPlayback(): Int = synchronized(lock) { if (closed) 0 else pendingLocked() }

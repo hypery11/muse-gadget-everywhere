@@ -148,6 +148,23 @@ class AndroidAudio:
         """Captured audio waiting in CallAudio, not yet taken by the call."""
         return int(self._bridge.queuedCaptureBytes())
 
+    @property
+    def queue_bytes(self) -> int | None:
+        """Playback bytes VoiceCall may keep in flight (speaker buffer plus queue), as LiveAudio declares."""
+        if getattr(self._bridge, "pendingPlayback", None) is None:
+            return None
+        cap = getattr(self._bridge, "playbackCapacity", None)
+        return int(cap()) if cap is not None else 8 * FRAME_BYTES
+
+    @property
+    def queued_bytes(self) -> int:
+        """Bytes queued or in the speaker and not yet played, as write() returns them."""
+        speaking = getattr(self._bridge, "isSpeaking", None)
+        active = speaking() if speaking is not None else self._bridge.isActive()
+        if not active:
+            raise self._stopped("audio device stopped")
+        return max(0, int(self._bridge.pendingPlayback()))
+
     def __aiter__(self):
         # The call reads the audio itself, so it can see the backlog.
         return self.frames()
@@ -179,7 +196,9 @@ class AndroidAudio:
 
     def _stopped(self, message: str) -> AudioStopped:
         # CallAudio says why it stopped; while it still runs, only the speaker can be the reason.
-        speaker = self._bridge.getStopReason() in (None, "focus_lost", "playback_failed")
+        stop_reason = getattr(self._bridge, "getStopReason", None)
+        reason = stop_reason() if stop_reason is not None else None
+        speaker = reason in (None, "focus_lost", "playback_failed")
         return AudioStopped(message, CALL_AUDIO_STOPPED if speaker else MIC_STOPPED)
 
     def flush(self) -> int:
