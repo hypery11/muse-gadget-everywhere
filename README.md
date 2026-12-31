@@ -86,7 +86,7 @@ How this app compares with the upstream Muse Linux gadget SDK.
 | Automation broadcast (`SEND_TO_MUSE`) | ✓ | Turned on in Settings |
 | Custom commands in the upstream format | ✓ (host-tested) | Developer mode |
 | Android custom commands that Muse can create (`commands.list`, `commands.put`, `commands.delete`) | ✓ | |
-| Voice calls and voice notes | ✓ | A microphone; on a TV without one, a USB or wired headset. Bluetooth headsets aren't supported yet |
+| Voice calls and voice notes | ✓ | A microphone, or a USB, wired or Bluetooth headset (Bluetooth from 0.6.0-beta.3) |
 | Muse's replies shown as it writes them | ✓ | A paired Muse |
 | Remote control microphone | being evaluated | A remote with a working microphone; if the remote's microphone can't be used, a USB or wired headset works, with no promise yet |
 | Wake word: say “Hey Muse” to start a voice call | ✓, experimental | A microphone. Also a permission, so that you can see when it listens: notifications on a phone or tablet, “Display over other apps” on a TV |

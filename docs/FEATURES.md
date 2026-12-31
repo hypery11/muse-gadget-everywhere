@@ -84,7 +84,9 @@ Chromecast has no app microphone/camera in the tested configuration. A remote's 
 
 ## Voice and video calls
 
-Open **Chat → Call Muse** and choose **Call** or **Video call**. The device has to be paired, and Home has to say **Connected to your Muse**. Both kinds need a microphone. A TV without one needs a USB or wired headset; Bluetooth headsets aren't supported yet.
+Open **Chat → Call Muse** and choose **Call** or **Video call**. The device has to be paired, and Home has to say **Connected to your Muse**. Both kinds need a microphone. A TV without one needs a USB, wired or Bluetooth headset.
+
+With a Bluetooth headset connected, you talk and listen through it, in calls and voice notes. On Android 12 and later this needs the **Nearby devices** permission, which pairing asks for. Hey Muse keeps using the device's own microphone, so it doesn't drain the headset.
 
 | | Voice call | Video call |
 |---|---|---|
@@ -112,9 +114,10 @@ It ends, too, when something else takes over the sound, as music and video apps 
 With `call.request`, Muse makes this device ring and shows its `reason` (up to 200 characters); `video: true` asks for a video call. That is all it can do: **the microphone stays off until somebody presses Answer.**
 
 - After 45 seconds it stops ringing. Muse then has to wait a minute before it can ring again, and 5 minutes if you declined.
-- It does not ring during a call or an alarm, while Do Not Disturb is on, without a microphone, or before somebody has made the first call from this device. Muse is told the reason and can write to you instead. If the device is on silent or vibrate, the call only shows.
+- It does not ring during a call or an alarm, while Do Not Disturb is on, without a microphone, or before somebody has made the first call from this device. Muse is told the reason and can write to you instead. If the device is on silent, the call only shows; on vibrate, it vibrates too.
 - On a TV, the screen needs **Display over other apps**, unless the app is open. Ringing can wake a TV that sleeps.
-- On a locked device, unlock it to see the reason and to answer, because whoever answers can ask Muse about you.
+- On a locked device, unlock it to see the reason and to answer, because whoever answers can ask Muse about you. A connected Bluetooth headset can answer without unlocking, as with any phone call.
+- With a Bluetooth headset, its call button or gesture answers, declines and hangs up a call from Muse (Android 8 and later). The headset also rings while the phone is on silent or vibrate (Android 9 and later).
 - The result is an event: `call.answered`, `call.declined` or `call.missed`. Muse gets it by itself only if **Forward device events to Muse** is on.
 - You can turn this off: **Device → Settings → Voice calls → Don't let Muse call this device**.
 
