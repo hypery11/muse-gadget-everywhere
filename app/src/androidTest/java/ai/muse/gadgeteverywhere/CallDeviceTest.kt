@@ -266,10 +266,11 @@ class CallDeviceTest {
         val capacity = a.playbackCapacity()
         assertTrue("capacity $capacity", capacity >= 8 * 1920)
         assertTrue(a.isSpeaking())
-        val results = (1..(capacity / 1920 + 4)).map { a.write(frame()) }
+        val bound = capacity + a.trackForTest!!.bufferSizeInFrames * 2
+        val results = (1..(bound / 1920 + 4)).map { a.write(frame()) }
         assertTrue("results $results", results.any { it == -1 })
-        assertTrue("accepted writes stay within capacity $capacity: $results",
-            results.filter { it >= 0 }.all { it <= capacity })
+        assertTrue("accepted writes stay within capacity plus the speaker buffer $bound: $results",
+            results.filter { it >= 0 }.all { it <= bound })
         assertTrue(results.first() >= 0)
         assertTrue(a.isActive())
     }
