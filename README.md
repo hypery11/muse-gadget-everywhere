@@ -9,7 +9,7 @@
 
 [**Download**](#get-it) · [**繁體中文**](README.zh-TW.md) · [What it can do](docs/FEATURES.md) · [Ask a question](https://github.com/hypery11/muse-gadget-everywhere/discussions)
 
-![A tablet that rings at 7:00, shows a reminder with buttons, and rings when Muse calls](docs/img/hero.gif)
+![Your old Android has a new job: a TV that shows a call from Muse, a tablet that rings at 7:00 and a phone with a reminder](docs/img/hero.jpg)
 
 ## What it does
 

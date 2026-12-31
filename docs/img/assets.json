@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-12-22",
+  "reviewed_at": "2026-12-31",
   "app_version": "Stated per asset; without a statement, 0.3 development",
   "review_scope": "Visual review for private conversations, credentials, account/device identifiers and personal network details. This manifest records reviewed content, not blanket device compatibility.",
   "assets": [
@@ -30,8 +30,8 @@
     {
       "path": "docs/social-preview.png",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "5775975766440a3a85bf83e421c1309179e3a7f00a2d443a87a9609eadc48cd2"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "456b6160b6c1345083f203ba76ce4b97b2d555cb125beb2227ac0ecf2e0440e4"
     },
     {
       "path": "docs/img/hero.gif",
@@ -46,40 +46,52 @@
       "sha256": "c45883fbd3ffa6cb126e89d53b93ba65b20ec2b91ebf85c611c250cc124944f6"
     },
     {
+      "path": "docs/img/hero.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "e38e1c78da3ae006547938830e10410b92fdcd182c25bdfb829b44a23b3160e1"
+    },
+    {
+      "path": "docs/img/hero-zh-TW.jpg",
+      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "660a6b7430c5dc73c930885c0cadea25a6178e73e30a03a939f72cbc824d2880"
+    },
+    {
       "path": "docs/img/tablet.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "509ceac8224625e01f8aeed2ee268f1db98bbf831f33f10990085804f871a7a7"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "43b618d6d71f27d02b773f160b6fe19f26a9cd07ad088f0870b55362a3f2a3cc"
     },
     {
       "path": "docs/img/phone.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "62ca10a17c6ffc7ac1de38d97e248e83a2ca880d379f6656e6c2a4d2596be2ec"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "b0613fd1f4a1c1a09eff2028f6a139ab4eb5b1eab2446046268c98a7c41a77f7"
     },
     {
       "path": "docs/img/tv.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "f4fcb7bf63fec6fdf521c4a922d5c6fb0444d97ae45eedc53ba558697f8c4365"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "33b0224832b554a2fb825a09c57501e99b7a750aa7f3d079fab857ab4479b707"
     },
     {
       "path": "docs/img/tablet-zh-TW.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "fbc1d11af140ba52f83c43d0800e2618814cf83c2576ac4c825bbb384524487a"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "59bc66ac6b25fb99a140e802819c43ae23214ac2e3c1796fdb5895680964936e"
     },
     {
       "path": "docs/img/phone-zh-TW.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "76e8db1dbdfe5cb5687f1b8d79befbb295527f800134e3eafa255650010f2deb"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "fcc1552d3774dc998d162a279667c20dc5a2aaef9a89d3810bf8de4784caf0dd"
     },
     {
       "path": "docs/img/tv-zh-TW.jpg",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "3dc5ef784469fff4d44a0f00338e350a6a92d6ab21696bab295b5521bba3769a"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "884fb4e6c4d8abc797f96048b24141bfa70f47feaf50d37c862201c6dd25ae36"
     }
   ]
 }
