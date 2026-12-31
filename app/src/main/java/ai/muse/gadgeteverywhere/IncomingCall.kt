@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import org.json.JSONObject
 import java.util.UUID
@@ -62,7 +65,7 @@ object IncomingCall {
         val app = context.applicationContext
         require(reason.isNotBlank() && reason.length <= 200) { "reason must be 1..200 characters" }
         check(!AppSettings.read(app).optBoolean(BLOCKED)) { "The owner has turned off calls from Muse on this device" }
-        check(Hardware.micAvailable(app)) { "No microphone on this device" }
+        check(Hardware.callMicAvailable(app)) { "No microphone on this device" }
         // The first call from the call screen also says that it ends one in the Muse app.
         check(CallSession.permissionCheck(app) && CallActivity.noticeShown(app)) { "The app may not use the microphone for calls yet. Someone has to make the first call from the device." }
         check(!video || CallSession.videoStatus.ok) { "Video calls aren't available on this device" }
@@ -77,13 +80,46 @@ object IncomingCall {
         val request = Request(reason.trim(), video)
         ringing = request
         WakeWord.pause(WakeWord.RINGING)
-        val loud = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
-        if (loud) sound = RingSound(app, call = true).also { it.start() }
+        // Mirror into Telecom first, so entering the ringing/VoIP state cannot cut off a
+        // ringtone that already started; a Bluetooth headset can then answer/reject. Only
+        // with a headset connected: without one there is no gesture to mirror for, and
+        // answering on a locked phone stays limited to someone who has the headset.
+        val headset = ScoRoute.headsetConnected(app)
+        if (headset) TelecomBridge.incoming(app, request.reason)
+        val mode = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode
+        val loud = mode == AudioManager.RINGER_MODE_NORMAL
+        // With a headset (glasses) connected the ringtone goes there as media even when the
+        // phone is silent. Without one, a silent phone stays silent -- no ringtone out of a
+        // plain Bluetooth speaker, and other audio keeps playing.
+        if (loud || headset) sound = RingSound(app, call = true).also { it.start() }
+        if (mode == AudioManager.RINGER_MODE_VIBRATE) startVibrating(app)
         waitForSomebody(app)
         CallSession.observe(callChanged)
         manager(app).notify(NOTIFICATION_ID, notification(app, request))
         if (screen) app.startActivity(IncomingCallActivity.intent(app))
-        return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud).put("timeout_s", ringMs / 1000)
+        return JSONObject().put("state", "ringing").put("id", request.id).put("sound", loud || headset).put("timeout_s", ringMs / 1000)
+    }
+
+    private fun startVibrating(app: Context) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= 31)
+                (app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") app.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (!vibrator.hasVibrator()) return
+            val pattern = longArrayOf(0, 600, 400, 600, 1000)
+            if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            else @Suppress("DEPRECATION") vibrator.vibrate(pattern, 0)
+        } catch (_: Exception) {}
+    }
+
+    private fun stopVibrating() {
+        try {
+            val app = GadgetApplication.app
+            val vibrator = if (Build.VERSION.SDK_INT >= 31)
+                (app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") app.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            vibrator.cancel()
+        } catch (_: Exception) {}
     }
 
     private fun waitForSomebody(app: Context) {
@@ -93,7 +129,18 @@ object IncomingCall {
 
     /** A person pressed Answer, and this app's screen is in front. */
     internal fun answer() {
-        val request = silence() ?: return
+        val request = silence(true) ?: return
+        // Keep the Telecom mirror until the call actually ends, so the headset
+        // hang-up gesture works; tear it down when the session goes inactive.
+        val watcher = object : () -> Unit {
+            override fun invoke() {
+                if (!CallSession.isActive()) {
+                    CallSession.unobserve(this)
+                    TelecomBridge.callEnded()
+                }
+            }
+        }
+        CallSession.observe(watcher)
         val app = GadgetApplication.app
         // It pauses Hey Muse for itself, so this must come before the resume. When it cannot start, the screen says why.
         if (!CallSession.start(app, request.video, answered = true)) CallActivity.showForWake(app)
@@ -105,6 +152,7 @@ object IncomingCall {
     internal fun unlocking() {
         if (ringing == null) return
         sound?.stop(); sound = null
+        stopVibrating()
         waitForSomebody(GadgetApplication.app)
     }
 
@@ -119,12 +167,14 @@ object IncomingCall {
         finish(request, how)
     }
 
-    private fun silence(): Request? {
+    private fun silence(answered: Boolean = false): Request? {
         val request = ringing ?: return null
         ringing = null
+        TelecomBridge.clear(answered)
         handler.removeCallbacks(missed)
         CallSession.unobserve(callChanged)
         sound?.stop(); sound = null
+        stopVibrating()
         awake?.release(); awake = null
         manager(GadgetApplication.app).cancel(NOTIFICATION_ID)
         return request

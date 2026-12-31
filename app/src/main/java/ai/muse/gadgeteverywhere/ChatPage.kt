@@ -303,7 +303,7 @@ class ChatPage(private val activity: Activity) {
             timeLabel?.postDelayed(this, 250)
         }
     }
-    private fun micMaybeChanged() { if (Hardware.micAvailable(activity) != shownMic) renderActions() }
+    private fun micMaybeChanged() { if (Hardware.callMicAvailable(activity) != shownMic) renderActions() }
     private val deviceCallback = object : android.media.AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = micMaybeChanged()
         override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) = micMaybeChanged()
@@ -390,7 +390,7 @@ class ChatPage(private val activity: Activity) {
         val input = field ?: return
         val list = container ?: return
         val hadFocus = host.findFocus()?.tag
-        shownMic = Hardware.micAvailable(activity)
+        shownMic = Hardware.callMicAvailable(activity)
         timeLabel?.removeCallbacks(ticker)
         if (shownMic != true) recorder?.let { it.cancel(); recorder = null; WakeWord.resume(WakeWord.VOICE_NOTE) }   // the microphone left mid-recording
         host.removeAllViews()

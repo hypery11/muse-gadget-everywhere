@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -53,7 +54,17 @@ class RingSound(private val context: Context, private val call: Boolean = false)
     private val beep = object : Runnable {
         override fun run() { tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800); handler.postDelayed(this, 1600) }
     }
-    private val attributes = AudioAttributes.Builder().setUsage(if (call) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+    // A call ringtone goes to a connected Bluetooth headset (glasses) as media, so it is
+    // heard there even when the phone is silent; without one it stays a phone ringtone.
+    // A plain Bluetooth speaker does not count: it has no microphone, and a silent phone
+    // must not ring out loud in the room.
+    private val headset: AudioDeviceInfo? = if (!call || Build.VERSION.SDK_INT < 28 || !ScoRoute.headsetConnected(context)) null else
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+            .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(when { headset != null -> AudioAttributes.USAGE_MEDIA; call -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE; else -> AudioAttributes.USAGE_ALARM })
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private val audio get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val sounding get() = player != null || tone != null
 
@@ -66,6 +77,7 @@ class RingSound(private val context: Context, private val call: Boolean = false)
         player = next
         try {
             next.setAudioAttributes(attributes)
+            if (headset != null && Build.VERSION.SDK_INT >= 28) next.setPreferredDevice(headset)
             next.isLooping = true
             next.setOnErrorListener { _, _, _ -> failed(next); true }
             next.setOnPreparedListener { if (player === next) it.start() }

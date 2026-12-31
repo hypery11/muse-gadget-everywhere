@@ -860,8 +860,8 @@ class CallDeviceTest {
             // plan expects no button; that run is part of the release checks, not of this emulator run.
             withActivity(ControlActivity::class.java, chat) { _, current ->
                 eventually { tagged(current(), "chat_send") != null }
-                assertEquals(Hardware.micAvailable(context), tagged(current(), "chat_call") != null)
-                if (!Hardware.micAvailable(context)) assertEquals(context.getString(R.string.chat_call_needs_mic), textOf(current(), "chat_call_note"))
+                assertEquals(Hardware.callMicAvailable(context), tagged(current(), "chat_call") != null)
+                if (!Hardware.callMicAvailable(context)) assertEquals(context.getString(R.string.chat_call_needs_mic), textOf(current(), "chat_call_note"))
             }
             Hardware.micOverride = false
             withActivity(ControlActivity::class.java, chat) { _, current ->
@@ -1645,7 +1645,7 @@ class CallDeviceTest {
                 Hardware.micOverride = forced
                 val caps = JSONObject(bridge.invoke("device.capabilities", "{}"))
                 val payload = caps.getJSONObject("payload")
-                assertEquals("forced=$forced", Hardware.micAvailable(context), payload.getBoolean("microphone"))
+                assertEquals("forced=$forced", Hardware.callMicAvailable(context), payload.getBoolean("microphone"))
             }
             Hardware.micOverride = false
             val result = JSONObject(bridge.invoke("voice.listen", "{}"))
