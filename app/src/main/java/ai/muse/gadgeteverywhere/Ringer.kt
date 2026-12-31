@@ -77,7 +77,7 @@ class RingSound(private val context: Context, private val call: Boolean = false)
         player = next
         try {
             next.setAudioAttributes(attributes)
-            if (headset != null) next.setPreferredDevice(headset)
+            if (headset != null && Build.VERSION.SDK_INT >= 28) next.setPreferredDevice(headset)
             next.isLooping = true
             next.setOnErrorListener { _, _, _ -> failed(next); true }
             next.setOnPreparedListener { if (player === next) it.start() }

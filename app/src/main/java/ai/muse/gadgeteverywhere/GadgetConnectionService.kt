@@ -1,5 +1,6 @@
 package ai.muse.gadgeteverywhere
 
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telecom.Connection
@@ -42,7 +43,7 @@ class GadgetConnectionService : ConnectionService() {
                 Handler(Looper.getMainLooper()).post { CallSession.hangUp("hung_up") }
             }
         }
-        connection.connectionProperties = Connection.PROPERTY_SELF_MANAGED
+        if (Build.VERSION.SDK_INT >= 26) connection.connectionProperties = Connection.PROPERTY_SELF_MANAGED
         connection.setAudioModeIsVoip(true)
         request.address?.let { connection.setAddress(it, TelecomManager.PRESENTATION_ALLOWED) }
         connection.setCallerDisplayName("Muse", TelecomManager.PRESENTATION_ALLOWED)
