@@ -8,7 +8,7 @@
 
 [**下載**](#下載與安裝) · [English](README.md) · [完整功能（英文）](docs/FEATURES.md) · [討論區](https://github.com/hypery11/muse-gadget-everywhere/discussions)
 
-![你的舊 Android 有新工作了：電視顯示 Muse 來電，平板在七點響鈴，手機顯示提醒](docs/img/hero-zh-TW.jpg)
+![你的舊 Android 有新工作了：平板在七點響鈴，手機顯示提醒，Muse 來電時電視會響](docs/img/hero-zh-TW.gif)
 
 ## 它能做什麼
 

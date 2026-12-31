@@ -36,26 +36,14 @@
     {
       "path": "docs/img/hero.gif",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "a14cc422360cebbdf52d22086cd68ef93f8ff39fc22a91ab307f7c308c23c927"
+      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
+      "sha256": "7e26251c362d08767138fd98fdce343f8b594f23ce9f0d353ebe8e5393094f5e"
     },
     {
       "path": "docs/img/hero-zh-TW.gif",
       "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: unaltered app screens in drawn device frames",
-      "sha256": "c45883fbd3ffa6cb126e89d53b93ba65b20ec2b91ebf85c611c250cc124944f6"
-    },
-    {
-      "path": "docs/img/hero.jpg",
-      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
       "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
-      "sha256": "e38e1c78da3ae006547938830e10410b92fdcd182c25bdfb829b44a23b3160e1"
-    },
-    {
-      "path": "docs/img/hero-zh-TW.jpg",
-      "source": "0.5.0-beta.5 on API 34 and 35 emulators, with sample text",
-      "kind": "marketing artwork: app screens, some cropped, on 3D-rendered devices",
-      "sha256": "660a6b7430c5dc73c930885c0cadea25a6178e73e30a03a939f72cbc824d2880"
+      "sha256": "f3fcfe0504f272819141b36351d6d39fc13ba5156b34f6b45799b9bfc36efb84"
     },
     {
       "path": "docs/img/tablet.jpg",
