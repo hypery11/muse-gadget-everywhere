@@ -1,5 +1,22 @@
 # Validation summary
 
+## 0.6.0-beta.2 — 2026-12-31
+
+This update fixes gaps in Muse's voice during calls, moves the Muse SDK to its commit `cda38d43` of 28 December 2026 and adds Brazilian Portuguese. Checks used host tests on macOS and five emulators with arm64-v8a system images (API 24, API 34, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. The device tests ran on builds of the commit before the version change. The published APK files differ from those builds only in `AndroidManifest.xml`, where the version changed; every other packaged file is identical.
+
+| Check | Result and scope |
+| --- | --- |
+| Overlay tests | 401 passed |
+| Android unit tests (JVM) | 91 passed per variant |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 56 warnings and 2 baseline warnings per variant |
+| Packaged files | CA lists, native libraries and 16 KiB alignment (modern) passed; versionCode 14; the same signing certificate and the same permissions as the published 0.6.0-beta.1 |
+| Repository checks | Public-file policy, documentation links, translation check (0 errors, 0 warnings) and script tests passed; no credentials found in the published tree |
+| Device tests, API 34 TV emulator (modern) | 532 passed, 50 skipped, none failed |
+| Device tests, API 34 emulator (modern) | 507 passed, 75 skipped, none failed |
+| Device tests, API 24 emulator (universal) | 470 passed, 110 skipped, 2 failed: `micCaptureDeliversFrames` and `voiceNoteRecordsAWavUnderTheCap`, because that emulator's microphone delivers sound faster than real time, as in earlier versions |
+| Speaker that takes no sound for 300, 400, 500 and 1,000 ms, API 34 TV and API 24 emulators (universal) | Every voice call went on and played the rest of the speech. Before the fix, on the TV emulator, a call ended after 400 to 500 ms |
+| In-place update from the published 0.5.0 and 0.6.0-beta.1 APKs, API 35 emulator (universal) and 16 KiB emulator (modern) | A stand-in pairing record and a scene were saved in the old version, with the network off. After the update both were there and the scene ran. No crash |
+
 ## 0.6.0-beta.1 — 2026-12-23
 
 This update adds **Report this device**, with an optional self-test, QR codes on a TV and a public device list, and Traditional Chinese and Japanese interfaces. Long texts wrap instead of being cut off, and on a TV without a ringtone the screen no longer pauses when an alarm is stopped. Checks used host tests on macOS and four emulators with arm64-v8a system images (API 24, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. Both variants were built from the committed tree, and the device tests ran on those APK files. Afterwards only one test, as described below, and this page changed.
