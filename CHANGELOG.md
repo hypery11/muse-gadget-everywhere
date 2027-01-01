@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0-beta.3 — 2027-01-01
+
+**Pre-release. [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0) stays the recommended download.**
+
+- Talk to Muse through a Bluetooth headset, in [calls](docs/FEATURES.md#voice-and-video-calls)
+  and voice notes. Thanks to xbgodxb for building this and trying it with their glasses
+  ([#23](https://github.com/hypery11/muse-gadget-everywhere/pull/23)).
+- When Muse calls you, the headset rings, and its button or gesture answers, declines
+  and hangs up, also while the device is locked. This needs Android 8; ringing while
+  the phone is on silent or vibrate needs Android 9.
+- On vibrate, the phone vibrates when Muse calls.
+- Use the app in Simplified Chinese. Thanks to xbgodxb for the translation, too
+  ([#24](https://github.com/hypery11/muse-gadget-everywhere/pull/24)). Want another
+  language? [Translate the app](CONTRIBUTING.md#translate-the-app).
+- The app uses the Muse SDK of 1 January 2027.
+- Update in place over 0.5.0 or an earlier 0.6.0 beta: pairing, scenes and settings are
+  kept. Three new permissions let the app use the headset's microphone, react to its
+  button and vibrate. Android grants them without asking, and they give no access to
+  your phone calls. On Android 12 and later, a headset also needs **Nearby devices**,
+  which pairing asks for.
+
 ## 0.6.0-beta.2 — 2026-12-31
 
 **Pre-release. [0.5.0](https://github.com/hypery11/muse-gadget-everywhere/releases/tag/v0.5.0) stays the recommended download.**
