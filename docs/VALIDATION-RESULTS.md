@@ -1,5 +1,21 @@
 # Validation summary
 
+## 0.6.0-beta.3 — 2027-01-01
+
+This update adds Bluetooth headsets in calls and Simplified Chinese, and moves the Muse SDK to its commit `8b63a27d` of 1 January 2027. Checks used host tests on macOS and four emulators with arm64-v8a system images (API 34, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. The device tests ran on the published APK files. Afterwards only two tests, as described below, and this page changed.
+
+| Check | Result and scope |
+| --- | --- |
+| Overlay tests | 401 passed |
+| Android unit tests (JVM) | 92 passed per variant |
+| Builds and lint | Debug, instrumentation and unsigned release APK built for both variants; 0 lint errors, 59 warnings and 2 baseline warnings per variant |
+| Packaged files | CA lists, native libraries and 16 KiB alignment (modern) passed; versionCode 15; the same signing certificate as the published 0.6.0-beta.2; three new permissions: `MODIFY_AUDIO_SETTINGS`, `MANAGE_OWN_CALLS` and `VIBRATE` |
+| Repository checks | Public-file policy, documentation links, translation check (0 errors, 0 warnings) and script tests passed; no credentials found in the published tree |
+| Device tests, API 34 TV emulator (modern) | 531 passed, 50 skipped, 1 failed: `simplifiedChineseGetsEnglish` still expected English. It now expects Simplified Chinese in China and Singapore, and the 10 language tests passed |
+| Device tests, API 34 emulator (universal) | 506 passed, 75 skipped, 1 failed: `anEngineThatWasUpdatedIsStartedAgain`. The test's stand-in for a speech engine could go on "speaking" for ever when the test ended a text too early. With that corrected, all Hey Muse tests ran again: 132 passed, 22 skipped, none failed |
+| In-place update from the published 0.5.0, 0.6.0-beta.1 and 0.6.0-beta.2 APKs, API 35 emulator (universal) and 16 KiB emulator (modern) | A stand-in pairing record and a scene were saved in the old version, with the network off. After the update both were there and the scene ran. No crash |
+| Bluetooth headset | The contributor used the headset support of [#23](https://github.com/hypery11/muse-gadget-everywhere/pull/23) with their glasses on an OPPO Find X9 Pro: ringing, answering, talking, hanging up and declining worked. Emulators have no headset |
+
 ## 0.6.0-beta.2 — 2026-12-31
 
 This update fixes gaps in Muse's voice during calls, moves the Muse SDK to its commit `cda38d43` of 28 December 2026 and adds Brazilian Portuguese. Checks used host tests on macOS and five emulators with arm64-v8a system images (API 24, API 34, API 34 TV, API 35, and API 35 with 16 KiB pages), without Muse account credentials. The device tests ran on builds of the commit before the version change. The published APK files differ from those builds only in `AndroidManifest.xml`, where the version changed; every other packaged file is identical.
