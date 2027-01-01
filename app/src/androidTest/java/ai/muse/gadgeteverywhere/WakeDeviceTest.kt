@@ -1912,9 +1912,9 @@ class WakeDeviceTest {
 
         override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int {
             if (refuses || gone) return ERROR
+            if (!late) speaking = true   // first, because a test ends the text as soon as it sees the job
             jobs += utteranceId
             if (late) return SUCCESS
-            speaking = true
             atFirstSound()
             return SUCCESS
         }
