@@ -667,9 +667,15 @@ class LocaleDeviceTest {
         }
     }
 
-    @Test fun simplifiedChineseGetsEnglish() {
-        val shown = homeIn("zh-CN")
-        assertTrue("zh-CN: $shown", english.getString(R.string.home_title) in shown)
+    @Test fun chinaAndSingaporeGetSimplifiedChinese() {
+        val simplified = configured("zh-CN").getString(R.string.home_title)
+        assertTrue("not English or Traditional Chinese: $simplified",
+            simplified != english.getString(R.string.home_title) && simplified != configured("zh-TW").getString(R.string.home_title))
+        val tags = listOf("zh-CN", "zh-SG") + if (Build.VERSION.SDK_INT >= 33) listOf("zh-Hans") else emptyList()
+        for (tag in tags) {
+            val shown = homeIn(tag)
+            assertTrue("$tag: $shown", simplified in shown && english.getString(R.string.home_title) !in shown)
+        }
     }
 
     private fun serviceNotification(): Notification? =
