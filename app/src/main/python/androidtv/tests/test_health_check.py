@@ -142,7 +142,9 @@ def test_configure_sets_and_clears_proxy(tmp_path, monkeypatch):
             assert os.environ[name] == "http://proxy.test:8080"
         assert os.environ["no_proxy"] == os.environ["NO_PROXY"] == "localhost"
         assert network.api_proxy() == "http://proxy.test:8080"
-        env.configure(str(tmp_path))
+        env.configure(str(tmp_path))   # says nothing about a proxy
+        assert os.environ["https_proxy"] == "http://proxy.test:8080"
+        env.configure(str(tmp_path), proxy="")
         assert not any(name in os.environ for name in PROXY_VARS)
     finally:
         for name in PROXY_VARS:

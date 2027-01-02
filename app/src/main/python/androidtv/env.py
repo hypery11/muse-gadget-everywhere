@@ -27,10 +27,12 @@ def _set_proxy(proxy: str, no_proxy: str) -> None:
 
 
 def configure(files_dir: str, cache_dir: str | None = None,
-              proxy: str = "", no_proxy: str = "") -> None:
+              proxy: str | None = None, no_proxy: str = "") -> None:
+    """``proxy`` is Android's, "" where it has none; None leaves what is set, which a running service may be using."""
     from androidtv import lifecycle
     lifecycle.tighten(files_dir)
-    _set_proxy(proxy, no_proxy)
+    if proxy is not None:
+        _set_proxy(proxy, no_proxy)
     state = os.path.join(files_dir, "musegadget")
     os.environ["MUSEGADGET_STATE_DIR"] = state
     # Unpairing empties a state directory the SDK made, and only drops the

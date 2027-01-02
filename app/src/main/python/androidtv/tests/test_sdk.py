@@ -344,7 +344,7 @@ class NativeTransport:
         pass
 
 
-def pair(files, monkeypatch, online=lambda: True):
+def pair(files, monkeypatch, online=lambda: True, **network_settings):
     """Pair through the entry point Kotlin calls, with the SDK's published handshake."""
     import musegadget
     from musegadget import ble_setup, network, pairing as sdk_pairing
@@ -365,7 +365,7 @@ def pair(files, monkeypatch, online=lambda: True):
         "refresh_token": "device-refresh", "token_type": "device", "username": "someone",
         "api_url": "https://hatch-api.meta.ai", "api_url_v2": "https://api.muse.ai",
         "noise_host": "hatch.metaaivm.com", "preferred_vm_id": "vm-7"})
-    assert run_pairing(native, str(files), TOKEN, timeout_s=10), native.statuses()
+    assert run_pairing(native, str(files), TOKEN, timeout_s=10, **network_settings), native.statuses()
     return native
 
 
@@ -384,6 +384,44 @@ def test_pairing_with_the_phone_saves_what_the_service_needs(files, monkeypatch)
     assert saved["preferred_vm_id"] == "vm-7"
     assert saved["sdk_token_hint"] == config.sdk_token_hint(TOKEN)
     assert identity.load_or_create().node_id == "gadget-000001"
+
+
+@pytest.fixture
+def proxy_names(monkeypatch):
+    for name in ("https_proxy", "http_proxy", "HTTPS_PROXY", "HTTP_PROXY", "no_proxy", "NO_PROXY"):
+        monkeypatch.setenv(name, "")   # configure() sets these: restore them afterwards
+
+
+def test_pairing_goes_through_the_proxy_android_has(files, monkeypatch, proxy_names):
+    """Where Muse is only reachable through the proxy, a check that passes it by ends setup at the phone's last step."""
+    from musegadget import network
+
+    used = {}
+
+    def fetch(*_args, **_kwargs):
+        used["token check"] = network.api_proxy()
+        return [VM], 200
+
+    def online():
+        used["network check"] = network.api_proxy()
+        return True
+
+    monkeypatch.setattr(muse_api, "fetch_vms_with_status", fetch)
+    pair(files, monkeypatch, online=online, proxy="http://proxy.test:8080", no_proxy="localhost")
+    assert used == {"network check": "http://proxy.test:8080", "token check": "http://proxy.test:8080"}
+    assert os.environ["no_proxy"] == "localhost"
+
+
+def test_the_pair_screen_leaves_a_running_service_its_proxy(files, proxy_names):
+    from androidtv import pairing
+    from androidtv.env import configure
+    from musegadget import network
+
+    configure(str(files), proxy="http://proxy.test:8080")   # the service, in the same process
+    for look in (pairing.get_ble_name, pairing.is_paired, pairing.get_sdk_token, pairing.reset_pairing,
+                 lambda directory: pairing.save_sdk_token(directory, TOKEN)):
+        look(str(files))
+        assert network.api_proxy() == "http://proxy.test:8080"
 
 
 def test_a_slow_network_check_does_not_hold_up_device_info(files, monkeypatch):

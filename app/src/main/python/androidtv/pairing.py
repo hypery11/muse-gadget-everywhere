@@ -132,11 +132,16 @@ class _TransportAdapter:
         self._native.shutdown()
 
 
-def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int = 600) -> bool:
-    """Open setup until the app pairs or the window closes. Blocking."""
+def run_pairing(transport, files_dir: str, sdk_token: str | None, timeout_s: int = 600,
+                proxy: str = "", no_proxy: str = "") -> bool:
+    """Open setup until the app pairs or the window closes. Blocking.
+
+    The caller passes the proxy the service uses: the phone's last step waits
+    for this device to check its new tokens with Muse.
+    """
     import logging
 
-    configure(files_dir)
+    configure(files_dir, proxy=proxy, no_proxy=no_proxy)
     from musegadget import __version__, identity
     from musegadget.ble_setup import SetupController
     # Private, but a copy here would miss fields the SDK adds to the record, or fall behind on the network check.

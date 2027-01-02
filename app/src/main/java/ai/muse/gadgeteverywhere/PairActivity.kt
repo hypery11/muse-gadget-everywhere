@@ -291,8 +291,9 @@ class PairActivity : Activity() {
                 if (transport.listed) getString(R.string.pair_setup_open, onAir)
                 else getString(R.string.pair_setup_rename, bleName, onAir),
             )
+            val (proxy, noProxy) = ProxyEnv.current(applicationContext)
             val paired = py.getModule("androidtv.pairing")
-                .callAttr("run_pairing", transport, filesDir, sdkToken, 600)
+                .callAttr("run_pairing", transport, filesDir, sdkToken, 600, proxy, noProxy)
                 .toJava(Boolean::class.java)
             pairingEnded(paired)
         } catch (e: Exception) {
